@@ -1,6 +1,7 @@
 ﻿"use client";
 
 import Link from "next/link";
+import { handleChatComposerKeyDown } from "@/lib/chatComposerKeyboard";
 import dynamic from "next/dynamic";
 const WebsiteTemplateLibrary = dynamic(() => import("@/components/admin/WebsiteTemplateLibrary"), { ssr: false });
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode, type TouchEvent } from "react";
@@ -10566,14 +10567,11 @@ export default function SuperAdminClient() {
                           <textarea
                             ref={supportReplyInputRef}
                             className="h-24 w-full resize-none bg-transparent px-3 py-2 text-base outline-none transition placeholder:text-slate-400"
-                            placeholder="输入回复内容，回车换行"
+                            placeholder="输入回复内容，Enter 发送，Ctrl+Enter 换行"
                             value={supportReplyDraft}
                             onChange={(event) => setSupportReplyDraft(event.target.value)}
-                            onKeyDown={(event) => {
-                              if (event.key !== "Enter" || !event.ctrlKey || event.nativeEvent.isComposing) return;
-                              event.preventDefault();
-                              void sendSupportReplyAction();
-                            }}
+                            enterKeyHint="send"
+                            onKeyDown={event=>handleChatComposerKeyDown(event,{value:supportReplyDraft,onChange:setSupportReplyDraft,onSend:sendSupportReplyAction,disabled:supportSending})}
                             disabled={supportSending}
                           />
                           <div className="flex items-center justify-between gap-3 border-t border-slate-100 px-2 pb-1 pt-2">
@@ -10922,11 +10920,8 @@ export default function SuperAdminClient() {
                             placeholder="请输入要回复的内容"
                             value={supportReplyDraft}
                             onChange={(event) => setSupportReplyDraft(event.target.value)}
-                            onKeyDown={(event) => {
-                              if (event.key !== "Enter" || !event.ctrlKey || event.nativeEvent.isComposing) return;
-                              event.preventDefault();
-                              void sendSupportReplyAction();
-                            }}
+                            enterKeyHint="send"
+                            onKeyDown={event=>handleChatComposerKeyDown(event,{value:supportReplyDraft,onChange:setSupportReplyDraft,onSend:sendSupportReplyAction,disabled:supportSending})}
                             disabled={supportSending}
                           />
                           <div className="flex items-center justify-between gap-3">

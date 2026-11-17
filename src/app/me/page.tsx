@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type ReactNode } from "react";
 import dynamic from "next/dynamic";
+import { handleChatComposerKeyDown } from "@/lib/chatComposerKeyboard";
 import DeferredFaollaFrame from "@/components/admin/DeferredFaollaFrame";
 import { cleanPublicWebsiteReturnUrl, readPublicWebsiteWorkspaceSection } from "@/lib/publicWebsiteNavigation";
 import { readFavoriteSiteId } from "@/lib/personalFavorites";
@@ -5864,11 +5865,8 @@ export default function MePage() {
           placeholder=""
           value={supportDraft}
           onChange={(event) => setSupportDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key !== "Enter" || !event.ctrlKey || event.nativeEvent.isComposing) return;
-            event.preventDefault();
-            void sendSupportMessage();
-          }}
+          enterKeyHint="send"
+          onKeyDown={event=>handleChatComposerKeyDown(event,{value:supportDraft,onChange:setSupportDraft,onSend:sendSupportMessage,disabled:supportComposerBusy||!supportComposerAvailable})}
           disabled={supportComposerBusy || !supportComposerAvailable}
         />
         <div className="flex min-w-0 justify-end gap-2">
@@ -6082,16 +6080,12 @@ export default function MePage() {
               value={supportDraft}
               onChange={(event) => setSupportDraft(event.target.value)}
               onFocus={() => setSupportAttachmentMenuOpen(false)}
-              onKeyDown={(event) => {
-                if (event.key !== "Enter" || !event.ctrlKey || event.nativeEvent.isComposing) return;
-                event.preventDefault();
-                void sendSupportMessage();
-              }}
+              onKeyDown={event=>handleChatComposerKeyDown(event,{value:supportDraft,onChange:setSupportDraft,onSend:sendSupportMessage,disabled:supportComposerBusy||!supportComposerAvailable})}
               disabled={!supportComposerAvailable}
               autoComplete="off"
               autoCorrect="off"
               spellCheck={false}
-              enterKeyHint="enter"
+              enterKeyHint="send"
             />
           </div>
           <button

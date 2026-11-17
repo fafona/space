@@ -23,6 +23,7 @@ import { useMerchantGuestInbox } from "@/components/service-center/useMerchantGu
 import MerchantGuestInboxStatus from "@/components/service-center/MerchantGuestInboxStatus";
 import GuestAvatar from "@/components/service-center/GuestAvatar";
 import { ChatTranslationProvider, ChatTranslationToggle } from "@/components/support/ChatTranslation";
+import { chatComposerKeyAction } from "@/lib/chatComposerKeyboard";
 import { guestConversationId, mergeMerchantConversations, type MerchantConversationRow } from "@/lib/merchantConversationList";
 import LeisurePageLayout from "@/components/blocks/LeisurePageLayout";
 import { getLeisureBlockStyle, getLeisurePresentation, getLeisureRole } from "@/lib/leisurePresentation";
@@ -14864,13 +14865,13 @@ function buildSupportSelfBusinessCardLinkMessageText(input: {
   }
 
   function handleSupportComposerKeyDown(event: ReactKeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
-    if (event.ctrlKey) {
+    const action=chatComposerKeyAction(event);
+    if (action === "none") return;
+    if (action === "newline") {
       event.preventDefault();
       insertSupportDraftText("\n", event.currentTarget);
       return;
     }
-    if (event.metaKey || event.altKey || event.shiftKey) return;
     event.preventDefault();
     void sendSupportMessage();
   }

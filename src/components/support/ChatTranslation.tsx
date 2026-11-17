@@ -24,8 +24,10 @@ export function ChatTranslationToggle({enabled,onChange}:{enabled:boolean;onChan
     <span aria-hidden="true" className={`relative h-5 w-9 rounded-full transition-colors ${enabled?"bg-teal-600":"bg-slate-300"}`}><span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${enabled?"translate-x-[18px]":"translate-x-0.5"} left-0`}/></span>
   </button>;
 }
-export function TranslatedChatText({value,children,className}:{value:string;children?:(value:string)=>ReactNode;className?:string}) {
-  const context=useContext(Context),session=context?.session??null,element=useRef<HTMLSpanElement>(null);
+export function TranslatedChatText({value,isSelf=false,children,className}:{value:string;isSelf?:boolean;children?:(value:string)=>ReactNode;className?:string}) {
+  // Outgoing text never subscribes, including when an incoming message with
+  // identical text has already populated this session's translation cache.
+  const context=useContext(Context),session=isSelf?null:context?.session??null,element=useRef<HTMLSpanElement>(null);
   const [result,setResult]=useState<{session:Session;text:string;value:string}|null>(null);
   useEffect(()=>{
     const node=element.current;if(!node||!session||!value)return;
@@ -36,5 +38,5 @@ export function TranslatedChatText({value,children,className}:{value:string;chil
     return()=>{alive=false;observer?.disconnect();release?.();};
   },[session,value]);
   const displayed=result?.session===session&&result.text===value?result.value:value;
-  return <span ref={element} className={className} data-no-translate="1" data-chat-translated={displayed!==value?"true":undefined} title={displayed!==value?value:undefined}>{children?children(displayed):displayed}</span>;
+  return <span ref={element} className={className} translate={isSelf?"no":undefined} data-no-translate="1" data-chat-translated={displayed!==value?"true":undefined} title={displayed!==value?value:undefined}>{children?children(displayed):displayed}</span>;
 }
