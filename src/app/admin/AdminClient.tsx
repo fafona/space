@@ -10888,6 +10888,12 @@ function getPageBackgroundPatch(source: Block | undefined): PageBackgroundPatch 
   const effectiveMerchantDisplayName = !isPlatformEditor
     ? ((effectiveEditingSite?.merchantName ?? "").trim() || merchantDisplayName)
     : "";
+  const merchantSidebarName = (effectiveEditingSite?.merchantName ?? "").trim();
+  const merchantSidebarNameProps = {
+    title: merchantSidebarName || merchantDisplayName,
+    "data-no-translate": merchantSidebarName ? "1" : undefined,
+    translate: merchantSidebarName ? ("no" as const) : undefined,
+  };
   const selectedSupportLoading =
     supportSelectedContactKey === SUPPORT_OFFICIAL_CONTACT_KEY ? supportLoading : supportPeerLoading;
   const selectedSupportEmptyStateText =
@@ -20223,7 +20229,7 @@ function buildSupportSelfBusinessCardLinkMessageText(input: {
                 isMobileMerchantEditorShell ? (
                   <div className="rounded-[30px] border border-white/75 bg-[linear-gradient(135deg,_rgba(8,17,33,0.96)_0%,_rgba(15,23,42,0.92)_50%,_rgba(15,118,110,0.84)_100%)] p-5 text-white shadow-[0_22px_55px_rgba(8,17,33,0.28)]">
                     <div className="flex items-start gap-4">
-                      <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-[24px] bg-white/12 text-xl font-semibold tracking-[0.18em] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]">
+                      <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-[24px] bg-white/12 text-xl font-semibold tracking-[0.18em] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]" data-no-translate="1" translate="no">
                         {merchantEditorAvatarLabel}
                       </div>
                       <div className="min-w-0 flex-1">
@@ -20234,8 +20240,8 @@ function buildSupportSelfBusinessCardLinkMessageText(input: {
                         <div className="mt-4 flex items-start justify-between gap-3">
                           <div className="min-w-0">
                             <div className="text-[11px] font-medium uppercase tracking-[0.28em] text-slate-200/72">当前商户</div>
-                            <div className="mt-2 truncate text-[28px] font-semibold tracking-tight text-white" title={merchantDisplayName}>
-                              {merchantDisplayName}
+                            <div className="mt-2 truncate text-[28px] font-semibold tracking-tight text-white" data-merchant-sidebar-name {...merchantSidebarNameProps}>
+                              {merchantSidebarNameProps.title}
                             </div>
                             <div className="mt-2 text-sm leading-6 text-slate-200/84">手机上也能像 app 一样编辑站点内容。</div>
                           </div>
@@ -20247,8 +20253,8 @@ function buildSupportSelfBusinessCardLinkMessageText(input: {
                   <div className="relative block min-h-[70px] border-b border-white/10 px-2 pb-[18px] pt-2">
                     <div className="flex min-w-0 items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <div className="truncate text-[17px] font-bold leading-tight text-white" title={merchantDisplayName}>
-                          {merchantDisplayName}
+                        <div className="truncate text-[17px] font-bold leading-tight text-white" data-merchant-sidebar-name {...merchantSidebarNameProps}>
+                          {merchantSidebarNameProps.title}
                         </div>
                         <div className="mt-1 truncate text-[13px] text-[#bfdbfe]">FAOLLA</div>
                       </div>

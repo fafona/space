@@ -11,15 +11,22 @@ const entry = `
 import React from 'react';
 import {createRoot} from 'react-dom/client';
 import AdminClient from './src/app/admin/AdminClient';
-import {I18nProvider} from './src/components/I18nProvider';
+import {I18nProvider,useI18n} from './src/components/I18nProvider';
+import ClientDomTranslator from './src/components/ClientDomTranslator';
 import {createDefaultMerchantPermissionConfig,createDefaultMerchantSortConfig} from './src/data/platformControlStore';
-window.__startupProfile={id:'99990001',name:'Synthetic business',merchantName:'Synthetic business',
+const merchantName=window.__merchantNameRegression?'fafona':'Synthetic business';
+window.__startupProfile={id:'99990001',name:merchantName,merchantName,
  domainPrefix:'startup-fixture',domain:'startup-fixture.example.invalid',industry:'娱乐',category:'娱乐',
  location:{country:'ES',province:'Madrid',city:'Madrid'},permissionConfig:createDefaultMerchantPermissionConfig(),
  sortConfig:createDefaultMerchantSortConfig(),status:'active',serviceExpiresAt:null,createdAt:'2026-01-01T00:00:00Z'};
 const platform=new URLSearchParams(location.search).get('platform')==='1';
+function LocaleControls(){
+ const {setLocale}=useI18n();
+ return <div data-no-translate="1"><button onClick={()=>setLocale('es-ES')}>Switch Spanish</button><button onClick={()=>setLocale('zh-CN')}>Switch Chinese</button></div>;
+}
 createRoot(document.getElementById('root')).render(<I18nProvider initialLocale="zh-CN">
  <AdminClient editorMode={platform?'platform':'merchant'} forcedScope={platform?'platform-home':'site-99990001'} forceDesktopEditorSidebar startInLoadingState/>
+ {window.__merchantNameRegression?<><LocaleControls/><ClientDomTranslator/></>:null}
 </I18nProvider>);
 window.__startupEntryMounted=true;
 `;
@@ -34,6 +41,12 @@ const bundled = await build({
     "process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY": JSON.stringify("synthetic-anon-key"),
     "process.env.NEXT_PUBLIC_SUPABASE_DISABLE_AUTO_REFRESH": JSON.stringify("1"),
   },
+  plugins: [{ name: "synthetic-next-navigation", setup(builder) {
+    builder.onResolve({ filter: /^next\/navigation$/ }, args => ({ path: args.path, namespace: "synthetic-next" }));
+    builder.onLoad({ filter: /.*/, namespace: "synthetic-next" }, () => ({
+      contents: "export const usePathname=()=>location.pathname; export const useSearchParams=()=>new URLSearchParams(location.search);",
+    }));
+  } }],
 });
 const assets = new Map(bundled.outputFiles.map((file) => ["/" + path.basename(file.path), Buffer.from(file.contents)]));
 const initialOutputs = new Set();
@@ -83,28 +96,40 @@ const gate = () => {
   return { promise, release };
 };
 
-async function setup({ editorOnly = false, platform = false, holdSession = false, holdDraft = false } = {}) {
+async function setup({ editorOnly = false, platform = false, holdSession = false, holdDraft = false, merchantNameRegression = false, width = 1440 } = {}) {
   browser ??= await chromium.launch({ headless: true });
-  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, serviceWorkers: "block" });
+  const context = await browser.newContext({ locale: "zh-CN", viewport: { width, height: 1000 }, serviceWorkers: "block" });
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   const state = { errors: [], unexpected: [], writes: [], requests: [], sourceWindowEditorAssets: [], session: gate(), draft: gate() };
   if (!holdSession) state.session.release();
   if (!holdDraft) state.draft.release();
-  await context.addInitScript(() => {
+  await context.addInitScript((verifyMerchantName) => {
     window.__startupClones = 0;
     const original = window.structuredClone;
     window.structuredClone = function (...args) { window.__startupClones += 1; return original.apply(this, args); };
-  });
+    window.__merchantNameRegression = verifyMerchantName;
+    if (verifyMerchantName) {
+      localStorage.setItem("merchant-space:dom-i18n-cache:v4:zh-CN", JSON.stringify({ fafona: "已删除" }));
+      localStorage.setItem("merchant-space:dom-i18n-cache:v4:es-ES", JSON.stringify({ fafona: "Eliminado" }));
+    }
+  }, merchantNameRegression);
   page.on("pageerror", (error) => state.errors.push(error.message));
   context.on("page", opened => { if (opened !== page) opened.on("pageerror", error => state.errors.push(error.message)); });
   await context.route("**/*", async (route) => {
     const request = route.request(), url = new URL(request.url());
     state.requests.push(url.pathname);
     if (editorProcessingAssets.has(url.pathname) && request.frame().page() === page) state.sourceWindowEditorAssets.push(url.pathname);
+    if (merchantNameRegression && url.origin === "https://translate.googleapis.com" && url.pathname === "/translate_a/single") {
+      const source = url.searchParams.get("q");
+      const target = url.searchParams.get("tl");
+      const translated = source === "fafona" ? (target === "zh-CN" ? "已删除" : "Eliminado")
+        : source === "收起编辑侧栏" && target === "es" ? "Plegar barra de edición" : source;
+      return route.fulfill({ headers: { "Access-Control-Allow-Origin": origin }, json: [[[translated, source]]] });
+    }
     if (url.origin !== origin) { state.unexpected.push(request.method() + " " + url.href); return route.abort(); }
     if (request.isNavigationRequest()) return route.fulfill({ contentType: "text/html", body:
-      '<!doctype html><meta charset="utf-8"><div id="root"></div><script type="module" src="/entry.js"></script>' });
+      '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module" src="/entry.js"></script>' });
     if (assets.has(url.pathname)) return route.fulfill({ contentType: url.pathname.endsWith(".css") ? "text/css" : "text/javascript", body: assets.get(url.pathname) });
     if (request.resourceType() === "image") return route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60"/>' });
     if (request.method() !== "GET") {
@@ -154,6 +179,33 @@ test("merchant workspace startup remains interactive without hidden template-pre
     assert.equal(await fixture.page.locator('[data-block-id^="pc-"]').count(), 0, "business landing must not mount the editor");
   } finally { await fixture.close(); }
 });
+
+for (const { surface, width, editorOnly } of [
+  { surface: "desktop workspace", width: 1440, editorOnly: false },
+  { surface: "narrow editor", width: 390, editorOnly: true },
+]) {
+  test(`${surface}: merchant name ignores poisoned translations when the interface changes language`, async () => {
+    const fixture = await setup({ merchantNameRegression: true, width, editorOnly });
+    const { page } = fixture;
+    try {
+      const merchantName = page.locator("[data-merchant-sidebar-name]");
+      await merchantName.waitFor();
+      const checkOriginalName = async () => {
+        assert.equal(await merchantName.textContent(), "fafona");
+        assert.equal(await merchantName.getAttribute("title"), "fafona");
+        assert.equal(await merchantName.getAttribute("translate"), "no");
+      };
+      await page.getByRole("button", { name: "收起编辑侧栏", exact: true }).waitFor();
+      await checkOriginalName();
+      await page.getByRole("button", { name: "Switch Spanish" }).click();
+      await page.getByRole("button", { name: "Plegar barra de edición", exact: true }).waitFor();
+      await checkOriginalName();
+      await page.getByRole("button", { name: "Switch Chinese" }).click();
+      await page.getByRole("button", { name: "收起编辑侧栏", exact: true }).waitFor();
+      await checkOriginalName();
+    } finally { await fixture.close(); }
+  });
+}
 
 test("editor waits for identity and cloud draft, then restores separate PC/mobile pages", async () => {
   const fixture = await setup({ editorOnly: true, holdSession: true, holdDraft: true });
