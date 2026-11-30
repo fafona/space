@@ -34,6 +34,18 @@
       ]
     },
     {
+      "file": "scripts/booking-safeupdate-online.test.mjs",
+      "role": "verification",
+      "before": [
+        "100644",
+        "3567d833c451f591d0ac04c3b73e958ce0ef4465"
+      ],
+      "after": [
+        "100644",
+        "41b01665197a1728492b8aea7df0952448058071"
+      ]
+    },
+    {
       "file": "scripts/locale-switch-browser-acceptance.mjs",
       "role": "verification",
       "before": [
@@ -103,6 +115,18 @@
       ]
     },
     {
+      "file": "scripts/production-maintenance-build-recovery-evidence.test.mjs",
+      "role": "verification",
+      "before": [
+        "100644",
+        "6322bcc8c442d74ccc73b3c6ad8b1844eef920e9"
+      ],
+      "after": [
+        "100644",
+        "3a59af20be89a12d34ec9bc40a11be24dab24081"
+      ]
+    },
+    {
       "file": "scripts/production-maintenance-route-build-evidence.test.mjs",
       "role": "verification",
       "before": [
@@ -124,6 +148,18 @@
       "after": [
         "100644",
         "34532e67faaf4da80f4780397eb061b00f2d5258"
+      ]
+    },
+    {
+      "file": "scripts/test-support/reviewed-application-fixtures.json",
+      "role": "release-tool",
+      "before": [
+        "100644",
+        "d8c8ae5bf1a341512c5fd5f44ab0fdb0a9da1125"
+      ],
+      "after": [
+        "100644",
+        "6234d1f683e870e1b77af1e7fa071ab2fa15a27a"
       ]
     },
     {
@@ -687,7 +723,9 @@
     "src/components/admin/MerchantProfileDirections.test.ts",
     "src/app/api/merchant-domain-binding/route.test.ts",
     "src/app/api/site-published/route.test.ts",
-    "scripts/production-maintenance-route-build-evidence.test.mjs"
+    "scripts/production-maintenance-route-build-evidence.test.mjs",
+    "scripts/production-maintenance-build-recovery-evidence.test.mjs",
+    "scripts/booking-safeupdate-online.test.mjs"
   ],
   "baseSchemaVersion": 1,
   "templateSchema": {
