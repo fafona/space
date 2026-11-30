@@ -103,6 +103,18 @@
       ]
     },
     {
+      "file": "scripts/production-maintenance-route-build-evidence.test.mjs",
+      "role": "verification",
+      "before": [
+        "100644",
+        "adf24c6dc457c1c6e9090e71314a4ad753a6bfaa"
+      ],
+      "after": [
+        "100644",
+        "79e70d9aad96964c6b8f43fc368cedc37cd57212"
+      ]
+    },
+    {
       "file": "scripts/redemption-pending-cart-browser-acceptance.mjs",
       "role": "verification",
       "before": [
@@ -674,7 +686,8 @@
     "src/components/admin/MerchantCustomerManager.behavior.test.ts",
     "src/components/admin/MerchantProfileDirections.test.ts",
     "src/app/api/merchant-domain-binding/route.test.ts",
-    "src/app/api/site-published/route.test.ts"
+    "src/app/api/site-published/route.test.ts",
+    "scripts/production-maintenance-route-build-evidence.test.mjs"
   ],
   "baseSchemaVersion": 1,
   "templateSchema": {
