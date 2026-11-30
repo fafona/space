@@ -1,8 +1,8 @@
 {
   "schemaVersion": 5,
   "kind": "reviewed-application-code-only-v1",
-  "baseline": "98ce90e63c84e0da7747d0a14d2f5fc9d7f5f980",
-  "purpose": "mobile-page-translation-fix",
+  "baseline": "46202d012d84484fe9520837fe89adb8172c573c",
+  "purpose": "merchant-sidebar-name-original",
   "database": "unchanged",
   "dependencies": "unchanged",
   "environment": "inherit-protected",
@@ -10,95 +10,33 @@
   "backgroundTasks": "retain-certified-worker",
   "changes": [
     {
-      "file": ".github/workflows/ci.yml",
+      "file": "scripts/admin-startup-browser-acceptance.mjs",
       "role": "verification",
       "before": [
         "100644",
-        "beb80c41ebaf80b8de8591da3acc398d1c6f539e"
+        "ba5aa64339e20df8225d3f66b2ec672d99d28e69"
       ],
       "after": [
         "100644",
-        "634169bf93c07ef7d5506615cd28ce58100f61a6"
+        "c951c119523a052461fa370d37784712d999dd35"
       ]
     },
     {
-      "file": "scripts/ci-workflow-contract.test.mjs",
-      "role": "verification",
-      "before": [
-        "100644",
-        "afb95f87b6db1a26466c19037305ef4f1195c3f1"
-      ],
-      "after": [
-        "100644",
-        "db72d919ae3349b274d92ca95a0b90935e32f3e3"
-      ]
-    },
-    {
-      "file": "scripts/locale-switch-browser-acceptance.mjs",
-      "role": "verification",
-      "before": [
-        "100644",
-        "c3a301ec7b82cc514908e4ff9e5f0796c5d56049"
-      ],
-      "after": [
-        "100644",
-        "ea9ce85e7be0d8e1698aee1033ca3a77cfb5c1ce"
-      ]
-    },
-    {
-      "file": "scripts/production-maintenance-ingress-acceptance.mjs",
-      "role": "release-tool",
-      "before": [
-        "100644",
-        "3b20dbf048f636663f029491ee2215cefdb08985"
-      ],
-      "after": [
-        "100644",
-        "4d6e056ea708177a95ee48c7cf2ac054a104ae44"
-      ]
-    },
-    {
-      "file": "scripts/production-maintenance-ingress-acceptance.test.mjs",
-      "role": "verification",
-      "before": [
-        "100644",
-        "ec38c31875a08bd302b8b363fa04399f8e2b2e34"
-      ],
-      "after": [
-        "100644",
-        "bffa17722f821cf857160fb945a35a0d8a7b5075"
-      ]
-    },
-    {
-      "file": "src/components/ClientDomTranslator.tsx",
+      "file": "src/app/admin/AdminClient.tsx",
       "role": "application",
       "before": [
         "100644",
-        "d6572e001f772e75df872d29f628316c8c0f695e"
+        "c10c0eb2bc610435e9cb8294d7fbaf815581e2b9"
       ],
       "after": [
         "100644",
-        "c096aa1877a5cd07f06da430fe903263c98cbaa4"
-      ]
-    },
-    {
-      "file": "src/components/LanguageTranslationFeedback.tsx",
-      "role": "application",
-      "before": [
-        "100644",
-        "2f83e6dabb3ac504d03f683181da6d482513faca"
-      ],
-      "after": [
-        "100644",
-        "7c39afd412bf325deaf216f5d3c626d4a317f001"
+        "210ff2f2d98b0f5ed8f36fb25ba10fe0a8fb58d1"
       ]
     }
   ],
   "focusedTests": [
-    "src/lib/domTranslations.performance.test.ts",
-    "src/lib/domTranslations.brand.test.ts",
-    "src/lib/domTranslationStatus.test.ts",
-    "src/lib/i18n.test.ts"
+    "src/app/admin/AdminClient.contract.test.ts",
+    "src/lib/domTranslations.brand.test.ts"
   ],
   "baseSchemaVersion": 1,
   "templateSchema": {
