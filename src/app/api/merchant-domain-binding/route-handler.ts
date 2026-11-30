@@ -3,6 +3,13 @@ import { getPlatformSnapshotWriteMode, PLATFORM_SNAPSHOT_ATOMIC_CONFIGURATION_IN
 import { createClient } from "@supabase/supabase-js";
 import type { MerchantContactVisibility, MerchantIndustry, SiteLocation } from "@/data/platformControlStore";
 import { readMerchantRequestAccessTokens } from "@/lib/merchantAuthSession";
+import { validateMerchantBusinessHours } from "@/lib/merchantBusinessHours";
+import {
+  loadMerchantBusinessHours,
+  saveMerchantBusinessHours,
+  type MerchantBusinessHoursStoreClient,
+} from "@/lib/merchantBusinessHoursStore.server";
+import { MERCHANT_ID_REGEX } from "@/lib/merchantIdRules";
 import { assertLegacyMerchantIdentityAllowed } from "@/lib/merchantStaffPrincipal.server";
 import {
   getMerchantProfileContactNameError,
@@ -413,6 +420,123 @@ async function syncMerchantProfileSnapshot(
     return { ok: false as const, message: saveResult.error, conflict: false as const };
   }
   return { ok: true as const };
+}
+
+type MerchantBusinessHoursRouteDependencies = {
+  createClient: () => LooseSupabaseClient | null;
+  authorize: typeof isAuthorizedForMerchant;
+  loadHours: typeof loadMerchantBusinessHours;
+  saveHours: typeof saveMerchantBusinessHours;
+};
+
+const merchantBusinessHoursRouteDependencies: MerchantBusinessHoursRouteDependencies = {
+  createClient: () => {
+    const url = readEnv("NEXT_PUBLIC_SUPABASE_URL");
+    const key = readEnv("SUPABASE_SERVICE_ROLE_KEY") || readEnv("NEXT_SUPABASE_SERVICE_ROLE_KEY");
+    if (!url || !key) return null;
+    return createClient(url, key, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    }) as unknown as LooseSupabaseClient;
+  },
+  authorize: isAuthorizedForMerchant,
+  loadHours: loadMerchantBusinessHours,
+  saveHours: saveMerchantBusinessHours,
+};
+
+function businessHoursJson(body: Record<string, unknown>, status = 200) {
+  return NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
+}
+
+export async function handleMerchantBusinessHoursGet(
+  request: Request,
+  dependencies = merchantBusinessHoursRouteDependencies,
+) {
+  const merchantId = normalizeText(new URL(request.url).searchParams.get("merchantId"));
+  if (!MERCHANT_ID_REGEX.test(merchantId)) return businessHoursJson({ error: "invalid_merchant_id" }, 400);
+  try {
+    const client = dependencies.createClient();
+    if (!client) return businessHoursJson({ error: "merchant_domain_binding_env_missing" }, 503);
+    if (!(await dependencies.authorize(request, client, merchantId))) {
+      return businessHoursJson({ error: "unauthorized" }, 401);
+    }
+    const current = await dependencies.loadHours(client as unknown as MerchantBusinessHoursStoreClient, merchantId);
+    if (current.status !== "ready") return businessHoursJson({ error: "merchant_profile_not_ready" }, 404);
+    return businessHoursJson({ ok: true, merchantId, businessHours: current.businessHours });
+  } catch {
+    return businessHoursJson({ error: "merchant_business_hours_unavailable" }, 503);
+  }
+}
+
+const MERCHANT_BUSINESS_HOURS_BODY_LIMIT = 24 * 1024;
+
+async function readMerchantBusinessHoursBody(request: Request) {
+  if (Number(request.headers.get("Content-Length")) > MERCHANT_BUSINESS_HOURS_BODY_LIMIT) return { status: 413 } as const;
+  const reader = request.body?.getReader();
+  if (!reader) return { status: 400 } as const;
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let size = 0;
+  let raw = "";
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      size += chunk.value.byteLength;
+      if (size > MERCHANT_BUSINESS_HOURS_BODY_LIMIT) {
+        void reader.cancel().catch(() => undefined);
+        return { status: 413 } as const;
+      }
+      raw += decoder.decode(chunk.value, { stream: true });
+    }
+    const value = JSON.parse(raw + decoder.decode());
+    if (!value || typeof value !== "object" || Array.isArray(value)) return { status: 400 } as const;
+    return { status: 200, value: value as { merchantId?: unknown; businessHours?: unknown } } as const;
+  } catch {
+    return { status: 400 } as const;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+export async function handleMerchantBusinessHoursPatch(
+  request: Request,
+  dependencies = merchantBusinessHoursRouteDependencies,
+) {
+  if (!isTrustedSameOriginMutationRequest(request)) return getTrustedMutationRequestErrorResponse();
+  const body = await readMerchantBusinessHoursBody(request);
+  if (body.status !== 200) {
+    return businessHoursJson({ error: body.status === 413 ? "business_hours_payload_too_large" : "invalid_json" }, body.status);
+  }
+  const merchantId = normalizeText(body.value.merchantId);
+  if (!MERCHANT_ID_REGEX.test(merchantId)) return businessHoursJson({ error: "invalid_merchant_id" }, 400);
+  const validated = validateMerchantBusinessHours(body.value.businessHours);
+  if (!validated.ok) return businessHoursJson({ error: "invalid_business_hours", reason: validated.error }, 400);
+  const businessHours = validated.value;
+
+  try {
+    const client = dependencies.createClient();
+    if (!client) return businessHoursJson({ error: "merchant_domain_binding_env_missing" }, 503);
+    if (!(await dependencies.authorize(request, client, merchantId))) {
+      return businessHoursJson({ error: "unauthorized" }, 401);
+    }
+    const store = client as unknown as MerchantBusinessHoursStoreClient;
+    const current = await dependencies.loadHours(store, merchantId);
+    if (current.status !== "ready") return businessHoursJson({ error: "merchant_profile_not_ready" }, 404);
+    if (JSON.stringify(current.businessHours) !== JSON.stringify(businessHours)) {
+      const result = await dependencies.saveHours(store, merchantId, current.revision, businessHours);
+      if (result === "conflict") return businessHoursJson({ error: "merchant_business_hours_conflict" }, 409);
+    }
+    return businessHoursJson({ ok: true, merchantId, businessHours });
+  } catch {
+    return businessHoursJson({ error: "merchant_business_hours_unavailable" }, 503);
+  }
+}
+
+export function GET(request: Request) {
+  return handleMerchantBusinessHoursGet(request);
+}
+
+export function PATCH(request: Request) {
+  return handleMerchantBusinessHoursPatch(request);
 }
 
 export async function POST(request: Request) {

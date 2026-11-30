@@ -229,6 +229,19 @@ async function queryPublishedPageRows(supabase: PublishedSiteDataClient, normali
   };
 }
 
+// The admin only needs to confirm publication and its current slug. Do not use the
+// process-local rendering cache or load unrelated profile / permission state.
+export async function fetchCurrentPublishedSiteSummary(siteId: string): Promise<{ siteId: string; slug: string } | null> {
+  const normalizedSiteId = siteId.trim();
+  if (!isMerchantNumericId(normalizedSiteId)) return null;
+  const supabase = createPublishedSiteDataClient();
+  if (!supabase) throw new Error("site_published_env_missing");
+  const { data, error } = await queryPublishedPageRows(supabase, normalizedSiteId);
+  if (error) throw error;
+  const page = pickPublishedPageRow((data ?? []) as PublishedPageRow[]);
+  return page ? { siteId: normalizedSiteId, slug: normalizeSlug(page.slug) } : null;
+}
+
 async function fetchPublishedSiteBlocksFromSupabaseUncached(siteId: string): Promise<PublishedSiteBlocksPayload | null> {
   const normalizedSiteId = String(siteId ?? "").trim();
   if (!isMerchantNumericId(normalizedSiteId)) return null;

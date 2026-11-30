@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
+import { resolveCanonicalPortalOrigin } from "@/lib/canonicalPortalRequest";
 import { isMerchantNumericId } from "@/lib/merchantIdentity";
-import { fetchPublishedSiteBlocksFromSupabase } from "@/lib/publishedSiteData";
+import { buildMerchantSeoCanonicalUrl } from "@/lib/merchantSeo";
+import { fetchCurrentPublishedSiteSummary, fetchPublishedSiteBlocksFromSupabase } from "@/lib/publishedSiteData";
 import { createServerTiming } from "@/lib/serverTiming";
+import { isReservedPlatformSubdomain } from "@/lib/siteRouting";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -11,9 +14,7 @@ const SITE_PUBLISHED_SUCCESS_CACHE_CONTROL = "no-store, max-age=0";
 const SITE_PUBLISHED_PAYLOAD_TIMEOUT_MS = 25_000;
 const SITE_PUBLISHED_TIMEOUT = Symbol("site_published_timeout");
 
-type SitePublishedPayloadResult = Awaited<ReturnType<typeof fetchPublishedSiteBlocksFromSupabase>>;
-
-async function withSitePublishedTimeout(promise: Promise<SitePublishedPayloadResult>) {
+async function withSitePublishedTimeout<T>(promise: Promise<T>) {
   let timeout: ReturnType<typeof setTimeout> | null = null;
   try {
     return await Promise.race([
@@ -27,6 +28,13 @@ async function withSitePublishedTimeout(promise: Promise<SitePublishedPayloadRes
   }
 }
 
+function publicationSummaryUrl(siteId: string, slug: string) {
+  // `home` can be the publisher's legacy fallback rather than a bound domain.
+  const domainPrefix = slug !== "home" && !isReservedPlatformSubdomain(slug) && /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(slug)
+    ? slug : "";
+  return buildMerchantSeoCanonicalUrl({ id: siteId, domainPrefix }, resolveCanonicalPortalOrigin());
+}
+
 export async function GET(request: Request) {
   const timing = createServerTiming();
   const withTiming = (response: NextResponse) => {
@@ -34,19 +42,32 @@ export async function GET(request: Request) {
     return response;
   };
   const { searchParams } = new URL(request.url);
+  const summaryOnly = searchParams.get("summary") === "1";
+  const summaryHeaders = { "cache-control": SITE_PUBLISHED_SUCCESS_CACHE_CONTROL };
   const siteId = String(searchParams.get("siteId") ?? "").trim();
   if (!isMerchantNumericId(siteId)) {
-    return withTiming(NextResponse.json({ error: "invalid_site_id" }, { status: 400 }));
+    return withTiming(NextResponse.json({ error: "invalid_site_id" }, { status: 400, ...(summaryOnly ? { headers: summaryHeaders } : {}) }));
   }
 
   if (
     !(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").trim() ||
     !((process.env.SUPABASE_SERVICE_ROLE_KEY ?? "").trim() || (process.env.NEXT_SUPABASE_SERVICE_ROLE_KEY ?? "").trim())
   ) {
-    return withTiming(NextResponse.json({ error: "site_published_env_missing" }, { status: 503 }));
+    return withTiming(NextResponse.json({ error: "site_published_env_missing" }, { status: 503, ...(summaryOnly ? { headers: summaryHeaders } : {}) }));
   }
 
   try {
+    if (summaryOnly) {
+      const summary = await timing.time("payload", () => withSitePublishedTimeout(fetchCurrentPublishedSiteSummary(siteId)));
+      if (summary === SITE_PUBLISHED_TIMEOUT) {
+        return withTiming(NextResponse.json({ error: "site_published_timeout" }, { status: 503, headers: summaryHeaders }));
+      }
+      if (!summary) {
+        return withTiming(NextResponse.json({ error: "site_published_not_found" }, { status: 404, headers: summaryHeaders }));
+      }
+      return withTiming(NextResponse.json({ ok: true, siteId: summary.siteId, websiteUrl: publicationSummaryUrl(summary.siteId, summary.slug) }, { headers: summaryHeaders }));
+    }
+
     const payload = await timing.time("payload", () => withSitePublishedTimeout(fetchPublishedSiteBlocksFromSupabase(siteId)));
     if (payload === SITE_PUBLISHED_TIMEOUT) {
       return withTiming(NextResponse.json(
@@ -80,6 +101,9 @@ export async function GET(request: Request) {
       },
     ));
   } catch (error) {
+    if (summaryOnly) {
+      return withTiming(NextResponse.json({ error: "site_published_failed" }, { status: 500, headers: summaryHeaders }));
+    }
     return withTiming(NextResponse.json(
       {
         error: "site_published_failed",

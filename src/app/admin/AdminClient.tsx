@@ -1994,6 +1994,9 @@ function buildMerchantOperationFetchInfo(
     return { siteId, method, endpoint, module: "网站编辑", action: "保存草稿", summary: "保存网站草稿" };
   }
   if (endpoint === "/api/merchant-domain-binding") {
+    if (method === "PATCH") {
+      return { siteId, method, endpoint, module: "商户信息", action: "营业时间", summary: "更新营业时间" };
+    }
     return { siteId, method, endpoint, module: "商户信息", action: "域名绑定", summary: "更新域名绑定" };
   }
   if (endpoint === "/api/membership-settings") {
