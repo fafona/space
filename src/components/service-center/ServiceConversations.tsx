@@ -15,7 +15,7 @@ const subscribeDesktop = (notify: () => void) => {
 const desktopSnapshot = () => window.matchMedia("(min-width: 768px)").matches;
 const serverSnapshot = () => false;
 function ConversationAvatar({ name, image, official = false }: { name: string; image?: string; official?: boolean }) {
-  return <span className={`relative grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-full text-sm font-semibold ${official ? "bg-slate-900 text-white" : "bg-teal-100 text-teal-900"}`} aria-hidden="true">
+  return <span className={`relative grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-full text-sm font-semibold ${official ? "bg-slate-900 text-white" : "bg-teal-100 text-teal-900"}`} aria-hidden="true" data-no-translate="1" translate="no">
     {official ? "FA" : Array.from(name.trim()).slice(0, 2).join("")}
     {image ? <img src={image} alt="" className="absolute inset-0 h-full w-full object-cover" loading="lazy" onError={event => { event.currentTarget.hidden = true; }} /> : null}
   </span>;
@@ -143,9 +143,9 @@ function AccountConversations({ active, identity, siteId, siteName, compact = fa
       setDraft(current => `${current}\n${image ? "图片" : "文件"}：${result.url}`.trim());
     } catch { setError("附件上传失败，请重试。"); } finally { setBusy(false); }
   };
-  const rows = [{ id: "official", name: "Faolla", contact: undefined as MerchantPeerContactSummary | undefined },
-    { id: siteId, name: siteName || "本店", contact: contacts.find(contact => contact.merchantId === siteId) },
-    ...contacts.filter(contact => contact.merchantId !== siteId).map(contact => ({ id: contact.merchantId, name: contact.merchantName || contact.merchantId, contact }))]
+  const rows = [{ id: "official", name: "Faolla", fixedName: true, contact: undefined as MerchantPeerContactSummary | undefined },
+    { id: siteId, name: siteName || "本店", fixedName: !!siteName, contact: contacts.find(contact => contact.merchantId === siteId) },
+    ...contacts.filter(contact => contact.merchantId !== siteId).map(contact => ({ id: contact.merchantId, name: contact.merchantName || contact.merchantId, fixedName: true, contact }))]
     .map(row => {
       const thread = threads.find(thread => (thread.merchantAId === row.id && thread.merchantBId === accountId) || (thread.merchantBId === row.id && thread.merchantAId === accountId));
       const lastMessage = row.id === "official" ? official?.messages.at(-1) : thread?.messages.at(-1) ?? row.contact?.lastMessage;
@@ -167,7 +167,7 @@ function AccountConversations({ active, identity, siteId, siteName, compact = fa
             className={`flex w-full items-center gap-3 rounded-xl border-b border-slate-100 px-3 py-4 text-left transition focus-visible:outline-2 focus-visible:outline-teal-700 ${selected === row.id ? "bg-teal-50 md:ring-1 md:ring-inset md:ring-teal-200" : "hover:bg-slate-50"}`}
             onClick={() => { setSelected(row.id); setHistoryOffset(0); setMobileChatOpen(true); }}>
             <ConversationAvatar name={row.name} image={row.image} official={row.id === "official"} />
-            <span className="min-w-0 flex-1"><span className="flex items-center gap-2"><span data-no-translate="1" className="truncate text-sm font-semibold">{row.name}</span>{row.id === "official" ? <span className="rounded-full bg-slate-900 px-1.5 py-0.5 text-[10px] text-white">官方</span> : null}<span className="ml-auto shrink-0 text-[10px] text-slate-500" data-no-translate="1">{row.updatedAt ? row.updatedAt.slice(5, 10).replace("-", "/") : ""}</span></span>
+            <span className="min-w-0 flex-1"><span className="flex items-center gap-2"><span data-no-translate={row.fixedName ? "1" : undefined} translate={row.fixedName ? "no" : undefined} className="truncate text-sm font-semibold">{row.name}</span>{row.id === "official" ? <span className="rounded-full bg-slate-900 px-1.5 py-0.5 text-[10px] text-white">官方</span> : null}<span className="ml-auto shrink-0 text-[10px] text-slate-500" data-no-translate="1">{row.updatedAt ? row.updatedAt.slice(5, 10).replace("-", "/") : ""}</span></span>
               <span className="mt-1 block truncate text-xs leading-5 text-slate-500" data-no-translate="1">{row.preview}</span></span>
           </button>)}
         </nav>
@@ -176,7 +176,7 @@ function AccountConversations({ active, identity, siteId, siteName, compact = fa
         <header data-chat-thread-header className="flex shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-3 py-3 sm:px-4">
           <button type="button" className={serviceButton + (compact ? " !px-3" : " !px-3 md:hidden")} aria-label="返回会话列表" onClick={() => setMobileChatOpen(false)}>←</button>
           <ConversationAvatar name={selectedRow?.name || selected} image={selectedRow?.image} official={selected === "official"} />
-          <div className="min-w-0"><h3 className="truncate text-sm font-semibold" data-no-translate="1">{selectedRow?.name || selected}</h3><p className="mt-1 text-xs text-slate-500">{selected === "official" ? "Faolla 官方服务" : "会话消息"}</p></div>
+          <div className="min-w-0"><h3 className="truncate text-sm font-semibold" data-no-translate={selectedRow?.fixedName === false ? undefined : "1"} translate={selectedRow?.fixedName === false ? undefined : "no"}>{selectedRow?.name || selected}</h3><p className="mt-1 text-xs text-slate-500">{selected === "official" ? "Faolla 官方服务" : "会话消息"}</p></div>
           <button type="button" className={serviceButton + " ml-auto shrink-0 !px-3"} aria-label="刷新当前会话" title="刷新当前会话" disabled={busy || loading} onClick={() => void load()}><svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M6.1 7a7 7 0 0 1 11.6-1L20 9M4 15l2.3 3A7 7 0 0 0 18 17" /></svg></button>
         </header>
         <div ref={scroller} className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain bg-slate-50/70 p-4" aria-label="聊天记录">

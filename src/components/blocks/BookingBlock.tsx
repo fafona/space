@@ -809,7 +809,10 @@ export default function BookingBlock({
               </span>
             </div>
             <div>{`预约时间：${formatMerchantBookingDateTime(submittedState.booking.appointmentAt)}`}</div>
-            <div>{`称谓/姓名：${submittedState.booking.title} ${submittedState.booking.customerName}`}</div>
+            <div>
+              称谓/姓名：{submittedState.booking.title}{" "}
+              <span data-no-translate="1" translate="no">{submittedState.booking.customerName}</span>
+            </div>
             <div>{`邮箱：${submittedState.booking.email}`}</div>
             <div>{`电话：${submittedState.booking.phone}`}</div>
             {submittedState.booking.note ? <div className="md:col-span-2">{`备注：${submittedState.booking.note}`}</div> : null}

@@ -225,19 +225,23 @@ export function getMerchantBookingDisplayTitle(title: string, locale: string) {
   return trimmed;
 }
 
-export function formatMerchantBookingDisplayName(name: string, title: string, locale: string) {
+export function getMerchantBookingDisplayNameParts(name: string, title: string, locale: string) {
   const trimmedName = String(name ?? "").trim();
   const localizedTitle = getMerchantBookingDisplayTitle(title, locale);
   if (!trimmedName && !localizedTitle) {
-    return getMerchantBookingFieldText("unnamedBooking", locale);
+    return { prefix: getMerchantBookingFieldText("unnamedBooking", locale), name: "", suffix: "" };
   }
-  const localeKey = getUiGlossaryLocale(locale);
-  if (!localizedTitle) return trimmedName;
-  if (!trimmedName) return localizedTitle;
-  if (TITLE_SUFFIX_LOCALES.has(localeKey)) {
-    return `${trimmedName} ${localizedTitle}`;
+  if (!localizedTitle) return { prefix: "", name: trimmedName, suffix: "" };
+  if (!trimmedName) return { prefix: localizedTitle, name: "", suffix: "" };
+  if (TITLE_SUFFIX_LOCALES.has(getUiGlossaryLocale(locale))) {
+    return { prefix: "", name: trimmedName, suffix: ` ${localizedTitle}` };
   }
-  return `${localizedTitle} ${trimmedName}`;
+  return { prefix: `${localizedTitle} `, name: trimmedName, suffix: "" };
+}
+
+export function formatMerchantBookingDisplayName(name: string, title: string, locale: string) {
+  const { prefix, name: originalName, suffix } = getMerchantBookingDisplayNameParts(name, title, locale);
+  return prefix + originalName + suffix;
 }
 
 export function getMerchantBookingDayLabel(dateValue: string, locale: string) {

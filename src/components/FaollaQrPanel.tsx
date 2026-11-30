@@ -285,7 +285,7 @@ export default function FaollaQrPanel({
 
       <div className="mx-auto flex min-h-0 w-full max-w-[360px] flex-1 flex-col items-center justify-center pt-10">
         <section className="relative w-full rounded-[30px] bg-white px-5 pb-5 pt-12 text-center shadow-[0_18px_50px_rgba(15,23,42,0.08)]">
-          <div data-no-translate="1" className="absolute left-1/2 top-0 flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center overflow-hidden rounded-full border-4 border-slate-50 bg-slate-900 text-base font-semibold text-white">
+          <div data-no-translate="1" translate="no" className="absolute left-1/2 top-0 flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center overflow-hidden rounded-full border-4 border-slate-50 bg-slate-900 text-base font-semibold text-white">
             {showAvatarImage ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
@@ -298,7 +298,7 @@ export default function FaollaQrPanel({
               fallback
             )}
           </div>
-          <div data-no-translate="1" className="truncate text-[22px] font-semibold leading-tight">{profileName || "Faolla"}</div>
+          <div data-no-translate="1" translate="no" className="truncate text-[22px] font-semibold leading-tight">{profileName || "Faolla"}</div>
           <div className="mt-1 truncate text-sm text-slate-500">{profileSubtitle}</div>
           <div
             className="mx-auto mt-5 flex aspect-square items-center justify-center rounded-[22px] bg-white p-1.5"

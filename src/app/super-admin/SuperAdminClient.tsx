@@ -549,14 +549,14 @@ function SupportAvatarBadge({
   const normalizedImageUrl = normalizePublicAssetUrl(imageUrl ?? "");
   if (normalizedImageUrl) {
     return (
-      <div className={`overflow-hidden bg-slate-100 ${className}`.trim()}>
+      <div className={`overflow-hidden bg-slate-100 ${className}`.trim()} data-no-translate="1" translate="no">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={normalizedImageUrl} alt={imageAlt || label} className="h-full w-full object-cover" />
       </div>
     );
   }
   return (
-    <div className={className}>
+    <div className={className} data-no-translate="1" translate="no">
       <span className={labelClassName}>{label}</span>
     </div>
   );
@@ -3770,14 +3770,13 @@ export default function SuperAdminClient() {
   const supportHasUnreadThreads = supportUnreadMerchantIds.size > 0;
   const supportUnreadThreadCount = supportUnreadMerchantIds.size;
   const superAdminTabBaseTitle = "Super Admin · FAOLLA";
-  const selectedSupportMerchantMeta =
-    [
-      selectedSupportMerchantId !== "-" ? `ID ${selectedSupportMerchantId}` : "",
-      selectedSupportMerchantRow?.loginAccount ? `账号 ${selectedSupportMerchantRow.loginAccount}` : "",
-      selectedSupportMerchantEmail !== "-" ? selectedSupportMerchantEmail : "",
-    ]
-      .filter(Boolean)
-      .join(" · ") || "会话留言与回复";
+  const selectedSupportMerchantMeta = [
+    selectedSupportMerchantId !== "-" ? `ID ${selectedSupportMerchantId}` : null,
+    selectedSupportMerchantRow?.loginAccount ? (
+      <>账号 <span data-no-translate="1" translate="no">{selectedSupportMerchantRow.loginAccount}</span></>
+    ) : null,
+    selectedSupportMerchantEmail !== "-" ? selectedSupportMerchantEmail : null,
+  ].filter((part) => part !== null);
   const selectedSupportMerchantHeaderIndustry =
     selectedSupportMerchantIndustry !== "-" ? selectedSupportMerchantIndustry : "未设置行业";
   const selectedSupportMerchantWebsiteHref = useMemo(() => {
@@ -8865,10 +8864,10 @@ export default function SuperAdminClient() {
                               >
                                 <td className="px-3 py-2 text-xs text-slate-500">{seq}</td>
                                 <td className="px-3 py-2 text-xs">
-                                  <div className="font-medium text-slate-900">{row.loginAccount || "-"}</div>
+                                  <div className="font-medium text-slate-900" data-no-translate="1" translate="no">{row.loginAccount || "-"}</div>
                                 </td>
                                 <td className="px-3 py-2 text-xs">{row.merchantId || "-"}</td>
-                                <td className="px-3 py-2 text-xs">{row.merchantName}</td>
+                                <td className="px-3 py-2 text-xs" data-no-translate="1" translate="no">{row.merchantName}</td>
                                 <td className="px-3 py-2 text-xs">{row.prefix || "-"}</td>
                                 <td className="px-3 py-2 text-xs">{row.industry || "-"}</td>
                                 <td className="px-3 py-2 text-xs">{row.city || "-"}</td>
@@ -9781,7 +9780,7 @@ export default function SuperAdminClient() {
                           <div className="space-y-2 text-xs">
                             <div className="rounded border bg-slate-50 px-3 py-2">
                               <div className="text-slate-500">账号</div>
-                              <div className="font-medium text-slate-900">{selectedMerchantRow.loginAccount || "-"}</div>
+                              <div className="font-medium text-slate-900" data-no-translate="1" translate="no">{selectedMerchantRow.loginAccount || "-"}</div>
                             </div>
                             <div className="flex justify-end">
                               <button
@@ -9813,7 +9812,7 @@ export default function SuperAdminClient() {
                               </div>
                               <div className="rounded border px-3 py-2">
                                 <div className="text-slate-500">名称</div>
-                                <div className="font-medium">{selectedMerchantRow.merchantName}</div>
+                                <div className="font-medium" data-no-translate="1" translate="no">{selectedMerchantRow.merchantName}</div>
                               </div>
                               <div className="rounded border px-3 py-2">
                                 <div className="text-slate-500">域名</div>
@@ -9835,7 +9834,7 @@ export default function SuperAdminClient() {
                               </div>
                               <div className="rounded border px-3 py-2">
                                 <div className="text-slate-500">联系人</div>
-                                <div>{selectedMerchantDisplaySite?.contactName || "-"}</div>
+                                <div data-no-translate="1" translate="no">{selectedMerchantDisplaySite?.contactName || "-"}</div>
                               </div>
                               <div className="rounded border px-3 py-2">
                                 <div className="text-slate-500">电话</div>
@@ -9884,7 +9883,7 @@ export default function SuperAdminClient() {
                         ) : (
                           <div className="space-y-3 text-xs">
                               <div className="rounded border bg-slate-50 px-3 py-2 text-slate-600">
-                                配置对象：{selectedMerchantRow.loginAccount || "-"}
+                                配置对象：<span data-no-translate="1" translate="no">{selectedMerchantRow.loginAccount || "-"}</span>
                               </div>
                               <div className="grid gap-2 md:grid-cols-2">
                               <label className="space-y-1">
@@ -10198,7 +10197,7 @@ export default function SuperAdminClient() {
                                           ...previewMerchantNameTextStyle,
                                         }}
                                       >
-                                        <span className="truncate">{selectedMerchantRow.merchantName}</span>
+                                        <span className="truncate" data-no-translate="1" translate="no">{selectedMerchantRow.merchantName}</span>
                                       </div>
                                       <div
                                         className={`${previewMerchantCardTextBoxClass} text-xs text-slate-500`}
@@ -10493,8 +10492,12 @@ export default function SuperAdminClient() {
                               />
                             </button>
                             <div className="min-w-0">
-                              <div className="truncate text-[15px] font-semibold text-slate-900">{selectedSupportDisplayLabel}</div>
-                              <div className="mt-1 line-clamp-2 text-[11px] leading-5 text-slate-500">{selectedSupportMerchantMeta}</div>
+                              <div className="truncate text-[15px] font-semibold text-slate-900" data-no-translate="1" translate="no">{selectedSupportDisplayLabel}</div>
+                              <div className="mt-1 line-clamp-2 text-[11px] leading-5 text-slate-500">
+                                {selectedSupportMerchantMeta.length ? selectedSupportMerchantMeta.map((part, index) => (
+                                  <span key={index}>{index ? " · " : null}{part}</span>
+                                )) : "会话留言与回复"}
+                              </div>
                             </div>
                           </div>
                         </div>
@@ -10633,13 +10636,12 @@ export default function SuperAdminClient() {
                               const accountTypeLabel = row.backendAccount?.accountType === "personal" ? "个人用户" : "商户";
                               const avatarFallback = accountTypeLabel === "个人用户" ? "个" : "商";
                               const avatarImageUrl = resolveSupportRowAvatarImageUrl(row);
-                              const subtitle = [
-                                accountTypeLabel,
+                              const accountIdentifiers = [
                                 row.backendAccount?.loginId || row.backendAccount?.username || "",
                                 row.userEmail || row.loginAccount || thread?.merchantEmail || "",
                               ]
                                 .filter(Boolean)
-                                .join(" | ") || "-";
+                                .join(" | ");
                               const hasUnread = Boolean(thread && supportUnreadMerchantIds.has(thread.merchantId));
                               const active = selectedSupportListRow?.selectionKey === selectionKey;
                               return (
@@ -10670,14 +10672,16 @@ export default function SuperAdminClient() {
                                       <div className="flex items-start justify-between gap-3">
                                         <div className="min-w-0">
                                           <div className="flex items-center gap-2">
-                                            <div className="truncate text-sm font-semibold text-slate-900">{displayLabel}</div>
+                                            <div className="truncate text-sm font-semibold text-slate-900" data-no-translate="1" translate="no">{displayLabel}</div>
                                             {hasUnread ? (
                                               <span className="rounded-full bg-rose-500 px-2 py-0.5 text-[10px] font-medium text-white">
                                                 新消息
                                               </span>
                                             ) : null}
                                           </div>
-                                          <div className="mt-1 truncate text-[11px] text-slate-500">{subtitle}</div>
+                                          <div className="mt-1 truncate text-[11px] text-slate-500">
+                                            {accountTypeLabel}{accountIdentifiers ? <> | <span data-no-translate="1" translate="no">{accountIdentifiers}</span></> : null}
+                                          </div>
                                         </div>
                                         <div className="shrink-0 text-[11px] text-slate-400">
                                           {thread ? formatSupportConversationTime(thread.updatedAt) : "未开始"}
@@ -10764,13 +10768,12 @@ export default function SuperAdminClient() {
                             const accountTypeLabel = row.backendAccount?.accountType === "personal" ? "个人用户" : "商户";
                             const avatarFallback = accountTypeLabel === "个人用户" ? "个" : "商";
                             const avatarImageUrl = resolveSupportRowAvatarImageUrl(row);
-                            const subtitle = [
-                              accountTypeLabel,
+                            const accountIdentifiers = [
                               row.backendAccount?.loginId || row.backendAccount?.username || "",
                               row.userEmail || row.loginAccount || thread?.merchantEmail || "",
                             ]
                               .filter(Boolean)
-                              .join(" | ") || "-";
+                              .join(" | ");
                             const active = selectedSupportListRow?.selectionKey === selectionKey;
                             const hasUnread = Boolean(thread && supportUnreadMerchantIds.has(thread.merchantId));
                             return (
@@ -10796,12 +10799,14 @@ export default function SuperAdminClient() {
                                     <div className="flex items-start justify-between gap-2">
                                       <div className="min-w-0">
                                         <div className="flex items-center gap-2">
-                                          <div className="truncate text-sm font-medium text-slate-900">{displayLabel}</div>
+                                          <div className="truncate text-sm font-medium text-slate-900" data-no-translate="1" translate="no">{displayLabel}</div>
                                           {hasUnread ? (
                                             <span aria-label="有未读消息" className="inline-flex h-2.5 w-2.5 shrink-0 rounded-full bg-rose-500" />
                                           ) : null}
                                         </div>
-                                        <div className="truncate text-[11px] text-slate-500">{subtitle}</div>
+                                        <div className="truncate text-[11px] text-slate-500">
+                                          {accountTypeLabel}{accountIdentifiers ? <> | <span data-no-translate="1" translate="no">{accountIdentifiers}</span></> : null}
+                                        </div>
                                       </div>
                                       <div className="shrink-0 text-[11px] text-slate-400">
                                         {thread ? formatSupportMessageTime(thread.updatedAt) : "未留言"}
@@ -10843,10 +10848,10 @@ export default function SuperAdminClient() {
                               labelClassName="text-sm font-semibold"
                             />
                             <div className="min-w-0 space-y-1">
-                              <div className="truncate text-base font-semibold text-slate-900">{selectedSupportDisplayLabel}</div>
+                              <div className="truncate text-base font-semibold text-slate-900" data-no-translate="1" translate="no">{selectedSupportDisplayLabel}</div>
                               <div className="text-xs text-slate-500">
                                 ID：{selectedSupportThread.merchantId}
-                                {selectedSupportMerchantRow?.loginAccount ? ` | 账号：${selectedSupportMerchantRow.loginAccount}` : ""}
+                                {selectedSupportMerchantRow?.loginAccount ? <> | 账号：<span data-no-translate="1" translate="no">{selectedSupportMerchantRow.loginAccount}</span></> : null}
                                 {selectedSupportMerchantRow?.userEmail ? ` | 邮箱：${selectedSupportMerchantRow.userEmail}` : ""}
                               </div>
                             </div>
@@ -11104,7 +11109,7 @@ export default function SuperAdminClient() {
                           ) : (
                             <>
                               <div className="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-slate-600">
-                                配置对象：{selectedPersonalAccount.email || selectedPersonalAccount.username || selectedPersonalAccount.accountId}
+                                配置对象：<span data-no-translate="1" translate="no">{selectedPersonalAccount.email || selectedPersonalAccount.username || selectedPersonalAccount.accountId}</span>
                               </div>
                               <div className="grid gap-3 md:grid-cols-2">
                                 <label className="space-y-1">
@@ -11192,7 +11197,7 @@ export default function SuperAdminClient() {
                               labelClassName="text-sm font-semibold"
                             />
                             <div className="min-w-0">
-                              <div className="truncate text-base font-semibold text-slate-900">{selectedSupportDisplayLabel}</div>
+                              <div className="truncate text-base font-semibold text-slate-900" data-no-translate="1" translate="no">{selectedSupportDisplayLabel}</div>
                               <div className="mt-1 text-xs text-slate-500">{selectedSupportMerchantHeaderIndustry}</div>
                             </div>
                           </div>
@@ -11253,7 +11258,7 @@ export default function SuperAdminClient() {
               currentForwardAction={
                 supportImagePreview && selectedSupportForwardTarget
                   ? {
-                      label: `转发给 ${selectedSupportForwardTarget.merchantName || selectedSupportForwardTarget.merchantId}`,
+                      label: <>转发给 <span data-no-translate="1" translate="no">{selectedSupportForwardTarget.merchantName || selectedSupportForwardTarget.merchantId}</span></>,
                       onForward: () =>
                         sendSupportAttachmentToMerchantTarget(
                           supportImagePreview.rawText,
@@ -11981,11 +11986,11 @@ export default function SuperAdminClient() {
                                       ) : (
                                         backupMerchantAccounts.map((account, index) => (
                                           <div key={`${account.merchantId || account.email || account.loginId}-${index}`} className="border-b px-2 py-2 last:border-b-0">
-                                            <div className="font-medium text-slate-900">
+                                            <div className="font-medium text-slate-900" data-no-translate="1" translate="no">
                                               {account.merchantName || account.merchantId || account.email || "-"}
                                             </div>
                                             <div className="break-all text-slate-500">
-                                              ID {account.merchantId || "-"} | {account.email || account.username || "-"}
+                                              ID {account.merchantId || "-"} | <span data-no-translate="1" translate="no">{account.email || account.username || "-"}</span>
                                             </div>
                                             <div className="break-all text-slate-500">
                                               auth {account.authUserId || "-"} | 站点 {account.siteSlug || "-"} | 创建 {fmt(account.createdAt)}
@@ -12006,7 +12011,7 @@ export default function SuperAdminClient() {
                                           const latestMessage = thread.messages[thread.messages.length - 1] ?? null;
                                           return (
                                             <div key={`${thread.merchantId}:${thread.siteId}`} className="border-b px-2 py-2 last:border-b-0">
-                                              <div className="font-medium text-slate-900">
+                                              <div className="font-medium text-slate-900" data-no-translate="1" translate="no">
                                                 {thread.merchantName || thread.merchantId}
                                               </div>
                                               <div className="break-all text-slate-500">

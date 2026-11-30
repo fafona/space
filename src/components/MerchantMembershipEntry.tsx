@@ -440,6 +440,8 @@ export default function MerchantMembershipEntry({ siteId, siteName = "", classNa
             <span
               className="flex h-full w-full items-center justify-center rounded-full bg-slate-950 bg-cover bg-center text-sm font-semibold text-white"
               style={memberAvatarUrl ? { backgroundImage: `url(\"${escapeCssUrl(memberAvatarUrl)}\")` } : undefined}
+              data-no-translate="1"
+              translate="no"
             >
               {memberAvatarUrl ? <span className="sr-only">{memberAvatarInitial}</span> : memberAvatarInitial}
             </span>

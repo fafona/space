@@ -33,7 +33,7 @@ async function bundle() {
   })).outputFiles[0].text;
 }
 
-async function fixture(browser, script, { mobile = false, handle = () => false } = {}) {
+async function fixture(browser, script, { mobile = false, stats = false, handle = () => false } = {}) {
   const context = await browser.newContext({ viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 900 } });
   const page = await context.newPage(), errors = [], unexpected = [];
   page.setDefaultTimeout(10_000);
@@ -52,9 +52,53 @@ async function fixture(browser, script, { mobile = false, handle = () => false }
   });
   await page.goto("https://poll-audit.invalid/admin");
   await page.addScriptTag({ content: script });
-  await page.getByRole("combobox", { name: "选择投票轮次" }).waitFor();
+  if (stats) await page.getByRole("button", { name: "逐票明细", exact: true }).first().waitFor();
+  else await page.getByRole("combobox", { name: "选择投票轮次" }).waitFor();
   return { context, page, errors, unexpected };
 }
+
+test("vote statistics protect participant names in text results and expanded ballots, but not anonymous labels", { timeout: 60_000 }, async () => {
+  const script = (await build({ stdin: { contents: `
+    import React from 'react';import{createRoot}from'react-dom/client';
+    import Stats from './src/components/admin/MerchantPollStatsPanel';
+    createRoot(document.getElementById('root')).render(<Stats siteId="99999999" />);`, loader: "tsx", resolveDir: process.cwd() },
+    bundle: true, platform: "browser", format: "iife", write: false, logLevel: "silent", define: { "process.env": "{}" },
+  })).outputFiles[0].text;
+  const createdAt = "2026-11-01T10:00:00.000Z";
+  const round = { pollId: firstId, blockId: "block-one", heading: "合成投票", status: "closed", published: true,
+    totalBallots: 2, invalidatedBallots: 0, anonymousBallots: 1, questionCount: 1, firstSubmittedAt: createdAt, lastSubmittedAt: createdAt };
+  const question = { id: "q", prompt: "反馈", type: "text", options: [], required: false };
+  const participants = [{ participantName: "Nana / 春天", anonymous: false }, { participantName: "必须隐藏的姓名", anonymous: true }];
+  const summary = { totalBallots: 2, invalidatedBallots: 0, anonymousBallots: 1, questions: [{ ...question, active: true, responseCount: 2, skippedCount: 0,
+    textResponses: participants.map((participant, i) => ({ ...participant, ballotId: `ballot-${i}`, value: "合成回答", createdAt })) }] };
+  const ballots = participants.map((participant, i) => ({ ...participant, id: `ballot-${i}`, ballotNo: `B${i}`, participantType: "guest", createdAt,
+    answers: [{ questionId: "q", text: "合成回答", optionIds: [] }], pollSnapshot: { heading: round.heading, questions: [question] } }));
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const view = await fixture(browser, script, { stats: true, handle: async (route, request, url) => {
+      if (url.pathname !== "/api/polls" || request.method() !== "GET") return false;
+      await route.fulfill({ json: url.searchParams.has("pollId") ? { ok: true, summary, ballots } : { ok: true, rounds: [round] } });
+      return true;
+    } });
+    const { page } = view;
+    const protectedName = (scope) => scope.locator('[data-no-translate="1"][translate="no"]').filter({ hasText: /^Nana \/ 春天$/ });
+    await page.getByRole("button", { name: "查看", exact: true }).first().click();
+    const results = page.getByRole("dialog", { name: "合成投票 投票结果" });
+    await protectedName(results).waitFor();
+    assert.equal(await results.getByText(/匿名 ·/).getAttribute("translate"), null);
+    assert.equal(await results.getByText("必须隐藏的姓名").count(), 0);
+    await results.getByRole("button", { name: "关闭投票结果" }).click();
+    await page.getByRole("button", { name: "逐票明细", exact: true }).first().click();
+    const details = page.getByRole("dialog", { name: "合成投票 逐票明细" });
+    await protectedName(details).waitFor();
+    const named = details.locator("article").filter({ has: protectedName(page) });
+    await named.getByRole("button", { name: "展开明细" }).click();
+    assert.equal(await protectedName(named).count(), 2, "authored name is opaque in both heading and detail value");
+    assert.equal(await details.getByText("必须隐藏的姓名").count(), 0);
+    assert.deepEqual(view.errors, []); assert.deepEqual(view.unexpected, []);
+    await view.context.close();
+  } finally { await browser.close(); }
+});
 
 test("actual desktop/mobile poll editor preserves buffered drafts, switches rounds, persists deletion and restores", { timeout: 90_000 }, async () => {
   const script = await bundle(), browser = await chromium.launch({ headless: true });

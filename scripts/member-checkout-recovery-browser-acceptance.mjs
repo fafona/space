@@ -66,11 +66,16 @@ test("member lists and recharge stay quiet; original checkout is visible only in
           await page.addScriptTag({ content: bundle.outputFiles[0].text });
           await page.getByRole("heading", { name: "会员列表", exact: true }).waitFor();
           await page.getByRole("button", { name: "充值", exact: true }).waitFor();
+          const memberNames = page.locator('tr [data-no-translate="1"][translate="no"]').filter({ hasText: /^合成会员$/ });
+          assert.equal(await memberNames.count(), 2, "the list's display name and full name are both opaque");
+          assert.equal(await page.getByRole("heading", { name: "会员列表", exact: true }).getAttribute("data-no-translate"), null);
           await page.waitForFunction(() => window.__memberHarness.readStarted);
           assert.equal(await page.getByLabel("原结算恢复", { exact: true }).count(), 0);
           assert.equal(await page.getByRole("alert").count(), 0);
           await page.getByRole("button", { name: "充值", exact: true }).click();
           await page.getByText("会员充值", { exact: true }).waitFor();
+          const rechargeName = page.locator("form").filter({ hasText: "会员充值" }).getByText("合成会员", { exact: true });
+          assert.equal(await rechargeName.getAttribute("translate"), "no");
           assert.equal(await page.getByLabel("原结算恢复", { exact: true }).count(), 0);
           assert.equal(await page.getByRole("button", { name: "确认", exact: true }).isEnabled(), true);
           await page.getByRole("button", { name: "关闭", exact: true }).click();

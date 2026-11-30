@@ -186,3 +186,21 @@ test("view-only roles keep reserved positions without exposing status or custome
     } finally { await view.context.close(); }
   } finally { await browser.close(); }
 });
+
+test("booking list and details mark only the original customer name as non-translatable", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    for (const locale of ["zh-CN", "es-ES"]) {
+      const view = await mount(browser, 1440, { locale });
+      try {
+        const card = view.page.locator("article").filter({ hasText: "synthetic-active-contact" });
+        const nameSelector = '[data-no-translate="1"][translate="no"]';
+        const name = card.locator(nameSelector).filter({ hasText: /^Synthetic active$/ });
+        assert.match((await name.locator("..").textContent()).trim(), locale === "zh-CN" ? /^Synthetic active Mx$/ : /^Mx Synthetic active$/);
+        await card.locator('[data-booking-action-slot="details"]').click();
+        await view.page.locator(nameSelector).filter({ hasText: /^Synthetic active$/ }).nth(2).waitFor();
+        assert.deepEqual(view.errors, []); assert.deepEqual(view.unexpected, []); assert.deepEqual(view.mutations, []);
+      } finally { await view.context.close(); }
+    }
+  } finally { await browser.close(); }
+});

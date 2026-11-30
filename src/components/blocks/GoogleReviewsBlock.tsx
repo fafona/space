@@ -77,7 +77,9 @@ function ReviewCard({
   showDate: boolean;
   showReply: boolean;
 }) {
-  const reviewerName = item.reviewerName?.trim() || "Google 用户";
+  const authoredReviewerName = item.reviewerName?.trim();
+  const reviewerName = authoredReviewerName || "Google 用户";
+  const nameAttributes = authoredReviewerName ? { "data-no-translate": "1", translate: "no" } as const : undefined;
   const rating = normalizeGoogleReviewAverage(item.rating, 0);
   const createDate = formatReviewDate(item.createTime);
   const replyDate = formatReviewDate(item.replyTime);
@@ -86,16 +88,17 @@ function ReviewCard({
       className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slate-100 text-sm font-bold text-slate-600 ring-1 ring-slate-200"
       style={photoBackgroundStyle(item.reviewerPhotoUrl)}
       aria-hidden="true"
+      {...nameAttributes}
     >
       {item.reviewerPhotoUrl ? null : reviewerName.slice(0, 1).toUpperCase()}
     </span>
   ) : null;
   const author = item.reviewerProfileUrl ? (
-    <a className="font-semibold text-slate-900 hover:text-blue-700" href={item.reviewerProfileUrl} target="_blank" rel="noreferrer">
+    <a className="font-semibold text-slate-900 hover:text-blue-700" href={item.reviewerProfileUrl} target="_blank" rel="noreferrer" {...nameAttributes}>
       {reviewerName}
     </a>
   ) : (
-    <span className="font-semibold text-slate-900">{reviewerName}</span>
+    <span className="font-semibold text-slate-900" {...nameAttributes}>{reviewerName}</span>
   );
 
   return (

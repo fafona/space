@@ -15,6 +15,11 @@ import {
 
 const TRANSLATABLE_ATTRS = ["placeholder", "title", "aria-label"] as const;
 const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT"]);
+const TRANSLATION_EXCLUDED = "[data-no-translate='1'], [translate='no' i]";
+
+function isTranslationExcluded(node: Node) {
+  return Boolean((node instanceof Element ? node : node.parentElement)?.closest(TRANSLATION_EXCLUDED));
+}
 
 function isEditableElement(element: Element | null) {
   if (!element) return false;
@@ -189,7 +194,7 @@ function traverseAndApply(
     const parentElement = root.parentElement;
     const shouldSkip =
       skipSubtree ||
-      Boolean(parentElement?.closest("[data-no-translate='1']")) ||
+      isTranslationExcluded(root) ||
       (isEditableElement(parentElement) && !isTranslatableOptionElement(parentElement));
     if (!shouldSkip) {
       collectMissingAndApplyText(root as MerchantTextNode, locale, missing, guard, sourceRecoveryLocale);
@@ -202,8 +207,7 @@ function traverseAndApply(
   const element = root as MerchantElement;
   const shouldSkipElement =
     skipSubtree ||
-    Boolean(element.closest("[data-no-translate='1']")) ||
-    element.getAttribute("data-no-translate") === "1" ||
+    isTranslationExcluded(element) ||
     SKIP_TAGS.has(element.tagName.toUpperCase());
   const shouldSkipChildren =
     shouldSkipElement ||
@@ -418,13 +422,10 @@ export default function ClientDomTranslator() {
       mutations.forEach((mutation) => {
         // Status controls/menus are not translation input. In particular, a
         // portal opening directly under body must not rescan the entire admin.
-        const ignored = (node: Node) => Boolean(
-          (node instanceof Element ? node : node.parentElement)?.closest("[data-no-translate='1']"),
-        );
-        if (ignored(mutation.target)) return;
+        if (isTranslationExcluded(mutation.target)) return;
         if (mutation.type === "childList") {
           const changed = [...mutation.addedNodes, ...mutation.removedNodes];
-          if (changed.length && changed.every(ignored)) return;
+          if (changed.length && changed.every(isTranslationExcluded)) return;
         }
         if (consumeTranslationMutation(mutation)) return;
         refreshMutationSource(mutation);

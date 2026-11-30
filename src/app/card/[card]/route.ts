@@ -460,7 +460,7 @@ function buildSummaryRowsHtml(rows: SummaryRow[]) {
       const fullAddressAttrs = isAddress
         ? ` role="button" tabindex="0" title="${escapeHtml(row.value)}" data-full-address="${escapeHtml(row.value)}"`
         : "";
-      const valueTranslateAttrs = row.translateValue ? "" : ` data-no-translate="1"`;
+      const valueTranslateAttrs = row.translateValue ? "" : ` data-no-translate="1" translate="no"`;
       return `
         <div class="${rowClass}">
           <div class="summary-copy">
@@ -1960,7 +1960,8 @@ function buildContactSummaryHtmlLegacy(input: {
   const contactRows = rows.filter((row) => !invoiceLegacyLabels.has(row.label));
 
   if (contactRows.length === 0 && invoiceRows.length === 0) {
-    return `<div class="summary-row"><span class="summary-value" data-no-translate="1">${escapeHtml(normalizeText(input.name) || "电子名片")}</span></div>`;
+    const name = normalizeText(input.name);
+    return `<div class="summary-row"><span class="summary-value"${name ? ' data-no-translate="1" translate="no"' : ''}>${escapeHtml(name || "电子名片")}</span></div>`;
   }
 
   return `${buildSummaryRowsHtml(contactRows)}${buildInvoiceSummarySectionHtml(invoiceRows)}`;
@@ -2951,7 +2952,8 @@ function buildOrderedContactSummaryHtml(input: {
   rows.push(...buildCustomContactLinkRows(contact.customLinks));
 
   if (rows.length === 0 && invoiceRows.length === 0 && !contact.contactDisplayFields) {
-    return `<div class="summary-row"><span class="summary-value" data-no-translate="1">${escapeHtml(normalizeText(input.name) || "电子名片")}</span></div>`;
+    const name = normalizeText(input.name);
+    return `<div class="summary-row"><span class="summary-value"${name ? ' data-no-translate="1" translate="no"' : ''}>${escapeHtml(name || "电子名片")}</span></div>`;
   }
 
   return `${buildSummaryRowsHtml(rows)}${buildInvoiceSummarySectionHtml(invoiceRows)}`;
@@ -3784,7 +3786,7 @@ function buildShareCardHtml(input: {
     <main>
       <article>
         <div class="brandline" data-no-translate="1">FAOLLA CARD</div>
-        ${merchantName ? `<h1 data-no-translate="1">${merchantName}</h1>` : ""}
+        ${merchantName ? `<h1 data-no-translate="1" translate="no">${merchantName}</h1>` : ""}
         ${orderedContactSectionsHtml}
         ${actionItemsHtml ? `<div class="actions">${actionItemsHtml}</div>` : ""}
         <div class="footer">

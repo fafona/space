@@ -114,7 +114,7 @@ export default function ServiceAccount({ active, identity, refreshIdentity, onLo
               {avatarUrl ? <img src={avatarUrl} alt="" className="absolute inset-0 h-full w-full object-cover" referrerPolicy="no-referrer" onError={event => { event.currentTarget.hidden = true; }} /> : null}
             </div>
             <div className="min-w-0"><span className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-white bg-white/80 px-2.5 py-1 text-[11px] font-medium text-violet-800"><span className="h-1.5 w-1.5 rounded-full bg-violet-500" aria-hidden="true" />{identity.authenticated ? "已登录" : "游客模式"}</span>
-              <h3 data-no-translate={identity.authenticated ? "1" : undefined} className="break-words text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl">{displayName}</h3>
+              <h3 data-no-translate={identity.authenticated ? "1" : undefined} translate={identity.authenticated ? "no" : undefined} className="break-words text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl">{displayName}</h3>
               {identity.authenticated ? <p className="mt-1.5 text-xs text-slate-600">账号 <span data-no-translate="1">{identity.accountId}</span></p> : <p className="mt-1.5 text-xs leading-5 text-slate-600">临时资料和记录保存在本设备</p>}
             </div>
           </div>

@@ -17,7 +17,7 @@ class RequestError extends Error {constructor(message:string,readonly status:num
 export default function GuestChatPanel(props:Props){
   return <ChatTranslationBoundary scope={`${props.siteId}:${props.conversationId??"visitor"}`} active={props.active}><GuestChatPanelBody {...props}/></ChatTranslationBoundary>;
 }
-function GuestChatPanelBody({siteId,siteName="本店",active,merchant=false,canSend=true,apiClient,onAuthorizationInvalid,conversationId,inboxThread,onThreadUpdated,onBack}:Props){
+function GuestChatPanelBody({siteId,siteName,active,merchant=false,canSend=true,apiClient,onAuthorizationInvalid,conversationId,inboxThread,onThreadUpdated,onBack}:Props){
   const {locale}=useI18n();
   const [threads,setThreads]=useState<GuestChatThread[]>([]),[selected,setSelected]=useState("");
   const [thread,setThread]=useState<GuestChatThread|null>(null),[messages,setMessages]=useState<GuestChatMessage[]>([]);
@@ -131,22 +131,23 @@ function GuestChatPanelBody({siteId,siteName="本店",active,merchant=false,canS
     finally{clearTimeout(timer);if(uploadController.current===controller)uploadController.current=null;busyRef.current=false;setBusy(false);}
   };
   const selectedNumber=(selectionReady?thread?.guestNumber:"")||inboxThread?.guestNumber||threads.find(t=>t.id===selected)?.guestNumber||"";
-  const displayName=merchant?localizedGuestChatName(selectedNumber,locale):siteName;
+  const displayName=merchant?localizedGuestChatName(selectedNumber,locale):siteName||"本店";
+  const fixedDisplayName=merchant||!!siteName;
   const showList=embedded?false:merchant?!selected:!mobileThread;
   return <div data-guest-chat data-service-conversations className="flex h-full min-h-0 flex-col gap-2 text-slate-900">
-    {!merchant?<p data-guest-chat-notice className="shrink-0 px-1 text-xs leading-5 text-slate-500"><span data-no-translate="1">{guest?localizedGuestChatName(guest.guestNumber,locale):guestChatLabel(locale)}</span> · 消息发送给本店，回复可在此查看。清除浏览器数据后无法找回游客会话。</p>:null}
+    {!merchant?<p data-guest-chat-notice className="shrink-0 px-1 text-xs leading-5 text-slate-500"><span data-no-translate="1" translate="no">{guest?localizedGuestChatName(guest.guestNumber,locale):guestChatLabel(locale)}</span> · 消息发送给本店，回复可在此查看。清除浏览器数据后无法找回游客会话。</p>:null}
     {error||readError?<p role="alert" className="shrink-0 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700">{error||readError}<button type="button" className="ml-2 underline" onClick={()=>{setError("");void loadRef.current();}}>刷新核对</button></p>:null}
     <div className={`grid min-h-0 flex-1 overflow-hidden ${embedded?"bg-white":"rounded-2xl border border-slate-200 bg-white"} ${merchant&&!embedded?"md:grid-cols-[280px_minmax(0,1fr)]":""}`}>
       {!embedded?<aside aria-label="会话对象列表" className={`${showList?"flex":"hidden"} min-h-0 flex-col ${merchant?"md:flex md:border-r md:border-slate-200":""}`}>
         <div className="flex items-center justify-between border-b p-4"><h3 className="font-semibold">{merchant?"游客会话":"聊天列表"}</h3><button type="button" className={serviceButton} disabled={busy||loading} onClick={()=>void loadRef.current()}>刷新会话</button></div>
         <nav className="min-h-0 flex-1 overflow-y-auto p-2" aria-label="选择会话">
-          {merchant?threads.map(t=><button type="button" key={t.id} data-guest-thread={t.id} className={`mb-1 w-full rounded-xl p-3 text-left ${selected===t.id?"bg-teal-50":"hover:bg-slate-50"}`} onClick={()=>select(t.id)}><span className="flex items-center gap-2"><GuestAvatar/><b data-no-translate="1" className="min-w-0 flex-1 truncate">{localizedGuestChatName(t.guestNumber,locale)}</b>{t.unread?<span className="rounded-full bg-rose-600 px-2 text-xs text-white">{t.unread}</span>:null}</span><span data-no-translate="1" className="mt-1 block truncate text-xs text-slate-500">{t.lastMessage?.text}</span></button>):<button type="button" data-conversation-id={siteId} aria-pressed="true" className="w-full rounded-xl bg-teal-50 p-4 text-left" onClick={()=>setMobileThread(true)}>{siteName}</button>}
+          {merchant?threads.map(t=><button type="button" key={t.id} data-guest-thread={t.id} className={`mb-1 w-full rounded-xl p-3 text-left ${selected===t.id?"bg-teal-50":"hover:bg-slate-50"}`} onClick={()=>select(t.id)}><span className="flex items-center gap-2"><GuestAvatar/><b data-no-translate="1" translate="no" className="min-w-0 flex-1 truncate">{localizedGuestChatName(t.guestNumber,locale)}</b>{t.unread?<span className="rounded-full bg-rose-600 px-2 text-xs text-white">{t.unread}</span>:null}</span><span data-no-translate="1" className="mt-1 block truncate text-xs text-slate-500">{t.lastMessage?.text}</span></button>):<button type="button" data-conversation-id={siteId} aria-pressed="true" className="w-full rounded-xl bg-teal-50 p-4 text-left" onClick={()=>setMobileThread(true)}><span data-no-translate={fixedDisplayName?"1":undefined} translate={fixedDisplayName?"no":undefined}>{displayName}</span></button>}
           {merchant&&!threads.length&&!loading?<p className="p-4 text-sm text-slate-500">暂无游客消息。</p>:null}
           {merchant&&nextOffset!==null?<button type="button" className={serviceButton} disabled={loading} onClick={()=>void loadRef.current(false,nextOffset)}>更多游客会话</button>:null}
         </nav>
       </aside>:null}
       <section aria-label="当前会话" className={`${showList?"hidden":"flex"} min-h-0 min-w-0 flex-col ${merchant?"md:flex":""}`}>
-        <header data-chat-thread-header className="flex min-h-[64px] shrink-0 items-center gap-3 border-b px-3 py-3"><button type="button" className={serviceButton+(merchant?" md:hidden":"")} aria-label="返回会话列表" onClick={()=>{if(onBack){onBack();return;}if(merchant)select("");setMobileThread(false);}}>←</button>{embedded?<GuestAvatar/>:null}<h3 data-no-translate="1" className="min-w-0 flex-1 truncate text-sm font-semibold">{displayName}</h3></header>
+        <header data-chat-thread-header className="flex min-h-[64px] shrink-0 items-center gap-3 border-b px-3 py-3"><button type="button" className={serviceButton+(merchant?" md:hidden":"")} aria-label="返回会话列表" onClick={()=>{if(onBack){onBack();return;}if(merchant)select("");setMobileThread(false);}}>←</button>{embedded?<GuestAvatar/>:null}<h3 data-no-translate={fixedDisplayName?"1":undefined} translate={fixedDisplayName?"no":undefined} className="min-w-0 flex-1 truncate text-sm font-semibold">{displayName}</h3></header>
         <div ref={scroller} aria-label="聊天记录" className={`min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-4 ${embedded?"bg-[linear-gradient(135deg,#def9ee_0%,#eff7ff_46%,#dee7f4_100%)]":"bg-slate-50/70"}`}>
           {before?<button type="button" className={serviceButton} disabled={loading} onClick={()=>void loadRef.current(true)}>读取历史消息</button>:null}
           {loading?<p role="status">正在读取会话…</p>:!messages.length?<p className="py-8 text-center text-sm text-slate-500">{merchant&&!selected?"请选择左侧游客会话。":"暂无消息。"}</p>:null}

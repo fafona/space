@@ -195,6 +195,54 @@ async function openThread(surface,id=siteId){
  await contact.click();
 }
 
+test('service center preserves authored profile and chat names across locales and stale translation cache',{timeout:60000},async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{for(const width of [390,1440]){
+  const f=await setup(browser,width);try{
+   const ownerName='Synthetic visitor',peerName='Untranslated guest nickname',peerId='99990003';
+   f.state.contacts=[{merchantId:peerId,merchantName:peerName}];
+   await f.context.addInitScript(names=>{
+    for(const locale of ['zh-CN','es-ES'])localStorage.setItem('merchant-space:dom-i18n-cache:v4:'+locale,JSON.stringify(Object.fromEntries(names.map(name=>[name,'Poisoned cached name '+locale]))));
+   },[ownerName,peerName]);
+   const status=f.page.waitForResponse(r=>r.url().includes('/api/merchant-service/status'));
+   await f.open();await status;await f.page.getByRole('button',{name:'Switch Chinese',exact:true}).click();
+   await f.page.getByRole('heading',{name:'你的下一场游戏从这里开始。',exact:true}).waitFor();
+   await menu(f.page);await choose(f.page,'我的');
+   const surface=serviceFrame(f.page),account=surface.locator('[data-service-account]');
+   const assertName=async element=>{
+    await element.waitFor();assert.equal(await element.getAttribute('data-no-translate'),'1');assert.equal(await element.getAttribute('translate'),'no');
+   };
+   await assertName(account.getByRole('heading',{name:ownerName,exact:true}));
+   await account.locator('[data-account-section="profile"]').click();
+   assert.equal(await account.getByLabel('姓名 / 昵称',{exact:true}).inputValue(),ownerName);
+   await account.getByRole('button',{name:'← 返回我的',exact:true}).click();
+   await choose(f.page,'会话');
+   const contact=surface.locator(`[data-conversation-id="${peerId}"]`);
+   const header=surface.locator('[data-chat-thread-header]');
+   await openThread(surface,peerId);
+   await assertName(header.getByRole('heading',{name:peerName,exact:true}));
+   const frame=f.page.frames().find(frame=>new URL(frame.url()).pathname==='/service-center');assert.ok(frame);
+   if(!(await contact.isVisible()))await header.getByRole('button',{name:'返回会话列表',exact:true}).click();
+   await assertName(contact.getByText(peerName,{exact:true}));
+   await f.page.getByRole('button',{name:'关闭会话',exact:true}).click();
+   await f.page.getByRole('dialog').waitFor({state:'hidden'});
+   await f.page.getByRole('button',{name:'Switch Spanish',exact:true}).click();
+   await f.page.locator('[data-public-chat-launcher][aria-label="Contactar con el comercio"]').waitFor();
+   await f.page.locator('[data-public-chat-launcher]').click();
+   await surface.locator('html[lang="es-ES"]').waitFor({state:'attached'});
+   if(await contact.isVisible())await contact.click();
+   await assertName(header.getByRole('heading',{name:peerName,exact:true}));
+   await f.page.locator('dialog[data-chat-window="true"] [data-service-sheet-header] button').click();
+   await f.page.getByRole('dialog').waitFor({state:'hidden'});
+   await f.page.locator('[data-public-website-actions] button[aria-haspopup="dialog"]').click();
+   await choose(f.page,'我的');
+   await assertName(account.getByRole('heading',{name:ownerName,exact:true}));
+   assert.deepEqual(f.state.requests.filter(({url})=>new URL(url).hostname==='translate.googleapis.com'&&decodeURIComponent(url).includes(peerName)),[]);
+   assert.deepEqual(f.state.writes,[]);
+  }finally{await f.close();}
+ }}finally{await browser.close();}
+});
+
 test('service center Faolla real merchant cards navigate to sibling merchants, never a nested merchant subdomain',{timeout:60000},async()=>{
  const browser=await chromium.launch({headless:true});try{for(const width of [390,1440]){
   const f=await setup(browser,width,{logged:false,realDirectory:true});try{

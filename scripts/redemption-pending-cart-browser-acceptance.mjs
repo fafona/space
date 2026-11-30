@@ -67,7 +67,11 @@ test("pending server cart survives reload even when the catalog stock is zero an
           })), true, "original item codes, quantities and points must be visible even on narrow screens");
           assert.equal(await view.page.getByLabel("原结算恢复", { exact: true }).count(), 0, "a valid original cart has no recovery banner");
           assert.equal(await view.page.getByText("待结算原单", { exact: true }).count(), 0);
-          await view.page.locator(".member-line").getByText("合成会员 A", { exact: true }).waitFor();
+          const memberName = view.page.locator(".member-line").getByText("合成会员 A", { exact: true });
+          await memberName.waitFor();
+          assert.equal(await memberName.getAttribute("data-no-translate"), "1");
+          assert.equal(await memberName.getAttribute("translate"), "no");
+          assert.equal(await view.page.locator(".member-name-button").getAttribute("data-no-translate"), null, "only the name is opaque, not the action tooltip");
           await view.page.locator(".member-line").getByText("卡号: 10000000000001", { exact: true }).waitFor();
           await view.page.locator(".member-line").getByText("积分: 20", { exact: true }).waitFor();
           assert.equal(await view.page.locator(".member-line").evaluate(row => {

@@ -1513,7 +1513,9 @@ export default function MerchantOrderMobilePanel({
                 }`}
                 onClick={() => setMobileCustomerInfoOpen((current) => !current)}
               >
-                <span className="truncate">{detailOrder.customer.name || "未命名客户"}</span>
+                <span className="truncate" data-no-translate={detailOrder.customer.name ? "1" : undefined} translate={detailOrder.customer.name ? "no" : undefined}>
+                  {detailOrder.customer.name || "未命名客户"}
+                </span>
                 <span className={`text-xs ${darkMode ? "text-slate-400" : "text-slate-500"}`}>
                   {mobileCustomerInfoOpen ? "收起" : "客户信息"}
                 </span>
@@ -1532,7 +1534,7 @@ export default function MerchantOrderMobilePanel({
                 <div className={`grid gap-3 text-sm ${darkMode ? "text-slate-200" : "text-slate-600"}`}>
                   <div>
                     <span className={darkMode ? "text-slate-400" : "text-slate-400"}>姓名：</span>
-                    {detailOrder.customer.name || "-"}
+                    {detailOrder.customer.name ? <span data-no-translate="1" translate="no">{detailOrder.customer.name}</span> : "-"}
                   </div>
                   <div className="flex items-center gap-2">
                     <span className={darkMode ? "text-slate-400" : "text-slate-400"}>邮箱：</span>
@@ -2032,7 +2034,13 @@ export default function MerchantOrderMobilePanel({
                       <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${getStatusBadgeClass(record.status, darkMode)}`}>
                         {getStatusText(record.status)}
                       </span>
-                      <div className={`truncate text-base font-semibold ${darkMode ? "text-white" : "text-slate-900"}`}>{displayName}</div>
+                      <div
+                        className={`truncate text-base font-semibold ${darkMode ? "text-white" : "text-slate-900"}`}
+                        data-no-translate={record.customer.name ? "1" : undefined}
+                        translate={record.customer.name ? "no" : undefined}
+                      >
+                        {displayName}
+                      </div>
                     </div>
                     <div className={`mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs ${darkMode ? "text-slate-300" : "text-slate-500"}`}>
                       <span>{`订单号: ${record.id}`}</span>

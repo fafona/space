@@ -2,7 +2,10 @@
 
 import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import MerchantBusinessHoursEditor from "@/components/admin/MerchantBusinessHoursEditor";
+import MerchantProfileDirections from "@/components/admin/MerchantProfileDirections";
+import MerchantWebsitePublication from "@/components/admin/MerchantWebsitePublication";
 import {
   MERCHANT_INDUSTRY_OPTIONS,
   type MerchantIndustry,
@@ -23,6 +26,7 @@ import {
   buildGoogleBusinessProfileWorksheet,
 } from "@/lib/googleBusinessProfileAssistant";
 import { getMerchantSeoReadiness, type MerchantSeoProfile } from "@/lib/merchantSeo";
+import { MERCHANT_ID_REGEX } from "@/lib/merchantIdRules";
 import {
   getMerchantProfileContactNameError,
   getMerchantProfileDomainPrefixError,
@@ -274,8 +278,11 @@ export default function MerchantProfileDialog({
   const [locationOptionsApi, setLocationOptionsApi] = useState<EuropeLocationOptionsApi | null>(null);
   const locationOptionsApiTaskRef = useRef<Promise<EuropeLocationOptionsApi> | null>(null);
   const mountedRef = useRef(false);
+  const addressInputId = useId();
   const isInline = mode === "inline";
   const resolvedShowCloseButton = showCloseButton ?? !isInline;
+  const normalizedSiteId = siteId?.trim() ?? "";
+  const merchantId = MERCHANT_ID_REGEX.test(normalizedSiteId) ? normalizedSiteId : "";
   const initialState = useMemo(
     () =>
       buildInitialState(
@@ -325,6 +332,7 @@ export default function MerchantProfileDialog({
   const [domainPrefixPending, setDomainPrefixPending] = useState(false);
   const [savePending, setSavePending] = useState(false);
   const [saveError, setSaveError] = useState("");
+  const [merchantIdCopyResult, setMerchantIdCopyResult] = useState<{ id: string; copied: boolean } | null>(null);
   const [googleBusinessProfileCopyMessage, setGoogleBusinessProfileCopyMessage] = useState("");
   const [googleSeoPanelOpen, setGoogleSeoPanelOpen] = useState(false);
   const [googleBusinessProfilePanelOpen, setGoogleBusinessProfilePanelOpen] = useState(false);
@@ -667,6 +675,22 @@ export default function MerchantProfileDialog({
     return () => window.clearTimeout(timer);
   }, [googleBusinessProfileCopyMessage]);
 
+  useEffect(() => {
+    if (!merchantIdCopyResult) return;
+    const timer = window.setTimeout(() => setMerchantIdCopyResult(null), 2600);
+    return () => window.clearTimeout(timer);
+  }, [merchantIdCopyResult]);
+
+  const copyMerchantId = async () => {
+    if (!merchantId) return;
+    try {
+      await navigator.clipboard.writeText(merchantId);
+      setMerchantIdCopyResult({ id: merchantId, copied: true });
+    } catch {
+      setMerchantIdCopyResult({ id: merchantId, copied: false });
+    }
+  };
+
   const copyGoogleBusinessProfileWorksheet = useCallback(async () => {
     const text = googleBusinessProfileWorksheet.trim();
     if (!text) {
@@ -766,13 +790,33 @@ export default function MerchantProfileDialog({
     >
         <div>
           <h2 className="text-base font-semibold">商户信息</h2>
-          <div className="mt-1 text-xs text-slate-500">
-            {domainPreview || "请先填写并提交域名前缀。"}
-          </div>
-          <div className="mt-2 rounded border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
-            <span className="text-slate-500">到期时间：</span>
-            <span>{formatServiceExpiresAt(initialServiceExpiresAt)}</span>
-          </div>
+          <dl className="mt-2 flex flex-wrap items-center gap-x-8 gap-y-2 rounded border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+              <dt className="text-slate-500">商户 ID：</dt>
+              <dd className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                {merchantId ? (
+                  <>
+                    <span className="select-text font-semibold tabular-nums" data-no-translate="1" translate="no">{merchantId}</span>
+                    <button
+                      type="button"
+                      className="min-h-8 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-sky-600"
+                      onClick={() => void copyMerchantId()}
+                    >
+                      复制 ID
+                    </button>
+                    <span role="status" className="text-xs text-slate-600">
+                      {merchantIdCopyResult?.id === merchantId ? (merchantIdCopyResult.copied ? "已复制" : "复制失败，请手动复制") : ""}
+                    </span>
+                  </>
+                ) : <span className="text-slate-500">暂无</span>}
+              </dd>
+            </div>
+            <div className="flex flex-wrap items-center">
+              <dt className="text-slate-500">到期时间：</dt>
+              <dd>{formatServiceExpiresAt(initialServiceExpiresAt)}</dd>
+            </div>
+          </dl>
+          <MerchantWebsitePublication siteId={merchantId} refreshKey={initialDomainPrefix} />
           <div
             className={`mt-2 overflow-hidden rounded-lg border text-sm ${
               merchantSeoReadiness.ready ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50"
@@ -962,8 +1006,11 @@ export default function MerchantProfileDialog({
               {domainPrefixPending ? "检查中..." : domainSubmitCooldownLeftSec > 0 ? `提交前缀 (${domainSubmitCooldownLeftSec}s)` : "提交前缀"}
             </button>
           </div>
-          {merchantRootHost ? (
-            <div className="mt-1 text-xs text-slate-500">{`主域名：${merchantRootHost}`}</div>
+          {domainPreview ? (
+            <div className="mt-1 text-xs text-slate-500">
+              {domainPrefixConfirmed ? "域名设置预览：" : "主域名："}
+              <span className="break-all" data-no-translate="1" translate="no">{domainPreview}</span>
+            </div>
           ) : null}
           <div className="mt-1 flex items-center justify-between gap-3 text-xs text-slate-500">
             <span>{`仅支持字母和数字，最多 ${MERCHANT_PROFILE_DOMAIN_PREFIX_MAX_BYTES} 字节`}</span>
@@ -1191,8 +1238,12 @@ export default function MerchantProfileDialog({
 
         <div className="grid gap-3 md:grid-cols-2">
           <div>
-            <div className="mb-1 text-xs text-slate-600">地址</div>
+            <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+              <label htmlFor={addressInputId}>地址</label>
+              <MerchantProfileDirections savedAddress={initialContactAddress} savedLocation={initialLocation} />
+            </div>
             <input
+              id={addressInputId}
               value={contactAddress}
               placeholder="请输入地址"
               onChange={(event) => setContactAddress(event.target.value)}
@@ -1237,6 +1288,8 @@ export default function MerchantProfileDialog({
             />
           </div>
         </div>
+
+        {merchantId ? <MerchantBusinessHoursEditor key={merchantId} merchantId={merchantId} /> : null}
 
         {showBusinessCardManager ? (
           <MerchantBusinessCardManager

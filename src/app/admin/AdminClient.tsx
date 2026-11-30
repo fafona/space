@@ -1994,6 +1994,9 @@ function buildMerchantOperationFetchInfo(
     return { siteId, method, endpoint, module: "网站编辑", action: "保存草稿", summary: "保存网站草稿" };
   }
   if (endpoint === "/api/merchant-domain-binding") {
+    if (method === "PATCH") {
+      return { siteId, method, endpoint, module: "商户信息", action: "营业时间", summary: "更新营业时间" };
+    }
     return { siteId, method, endpoint, module: "商户信息", action: "域名绑定", summary: "更新域名绑定" };
   }
   if (endpoint === "/api/membership-settings") {
@@ -3406,8 +3409,11 @@ type SupportMessageContextMenuState = {
 type SupportReplyDraft = {
   key: string;
   senderLabel: string;
+  isSelf: boolean;
   text: string;
 };
+
+const untranslatedSupportName = { "data-no-translate": "1", translate: "no" } as const;
 
 type SupportPendingImageDraft = {
   id: string;
@@ -10328,6 +10334,9 @@ function getPageBackgroundPatch(source: Block | undefined): PageBackgroundPatch 
     supportSelectedContactKey === SUPPORT_OFFICIAL_CONTACT_KEY
       ? supportOfficialName
       : selectedSupportPeerContact?.merchantName || selectedSupportPeerMerchantId || "未选择联系人";
+  const selectedSupportNameAttributes =
+    supportSelectedContactKey === SUPPORT_OFFICIAL_CONTACT_KEY || selectedSupportPeerContact?.merchantName || selectedSupportPeerMerchantId
+      ? untranslatedSupportName : undefined;
   const selectedSupportContactVisibility =
     selectedSupportProfile?.contactVisibility ?? createDefaultMerchantContactVisibility();
   const selectedSupportMerchantEmailRaw =
@@ -10553,11 +10562,13 @@ function getPageBackgroundPatch(source: Block | undefined): PageBackgroundPatch 
     supportSelfProfile?.contactVisibility ??
     editingSite?.contactVisibility ??
     createDefaultMerchantContactVisibility();
-  const supportSelfDisplayName =
+  const supportSelfAuthoredName =
     normalizeSupportDisplayValue(supportSelfProfile?.merchantName) ||
     normalizeSupportDisplayValue(supportSelfProfile?.name) ||
     normalizeSupportDisplayValue(editingSite?.merchantName) ||
-    normalizeSupportDisplayValue(editingSite?.name) ||
+    normalizeSupportDisplayValue(editingSite?.name);
+  const supportSelfDisplayName =
+    supportSelfAuthoredName ||
     merchantDisplayName ||
     editingSiteId ||
     "我的资料";
@@ -14977,6 +14988,7 @@ function buildSupportSelfBusinessCardLinkMessageText(input: {
       setSupportReplyDraft({
         key: context.key,
         senderLabel: context.isSelf ? "我" : selectedSupportDisplayName,
+        isSelf: context.isSelf,
         text: previewText,
       });
       focusSupportInput();
@@ -16972,7 +16984,7 @@ function buildSupportSelfBusinessCardLinkMessageText(input: {
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <div className="faolla-mobile-chat-name truncate text-sm font-semibold text-slate-900" data-no-translate="1">{contactRow.name}</div>
+                          <div className="faolla-mobile-chat-name truncate text-sm font-semibold text-slate-900" {...untranslatedSupportName}>{contactRow.name}</div>
                           {!contactRow.isOfficial ? (
                             <span className="truncate text-[11px] font-medium text-slate-400" data-no-translate="1">{contactRow.subtitle}</span>
                           ) : null}
@@ -17280,7 +17292,7 @@ function buildSupportSelfBusinessCardLinkMessageText(input: {
                 </span>
               )}
             </button>
-            <div className="faolla-mobile-self-name mt-4 truncate text-[28px] font-semibold leading-none text-slate-950">{supportSelfDisplayName}</div>
+            <div className="faolla-mobile-self-name mt-4 truncate text-[28px] font-semibold leading-none text-slate-950" {...(supportSelfAuthoredName ? untranslatedSupportName : undefined)}>{supportSelfDisplayName}</div>
             <div className="faolla-mobile-self-subtitle mt-2 max-w-full truncate text-sm text-slate-500">
               {supportSelfWebsiteLabel !== "-" ? supportSelfWebsiteLabel : normalizeSupportDisplayValue(editingSiteId) || "点击头像上传资料照片"}
             </div>
@@ -17954,7 +17966,7 @@ function buildSupportSelfBusinessCardLinkMessageText(input: {
   const supportReplyDraftBanner = supportReplyDraft ? (
     <div className="mb-2 flex items-start gap-2 rounded-2xl bg-white px-3 py-2 text-left shadow-sm ring-1 ring-slate-200/80">
       <div className="min-w-0 flex-1 border-l-2 border-slate-300 pl-2">
-        <div className="text-[11px] font-semibold text-slate-500">回复 {supportReplyDraft.senderLabel}</div>
+        <div className="text-[11px] font-semibold text-slate-500">回复 <span {...(supportReplyDraft.isSelf ? undefined : untranslatedSupportName)}>{supportReplyDraft.senderLabel}</span></div>
         <div className="mt-0.5 line-clamp-2 text-xs leading-5 text-slate-700">{supportReplyDraft.text}</div>
       </div>
       <button
@@ -18228,7 +18240,7 @@ function buildSupportSelfBusinessCardLinkMessageText(input: {
             )}
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <div className="truncate text-[15px] font-semibold text-slate-900">{selectedSupportDisplayName}</div>
+                <div className="truncate text-[15px] font-semibold text-slate-900" {...selectedSupportNameAttributes}>{selectedSupportDisplayName}</div>
                 {selectedSupportIsOfficial ? (
                   <span className="inline-flex shrink-0 items-center rounded-full bg-slate-900 px-2 py-0.5 text-[10px] font-medium leading-none text-white">
                     {supportOfficialBadgeLabel}
@@ -18351,7 +18363,7 @@ function buildSupportSelfBusinessCardLinkMessageText(input: {
                       >
                         {replyContent ? (
                           <div className="mb-1.5 max-w-full rounded-xl bg-slate-100/95 px-2.5 py-1.5 text-left text-xs leading-5 text-slate-500">
-                            <div className="font-semibold text-slate-600">{replyContent.senderLabel}</div>
+                            <div className="font-semibold text-slate-600" {...untranslatedSupportName}>{replyContent.senderLabel}</div>
                             <div className="line-clamp-2">{replyContent.text}</div>
                           </div>
                         ) : null}
@@ -18723,7 +18735,7 @@ function buildSupportSelfBusinessCardLinkMessageText(input: {
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2">
-                              <div className="truncate text-sm font-semibold text-slate-900">
+                              <div className="truncate text-sm font-semibold text-slate-900" {...(card.name ? untranslatedSupportName : undefined)}>
                                 {card.name || "未命名名片"}
                               </div>
                               <span className="shrink-0 rounded-full bg-slate-900 px-2 py-0.5 text-[10px] font-medium text-white">
@@ -18773,7 +18785,7 @@ function buildSupportSelfBusinessCardLinkMessageText(input: {
                         showMerchantBadge={selectedSupportPeerIsMerchant}
                       />
                       <div className="min-w-0">
-                        <div className="truncate text-base font-semibold text-slate-900">{selectedSupportDisplayName}</div>
+                        <div className="truncate text-base font-semibold text-slate-900" {...selectedSupportNameAttributes}>{selectedSupportDisplayName}</div>
                         <div className="mt-1 text-xs text-slate-500">{selectedSupportMerchantHeaderIndustry}</div>
                       </div>
                     </div>
@@ -18823,7 +18835,7 @@ function buildSupportSelfBusinessCardLinkMessageText(input: {
                       />
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <div className="truncate text-lg font-semibold text-slate-900">{selectedSupportDisplayName}</div>
+                          <div className="truncate text-lg font-semibold text-slate-900" {...selectedSupportNameAttributes}>{selectedSupportDisplayName}</div>
                           {selectedSupportIsOfficial ? (
                             <span className="inline-flex shrink-0 items-center rounded-full bg-slate-900 px-2 py-0.5 text-[10px] font-medium leading-none text-white">
                               {supportOfficialBadgeLabel}
@@ -18914,7 +18926,7 @@ function buildSupportSelfBusinessCardLinkMessageText(input: {
             currentForwardAction={
               selectedSupportPeerContact
                 ? {
-                    label: `转发给 ${selectedSupportPeerContact.merchantName || selectedSupportPeerContact.merchantId}`,
+                    label: <>转发给 <span {...untranslatedSupportName}>{selectedSupportPeerContact.merchantName || selectedSupportPeerContact.merchantId}</span></>,
                     onForward: () =>
                       sendSupportAttachmentToPeerRecipient(
                         selectedSupportPeerContact.merchantId,
@@ -19364,8 +19376,9 @@ function buildSupportSelfBusinessCardLinkMessageText(input: {
                   <div className="text-sm font-semibold text-slate-800">{item.module}</div>
                   <div className="min-w-0 text-sm text-slate-600">
                     <span className="font-semibold text-slate-900">{item.action}</span>
-                    <span className="ml-2 break-words">{item.summary}</span>
-                    {item.detail ? <span className="ml-2 break-words text-rose-600">{item.detail}</span> : null}
+                    {/* Saved log payloads can contain names; preserve them byte-for-byte in the display. */}
+                    <span className="ml-2 break-words" data-no-translate="1" translate="no">{item.summary}</span>
+                    {item.detail ? <span className="ml-2 break-words text-rose-600" data-no-translate="1" translate="no">{item.detail}</span> : null}
                   </div>
                   <div className="text-right text-xs font-semibold text-slate-500">
                     {item.method || "-"} {item.endpoint || ""}
@@ -19529,7 +19542,7 @@ function buildSupportSelfBusinessCardLinkMessageText(input: {
                             <div className="flex items-start justify-between gap-2">
                               <div className="min-w-0">
                                 <div className="flex items-center gap-2">
-                                  <div className="truncate text-sm font-medium text-slate-900" data-no-translate="1">{contactRow.name}</div>
+                                  <div className="truncate text-sm font-medium text-slate-900" {...untranslatedSupportName}>{contactRow.name}</div>
                                   {!contactRow.isOfficial ? (
                                     <span className="truncate text-[11px] font-medium text-slate-400" data-no-translate="1">{contactRow.subtitle}</span>
                                   ) : null}
@@ -19610,7 +19623,7 @@ function buildSupportSelfBusinessCardLinkMessageText(input: {
             )}
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <div className="truncate text-base font-semibold text-slate-900">{selectedSupportDisplayName}</div>
+                <div className="truncate text-base font-semibold text-slate-900" {...selectedSupportNameAttributes}>{selectedSupportDisplayName}</div>
                 {selectedSupportIsOfficial ? (
                   <span className="inline-flex shrink-0 items-center rounded-full bg-slate-900 px-2 py-0.5 text-[10px] font-medium leading-none text-white">
                     {supportOfficialBadgeLabel}
@@ -19743,7 +19756,7 @@ function buildSupportSelfBusinessCardLinkMessageText(input: {
                         >
                           {replyContent ? (
                             <div className="mb-1.5 max-w-full rounded-xl bg-slate-100/95 px-2.5 py-1.5 text-left text-xs leading-5 text-slate-500">
-                              <div className="font-semibold text-slate-600">{replyContent.senderLabel}</div>
+                              <div className="font-semibold text-slate-600" {...untranslatedSupportName}>{replyContent.senderLabel}</div>
                               <div className="line-clamp-2">{replyContent.text}</div>
                             </div>
                           ) : null}
@@ -21735,7 +21748,7 @@ function buildSupportSelfBusinessCardLinkMessageText(input: {
           currentForwardAction={
             selectedSupportPeerContact
               ? {
-                  label: `转发给 ${selectedSupportPeerContact.merchantName || selectedSupportPeerContact.merchantId}`,
+                  label: <>转发给 <span {...untranslatedSupportName}>{selectedSupportPeerContact.merchantName || selectedSupportPeerContact.merchantId}</span></>,
                   onForward: () =>
                     sendSupportAttachmentToPeerRecipient(
                       selectedSupportPeerContact.merchantId,
