@@ -67,11 +67,11 @@ export default function AccountSwitcherDialog({
                 const busy = busyKey === entry.key;
                 return (
                   <div key={entry.key} className="flex items-center gap-3 rounded-[22px] border border-slate-200 bg-slate-50/80 p-3">
-                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-slate-900 text-sm font-semibold text-white">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-slate-900 text-sm font-semibold text-white" data-no-translate="1" translate="no">
                       {getAvatarLabel(entry)}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm font-semibold text-slate-950">{entry.displayName || entry.email || entry.accountId}</div>
+                      <div className="truncate text-sm font-semibold text-slate-950" data-no-translate="1" translate="no">{entry.displayName || entry.email || entry.accountId}</div>
                       <div className="mt-1 truncate text-xs text-slate-500">
                         {getAccountTypeLabel(entry)} · {entry.accountType === "merchant" ? entry.merchantId || entry.accountId : entry.accountId}
                       </div>

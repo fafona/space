@@ -19,6 +19,7 @@ import { mergeBookingDrafts, mergeBookingRefreshRecords, bookingDeliveryLabel } 
 import { useI18n } from "@/components/I18nProvider";
 import { showGlobalToast } from "@/lib/globalToast";
 import BookingDateTimeInput from "@/components/booking/BookingDateTimeInput";
+import MerchantBookingCustomerName from "@/components/booking/MerchantBookingCustomerName";
 import BookingQuickTimeRangePicker from "@/components/booking/BookingQuickTimeRangePicker";
 import {
   MERCHANT_BOOKING_STATUSES,
@@ -41,7 +42,6 @@ import {
 } from "@/lib/merchantBookings";
 import {
   formatMerchantBookingDateTime,
-  formatMerchantBookingDisplayName,
   getMerchantBookingActionText,
   getMerchantBookingDayLabel,
   getMerchantBookingFieldText,
@@ -1384,11 +1384,11 @@ export default function MerchantBookingMobilePanel({
                     ) : null}
                   </div>
                   <div className="text-sm text-slate-500">
-                    {formatMerchantBookingDisplayName(
-                      detailDraft.customerName || detailRecord.customerName,
-                      detailDraft.title || detailRecord.title,
-                      locale,
-                    )}
+                    <MerchantBookingCustomerName
+                      name={detailDraft.customerName || detailRecord.customerName}
+                      title={detailDraft.title || detailRecord.title}
+                      locale={locale}
+                    />
                   </div>
                   <div className="grid gap-0.5 text-xs text-slate-500">
                     <div className="flex min-w-0 items-start gap-1.5">
@@ -1907,7 +1907,6 @@ export default function MerchantBookingMobilePanel({
               <div className="space-y-3">
                 {renderedRecords.map((record) => {
                   const appointmentParts = splitMerchantBookingDateTime(record.appointmentAt);
-                  const displayName = formatMerchantBookingDisplayName(record.customerName, record.title, locale);
                   const isNewRecord = isMerchantBookingPendingMerchantTouch(record);
                   const canOpenConversation = Boolean(record.customerAccountId || record.customerLoginEmail);
                   const storeColorStyle = getMerchantBookingStoreColorStyle(workbenchSettings, record.store);
@@ -1946,7 +1945,7 @@ export default function MerchantBookingMobilePanel({
                           {getMerchantBookingStatusText(record.status, locale)}
                         </span>
                         <div className="truncate text-base font-semibold text-slate-900">
-                          {displayName}
+                          <MerchantBookingCustomerName name={record.customerName} title={record.title} locale={locale} />
                         </div>
                       </div>
                     </div>

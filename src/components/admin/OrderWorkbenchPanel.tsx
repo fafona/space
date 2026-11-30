@@ -1580,7 +1580,9 @@ function OrderListView({
                     ) : null}
                   </span>
                   <span className={`mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs ${mutedTextClassName}`}>
-                    <span>客户：{canViewCustomerData ? order.customer.name || "未填写姓名" : "无权查看"}</span>
+                    <span>客户：{canViewCustomerData
+                      ? order.customer.name ? <span data-no-translate="1" translate="no">{order.customer.name}</span> : "未填写姓名"
+                      : "无权查看"}</span>
                     <span>下单：{formatDateTime(order.createdAt)}</span>
                     <span>{order.items.length} 项 · 共 {order.totalQuantity} 件</span>
                   </span>
@@ -1758,7 +1760,12 @@ function OrderDetailDrawer({
               <section className={`rounded-2xl border p-4 sm:p-5 ${cardClassName}`} aria-labelledby={`${drawerTitleId}-customer`}>
                 <h4 id={`${drawerTitleId}-customer`} className="text-sm font-bold">客户与订单</h4>
                 <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
-                  <div><dt className={mutedTextClassName}>客户</dt><dd className="mt-1 break-words font-semibold">{canViewCustomerData ? order.customer.name || "未填写" : "无权查看"}</dd></div>
+                  <div>
+                    <dt className={mutedTextClassName}>客户</dt>
+                    <dd className="mt-1 break-words font-semibold">{canViewCustomerData
+                      ? order.customer.name ? <span data-no-translate="1" translate="no">{order.customer.name}</span> : "未填写"
+                      : "无权查看"}</dd>
+                  </div>
                   <div><dt className={mutedTextClassName}>下单时间</dt><dd className="mt-1">{formatDateTime(order.createdAt)}</dd></div>
                   <div><dt className={mutedTextClassName}>电话</dt><dd className="mt-1 break-all">{canViewCustomerData ? order.customer.phone || "未填写" : "无权查看"}</dd></div>
                   <div><dt className={mutedTextClassName}>邮箱</dt><dd className="mt-1 break-all">{canViewCustomerData ? order.customer.email || order.customerLoginEmail || "未填写" : "无权查看"}</dd></div>
@@ -3291,7 +3298,9 @@ export default function OrderWorkbenchPanel({
                                 ))}
                             </div>
                             <div className={`mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs ${subtleTextClassName}`}>
-                              <span>客户：{canViewCustomerData ? group.customerName || "未填写姓名" : "无权查看"}</span>
+                              <span>客户：{canViewCustomerData
+                                ? group.customerName ? <span data-no-translate="1" translate="no">{group.customerName}</span> : "未填写姓名"
+                                : "无权查看"}</span>
                               <span>下单：{formatDateTime(group.createdAt)}</span>
                               <span className="font-semibold tabular-nums">
                                 金额：{formatMerchantOrderAmount(group.totalAmount, group.pricePrefix)}

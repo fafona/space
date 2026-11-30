@@ -8,6 +8,7 @@ import fs from 'node:fs';
 const source=['欢迎来体验数字运动','和朋友一起开启快乐挑战','预约场地前请查看到访说明'];
 const spanish=['Ven a descubrir el deporte digital','Comparte un nuevo reto con tus amigos','Consulta las instrucciones antes de reservar'];
 const chinese=['欢迎来体验数字运动','和朋友一起开启快乐挑战','预约场地前请查看到访说明'];
+const identityNames={member:'Luna Example',guest:'Milo Example',updatedGuest:'Noa Example'};
 const entry=`import React from 'react';import{createRoot}from'react-dom/client';import{flushSync}from'react-dom';
 import{I18nProvider,useI18n}from'./src/components/I18nProvider';import Translator from'./src/components/ClientDomTranslator';
 import Switcher from'./src/components/GlobalLanguageSwitcher';
@@ -16,6 +17,11 @@ import{isDomTranslationCached,reverseTranslateDomText}from'./src/lib/domTranslat
 const query=new URLSearchParams(location.search);
 const original=query.get('source')==='es'?${JSON.stringify(spanish)}:${JSON.stringify(source)};
 if(query.has('many'))original.push(...Array.from({length:15},(_,i)=>'更多数字活动介绍 '+i));
+function IdentityFields(){const names=${JSON.stringify(identityNames)};const[guest,setGuest]=React.useState(names.guest);
+return <section><button data-no-translate="1" onClick={()=>setGuest(names.updatedGuest)}>Change guest</button>
+<div><span data-identity-label>{original[0]}</span>{'：'}<span translate="no"><b data-member-name title={names.member}>{names.member}</b></span></div>
+<div><span data-guest-name title={guest} aria-label={guest} translate="no">{guest}</span></div>
+<select aria-label="Select person"><option data-no-translate="1" data-member-option>{names.member}</option></select></section>}
 function Website(){const{setLocale,locale}=useI18n();const[mobileContent,setMobileContent]=React.useState(false);
 if(query.has('responsive')){const text=query.has('shared')?(mobileContent?'商户信息':'会话'):(mobileContent?'Ver juegos':'Reserva tu visita');return <main data-public-merchant-site="99990001"><button data-no-translate="1" data-update-layout onClick={()=>setMobileContent(value=>!value)}>Change layout content</button><button data-no-translate="1" data-update-language onClick={()=>{setMobileContent(true);setLocale('ko-KR');}}>Change language and content</button><button data-no-translate="1" data-rapid-languages onClick={()=>{flushSync(()=>setLocale('en-GB'));flushSync(()=>setLocale('es-ES'));}}>Change languages in one event</button><p data-responsive-text title={text}>{text}</p><input data-responsive-placeholder placeholder={text} defaultValue="PRIVATE RESPONSIVE DRAFT"/></main>;}
 return <main data-public-merchant-site={query.has('backend')?undefined:'99990001'} style={{minHeight:2000}}>
@@ -23,6 +29,7 @@ return <main data-public-merchant-site={query.has('backend')?undefined:'99990001
 {original.map((text,index)=><p key={index} data-line={index} title={index===0?original[0]:undefined}>{text}</p>)}
 <input data-customer-draft aria-label="Customer draft" placeholder={original[1]} defaultValue="PRIVATE CUSTOMER DRAFT"/>
 <input data-input-label type="button" value={original[2]} readOnly/><div data-no-translate="1">PRIVATE MESSAGE CONTENT</div>
+{query.has('identity')?<IdentityFields/>:null}
 {query.has('brand')?<section><h1 data-brand-title title="Faolla">Faolla</h1><p data-brand-cases>FAOLLA faolla FaOlLa</p><p data-brand-mixed title={original[0]+' Faolla'}>{original[0]+' Faolla'}</p><input type="button" data-brand-input value="FAOLLA" readOnly/><LoadingProgressScreen locale={locale}/></section>:null}
 </main>};createRoot(document.getElementById('root')).render(<I18nProvider initialLocale={query.has('shared')?'zh-CN':query.has('responsive')?'en-GB':undefined}><Website/><Switcher/><Translator/></I18nProvider>);`;
 const navigation=`export const usePathname=()=>location.pathname;export const useSearchParams=()=>new URLSearchParams(location.search);`;
@@ -32,13 +39,14 @@ const script=(await build({stdin:{contents:entry,loader:'tsx',resolveDir:process
 const pendingCss=fs.readFileSync('src/app/globals.css','utf8').match(/html\[data-i18n-pending="1"\] body\s*\{[^}]+\}/)?.[0];
 assert.ok(pendingCss,'use the actual pending first-paint rule');
 function deferred(){let resolve;const promise=new Promise(r=>{resolve=r;});return{promise,resolve};}
-async function fixture(browser,width,{originalSpanish=false,holdSlow=false,holdSpanish=false,many=false,brand=false,failChinese=false,backend=false,mobile=false,responsive=false,responsiveShared=false}={}){
+async function fixture(browser,width,{originalSpanish=false,holdSlow=false,holdSpanish=false,many=false,brand=false,identity=false,failChinese=false,backend=false,mobile=false,responsive=false,responsiveShared=false}={}){
  const context=await browser.newContext({viewport:{width,height:800},isMobile:mobile,hasTouch:mobile,serviceWorkers:'block'}),page=await context.newPage();
  if(responsive)await context.addInitScript(()=>{
   localStorage.setItem('merchant-space:dom-i18n-cache:v4:en-GB',JSON.stringify({'Reserva tu visita':'Book your visit','Ver juegos':'See games'}));
   localStorage.setItem('merchant-space:dom-i18n-cache:v4:ko-KR',JSON.stringify({'Reserva tu visita':'방문 예약','Ver juegos':'게임 보기'}));
  });
  if(brand)await context.addInitScript(()=>{for(const locale of ['zh-CN','es-ES'])localStorage.setItem('merchant-space:dom-i18n-cache:v4:'+locale,JSON.stringify({Faolla:'积极的',FAOLLA:'积极的','欢迎来体验数字运动 Faolla':'错误的缓存积极的'}));});
+ if(identity)await context.addInitScript(names=>{for(const locale of ['zh-CN','es-ES'])localStorage.setItem('merchant-space:dom-i18n-cache:v4:'+locale,JSON.stringify({[names.member]:'已删除',[names.guest]:'错误昵称'}));},identityNames);
  const slow=deferred(),fast=deferred(),spanishStarted=deferred(),spanishAborted=deferred(),requests=[],errors=[],aborted=[];let rejectChinese=failChinese;
  page.on('pageerror',e=>errors.push(e.message));
  page.on('requestfailed',request=>{const url=new URL(request.url());if(url.hostname==='translate.googleapis.com'&&url.searchParams.get('tl')==='es'){aborted.push(request.url());if(aborted.length===6)spanishAborted.resolve();}});
@@ -60,7 +68,7 @@ async function fixture(browser,width,{originalSpanish=false,holdSlow=false,holdS
   if(request.isNavigationRequest())return route.fulfill({contentType:'text/html',body:'<!doctype html><html'+(backend?' data-i18n-pending="1"':'')+'><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+pendingCss+'</style><div id="root"></div><script>'+script.replaceAll('</script>','<\\/script>')+'</script></html>'});
   throw Error('unexpected synthetic request '+url.hostname);
  });
- await page.goto('https://synthetic.faolla.com/?uiLocale='+(responsiveShared?'zh-CN&responsive=1&shared=1':responsive?'en-GB&responsive=1':originalSpanish?'es-ES&source=es':backend?'es-ES&backend=1':'zh-CN')+(many?'&many=1':'')+(brand?'&brand=1':''));
+ await page.goto('https://synthetic.faolla.com/?uiLocale='+(responsiveShared?'zh-CN&responsive=1&shared=1':responsive?'en-GB&responsive=1':originalSpanish?'es-ES&source=es':backend?'es-ES&backend=1':'zh-CN')+(many?'&many=1':'')+(brand?'&brand=1':'')+(identity?'&identity=1':''));
  await page.locator(responsive?'[data-responsive-text]':'[data-line="0"]').waitFor({state:backend?'attached':'visible'});
  return{context,page,requests,slow,fast,spanishStarted,spanishAborted,errors,allowChinese(){rejectChinese=false;},async close(){slow.resolve();await context.close();assert.deepEqual(errors,[]);}};
 }
@@ -193,6 +201,32 @@ test('Faolla survives cold, poisoned and warm caches in loading screens, mixed s
    assert.equal(await f.page.locator('[data-brand-dynamic]').textContent(),'Faolla');
    await f.page.reload();await f.page.locator('[data-brand-title]').waitFor();assert.equal(await f.page.locator('[data-brand-title]').textContent(),'Faolla');
    assert.equal(await f.page.getByText('积极的',{exact:true}).count(),0);assert.ok(f.requests.every(request=>!/faolla/i.test(request.text)));
+  }finally{await f.close();}
+ }}finally{await browser.close();}
+});
+
+test('member and guest names, tooltips and option labels are never translated or sent to the translation service',{timeout:30000},async()=>{
+ const browser=await chromium.launch({headless:true});try{for(const width of [390,1440]){
+  const f=await fixture(browser,width,{identity:true,mobile:width===390});try{
+   const member=f.page.locator('[data-member-name]'), guest=f.page.locator('[data-guest-name]'), option=f.page.locator('[data-member-option]');
+   const check=async expectedGuest=>{
+    assert.equal(await member.textContent(),identityNames.member);
+    assert.equal(await member.getAttribute('title'),identityNames.member);
+    assert.equal(await guest.textContent(),expectedGuest);
+    assert.equal(await guest.getAttribute('title'),expectedGuest);
+    assert.equal(await guest.getAttribute('aria-label'),expectedGuest);
+    assert.equal(await option.textContent(),identityNames.member);
+   };
+   await check(identityNames.guest);
+   await f.page.getByRole('button',{name:'Spanish',exact:true}).click();
+   await f.page.waitForFunction(label=>document.querySelector('[data-identity-label]').textContent===label,spanish[0]);
+   await check(identityNames.guest);
+   await f.page.getByRole('button',{name:'Change guest',exact:true}).click();
+   await f.page.waitForFunction(name=>document.querySelector('[data-guest-name]').textContent===name,identityNames.updatedGuest);
+   await f.page.getByRole('button',{name:'Chinese',exact:true}).click();
+   await f.page.waitForFunction(label=>document.querySelector('[data-identity-label]').textContent===label,source[0]);
+   await check(identityNames.updatedGuest);
+   assert.ok(f.requests.every(request=>Object.values(identityNames).every(name=>!request.text.includes(name))), 'identity names must not leave the page');
   }finally{await f.close();}
  }}finally{await browser.close();}
 });

@@ -2199,7 +2199,12 @@ export default function MerchantOrderManagerDialog({
                   <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${getStatusBadgeClass(detailOrder.status)}`}>
                     {getStatusText(detailOrder.status)}
                   </span>
-                  <div id={detailDialogTitleId} className="truncate text-xl font-semibold text-slate-950">
+                  <div
+                    id={detailDialogTitleId}
+                    className="truncate text-xl font-semibold text-slate-950"
+                    data-no-translate={canViewCustomerData && detailOrder.customer.name ? "1" : undefined}
+                    translate={canViewCustomerData && detailOrder.customer.name ? "no" : undefined}
+                  >
                     {canViewCustomerData ? detailOrder.customer.name || "未命名客户" : "客户"}
                   </div>
                 </div>
@@ -2350,7 +2355,7 @@ export default function MerchantOrderManagerDialog({
                     <div className="mt-3 grid gap-3 text-sm text-slate-600">
                       <div>
                         <span className="text-slate-400">姓名：</span>
-                        {detailOrder.customer.name || "-"}
+                        {detailOrder.customer.name ? <span data-no-translate="1" translate="no">{detailOrder.customer.name}</span> : "-"}
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="text-slate-400">邮箱：</span>
@@ -2661,7 +2666,13 @@ export default function MerchantOrderManagerDialog({
                             <span className={`rounded-full px-2 py-0.5 text-[11px] ${getStatusBadgeClass(record.status)}`}>
                               {getStatusText(record.status)}
                             </span>
-                            <div className="truncate text-base font-semibold text-slate-900">{displayName}</div>
+                            <div
+                              className="truncate text-base font-semibold text-slate-900"
+                              data-no-translate={canViewCustomerData && record.customer.name ? "1" : undefined}
+                              translate={canViewCustomerData && record.customer.name ? "no" : undefined}
+                            >
+                              {displayName}
+                            </div>
                           </div>
                           <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
                             <span>{`订单号: ${record.id}`}</span>

@@ -1180,6 +1180,8 @@ function CardSurface({
           <img
             src={draft.backgroundImageUrl}
             alt={draft.name}
+            data-no-translate="1"
+            translate="no"
             crossOrigin="anonymous"
             referrerPolicy="no-referrer"
             className="absolute h-full w-full object-contain"
@@ -1229,6 +1231,8 @@ function CardSurface({
             {contacts.map(({ key, label, value }) => (
               <div
                 key={key}
+                data-no-translate={key === "contactName" ? "1" : undefined}
+                translate={key === "contactName" ? "no" : undefined}
                 style={{
                   position: "absolute",
                   left: `${draft.textLayout[key].x}px`,
@@ -1757,7 +1761,7 @@ function ContactCardSurface({
               {rows.map((row) => (
                 <div key={`${row.label}-${row.value}`} className="text-sm leading-7 text-slate-700">
                   <span className="font-semibold text-slate-900">{row.label}：</span>
-                  <span className="break-words">{row.value}</span>
+                  <span className="break-words" data-no-translate={row.key === "contactName" ? "1" : undefined} translate={row.key === "contactName" ? "no" : undefined}>{row.value}</span>
                 </div>
               ))}
             </div>
@@ -1785,7 +1789,7 @@ function ContactCardSurface({
       {displayName ? (
         <div className="mb-4 text-center">
           <div className="text-[11px] font-medium uppercase tracking-[0.24em] text-slate-400">FAOLLA CARD</div>
-          <div className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">{displayName}</div>
+          <div className="mt-2 text-2xl font-semibold tracking-tight text-slate-900" data-no-translate="1" translate="no">{displayName}</div>
         </div>
       ) : null}
 
@@ -3435,7 +3439,7 @@ export default function MerchantBusinessCardManager({
       <div className="space-y-4">
         <div className="rounded-2xl border bg-slate-50 px-4 py-3 text-sm text-slate-600">
           聊天展示名片：
-          <span className="ml-1 font-medium text-slate-900">
+          <span className="ml-1 font-medium text-slate-900" data-no-translate={selectedChatDisplayCard?.name ? "1" : undefined} translate={selectedChatDisplayCard?.name ? "no" : undefined}>
             {selectedChatDisplayCard ? selectedChatDisplayCard.name : "暂无"}
           </span>
         </div>
@@ -3458,6 +3462,8 @@ export default function MerchantBusinessCardManager({
                   <img
                     src={card.imageUrl}
                     alt={card.name}
+                    data-no-translate="1"
+                    translate="no"
                     className="block h-auto w-full object-cover bg-transparent"
                     loading="lazy"
                     decoding="async"
@@ -3465,7 +3471,7 @@ export default function MerchantBusinessCardManager({
                 </button>
                 <div>
                   <div className="flex items-center gap-2">
-                    <div className="text-base font-semibold text-slate-900">{card.name}</div>
+                    <div className="text-base font-semibold text-slate-900" data-no-translate="1" translate="no">{card.name}</div>
                     <span className="rounded-full bg-slate-900 px-2 py-0.5 text-[10px] text-white">
                       {getCardModeLabel(card.mode)}
                     </span>
@@ -5089,6 +5095,8 @@ export default function MerchantBusinessCardManager({
                         <img
                           src={previewAsset.imageUrl}
                           alt={previewAsset.name}
+                          data-no-translate="1"
+                          translate="no"
                           className="block h-auto max-h-[calc(100vh-12rem)] max-w-full bg-white object-contain"
                         />
                       </div>
@@ -5153,6 +5161,8 @@ export default function MerchantBusinessCardManager({
                       <img
                         src={previewAsset.imageUrl}
                         alt={previewAsset.name}
+                        data-no-translate="1"
+                        translate="no"
                         className="block h-auto max-h-[calc(100vh-12rem)] max-w-full bg-white object-contain"
                       />
                     </div>

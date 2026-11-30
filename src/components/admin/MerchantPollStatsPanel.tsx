@@ -132,7 +132,9 @@ function PollQuestionResult({ question, index }: { question: PollSummaryQuestion
               <div key={`${response.ballotId}-${response.createdAt}`} className="border-b border-slate-200 px-3 py-2 last:border-b-0">
                 <div className="whitespace-pre-wrap break-words text-sm text-slate-800">{response.value}</div>
                 <div className="mt-1 text-xs text-slate-500">
-                  {response.anonymous ? "匿名" : response.participantName || "未填写"} · {formatDateTime(response.createdAt)}
+                  {response.anonymous ? "匿名" : response.participantName
+                    ? <span data-no-translate="1" translate="no">{response.participantName}</span>
+                    : "未填写"} · {formatDateTime(response.createdAt)}
                 </div>
               </div>
             ))
@@ -189,7 +191,9 @@ function PollBallotDetail({
     const fallback = summaryByQuestion.get(answer.questionId);
     if (fallback) questions.push(fallback);
   }
-  const voterName = ballot.anonymous ? "匿名" : ballot.participantName || "未填写名称";
+  const voterName = ballot.anonymous ? "匿名" : ballot.participantName
+    ? <span data-no-translate="1" translate="no">{ballot.participantName}</span>
+    : "未填写名称";
   const invalidated = Boolean(ballot.invalidatedAt);
 
   return (

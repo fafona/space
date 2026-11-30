@@ -541,7 +541,7 @@ function CustomerImportDialog({
                     {parsed.customers.slice(0, 10).map((customer, index) => (
                       <tr key={`${customer.referenceCode || customer.email || customer.phone}-${index}`}>
                         <td className="whitespace-nowrap px-3 py-2">{customer.referenceCode || "-"}</td>
-                        <td className="whitespace-nowrap px-3 py-2 font-medium text-slate-900">
+                        <td className="whitespace-nowrap px-3 py-2 font-medium text-slate-900" data-no-translate={customer.displayName ? "1" : undefined} translate={customer.displayName ? "no" : undefined}>
                           {customer.displayName || "-"}
                         </td>
                         <td className="whitespace-nowrap px-3 py-2">{customer.phone || "-"}</td>
@@ -1080,7 +1080,7 @@ export default function MerchantCustomerManager({
               {visibleCustomers.map((customer) => (
                 <tr key={customer.id} className="align-top hover:bg-slate-50/70">
                   <td className="px-4 py-3">
-                    <div className="font-semibold text-slate-950">
+                    <div className="font-semibold text-slate-950" data-no-translate={customer.displayName ? "1" : undefined} translate={customer.displayName ? "no" : undefined}>
                       {customer.displayName || "未命名客户"}
                     </div>
                     <div className="mt-1 truncate text-xs text-slate-500">
@@ -1150,7 +1150,7 @@ export default function MerchantCustomerManager({
             <article key={customer.id} className="px-4 py-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="truncate font-semibold text-slate-950">
+                  <div className="truncate font-semibold text-slate-950" data-no-translate={customer.displayName ? "1" : undefined} translate={customer.displayName ? "no" : undefined}>
                     {customer.displayName || "未命名客户"}
                   </div>
                   <div className="mt-1 truncate text-xs text-slate-500">

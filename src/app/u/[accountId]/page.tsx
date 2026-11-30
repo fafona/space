@@ -55,7 +55,7 @@ export default async function PersonalPublicPage({
       <div className="mx-auto max-w-4xl rounded-[36px] border border-white/70 bg-white/90 px-8 py-10 shadow-[0_28px_90px_rgba(15,23,42,0.1)] backdrop-blur">
         <div className="text-xs font-semibold uppercase tracking-[0.32em] text-slate-400">Faolla Personal</div>
         <div className="mt-8 flex flex-col gap-8 md:flex-row md:items-center">
-          <div className="flex h-28 w-28 shrink-0 items-center justify-center overflow-hidden rounded-[28px] bg-slate-900 text-3xl font-semibold text-white shadow-[0_18px_48px_rgba(15,23,42,0.16)]">
+          <div data-no-translate="1" translate="no" className="flex h-28 w-28 shrink-0 items-center justify-center overflow-hidden rounded-[28px] bg-slate-900 text-3xl font-semibold text-white shadow-[0_18px_48px_rgba(15,23,42,0.16)]">
             {profile.avatarUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={profile.avatarUrl} alt={profile.displayName} className="h-full w-full object-cover" />
@@ -64,7 +64,7 @@ export default async function PersonalPublicPage({
             )}
           </div>
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-4xl font-semibold tracking-tight text-slate-900">{profile.displayName}</h1>
+            <h1 data-no-translate="1" translate="no" className="truncate text-4xl font-semibold tracking-tight text-slate-900">{profile.displayName}</h1>
             <div className="mt-3 text-sm font-medium text-slate-400">ID {profile.accountId}</div>
             {profile.signature ? <p className="mt-4 text-base leading-8 text-slate-600">{profile.signature}</p> : null}
             {locationLabel ? (

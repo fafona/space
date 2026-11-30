@@ -459,6 +459,27 @@ async function loadedCustomerApp(count: number, desktop = true) {
   return { app, customers };
 }
 
+test("customer names use native and application translation opt-outs, not the unnamed fallback", async () => {
+  const app = harness();
+  const rows = fixtureCustomers(2);
+  rows[0].displayName = "Nana / 菲利克斯";
+  rows[1].displayName = "";
+  app.setCustomerRows(rows);
+  app.render();
+  await flush();
+  for (const desktop of [false, true]) {
+    app.setDesktop(desktop);
+    const tree = app.render();
+    const identity = app.find(tree, (item) => item.props.children === rows[0].displayName);
+    assert.equal(identity?.props.translate, "no");
+    assert.equal(identity?.props["data-no-translate"], "1");
+    const fallback = app.find(tree, (item) => item.props.children === "未命名客户");
+    assert.ok(fallback, "missing names keep their ordinary UI label");
+    assert.equal(fallback.props.translate, undefined);
+    assert.equal(fallback.props["data-no-translate"], undefined);
+  }
+});
+
 test("actual customer lists page 50 records with accurate full-list stats and bounded desktop/mobile DOM", async () => {
   const { app, customers } = await loadedCustomerApp(151);
   const before = JSON.stringify(customers);

@@ -32,27 +32,40 @@ async function assets() {
   const script = (await build({ stdin: { contents: `
     import React from 'react';import{createRoot}from'react-dom/client';
     import Orders from './src/components/admin/MerchantOrderManagerDialog';
+    import ClientDomTranslator from './src/components/ClientDomTranslator';
     const props={open:true,mode:'inline',showCloseButton:false,siteId:'99999999',siteName:'Synthetic',onClose:()=>{},onOpenConversation:()=>{}};
-    createRoot(document.getElementById('root')).render(<Orders {...props} permissions={window.__permissions} apiClient={window.__permissions ? (path,init)=>fetch(path,init) : undefined}/>);`,
+    createRoot(document.getElementById('root')).render(<>
+      <Orders {...props} permissions={window.__permissions} apiClient={window.__permissions ? (path,init)=>fetch(path,init) : undefined}/>
+      {window.__identityLocale ? <><div data-translation-probe>Synthetic Translation Probe</div><ClientDomTranslator/></> : null}
+    </>);`,
     loader: "tsx", resolveDir: process.cwd() }, bundle: true, platform: "browser", format: "iife", write: false, logLevel: "silent",
     define: { "process.env": "{}" }, plugins: [{ name: "unrelated-io", setup(b) {
       b.onResolve({ filter: /^@\/components\/admin\/OrderWorkbenchPanel$/ }, args => ({ path: args.path, namespace: "fixture" }));
       b.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({ contents: "export default function Workbench(){return null}", loader: "js" }));
       b.onResolve({ filter: /^@\/lib\/performanceTelemetry$/ }, args => ({ path: args.path, namespace: "telemetry" }));
       b.onLoad({ filter: /.*/, namespace: "telemetry" }, () => ({ contents: "export const fetchWithAdminPerformance=(path,init)=>fetch(path,init)", loader: "js" }));
+      b.onResolve({ filter: /^next\/navigation$/ }, args => ({ path: args.path, namespace: "navigation" }));
+      b.onLoad({ filter: /.*/, namespace: "navigation" }, () => ({ contents: "export const usePathname=()=>'/admin'; export const useSearchParams=()=>null;", loader: "js" }));
+      b.onResolve({ filter: /^@\/components\/I18nProvider$/ }, args => ({ path: args.path, namespace: "locale" }));
+      b.onLoad({ filter: /.*/, namespace: "locale" }, () => ({ contents: "export const useI18n=()=>({locale:window.__identityLocale||'zh-CN'});", loader: "js" }));
     } }],
   })).outputFiles[0].text;
   return { css, script };
 }
 
-async function mount(browser, assets, width, permissions) {
+async function mount(browser, assets, width, permissions, identityLocale) {
   const context = await browser.newContext({ viewport: { width, height: 1200 } });
-  const page = await context.newPage(), errors = [], unexpected = [], mutations = [];
+  const page = await context.newPage(), errors = [], unexpected = [], mutations = [], translationRequests = [];
   let orders = fixtureOrders(), pendingMutation = null;
   page.setDefaultTimeout(10_000);
   page.on("pageerror", error => errors.push(error.message));
   await context.route("**/*", async route => {
     const request = route.request(), url = new URL(request.url());
+    if (identityLocale && url.origin === "https://translate.googleapis.com" && url.pathname === "/translate_a/single") {
+      const source = url.searchParams.get("q");
+      translationRequests.push(source);
+      return route.fulfill({ headers: { "Access-Control-Allow-Origin": "https://order-layout.invalid" }, json: [[[source, source]]] });
+    }
     if (url.origin === "https://order-layout.invalid") {
       if (request.isNavigationRequest()) return route.fulfill({ contentType: "text/html", body: '<!doctype html><html><head><meta charset="utf-8"></head><body><div id="root" style="margin-left:var(--sidebar,0px)"></div></body></html>' });
       if (url.pathname === "/api/merchant-admin/manager-preferences") {
@@ -76,10 +89,17 @@ async function mount(browser, assets, width, permissions) {
   await page.goto("https://order-layout.invalid/admin");
   await page.addStyleTag({ content: assets.css });
   if (width >= 1024) await page.addStyleTag({ content: ":root{--sidebar:228px}" });
-  await page.evaluate(value => { window.__permissions = value; }, permissions);
+  await page.evaluate(({ permissionFixture, locale }) => {
+    window.__permissions = permissionFixture;
+    window.__identityLocale = locale;
+    if (locale) localStorage.setItem(`merchant-space:dom-i18n-cache:v4:${locale}`, JSON.stringify({
+      "Synthetic pending": "Unexpected customer translation",
+      "Synthetic Translation Probe": "Translated UI content",
+    }));
+  }, { permissionFixture: permissions, locale: identityLocale });
   await page.addScriptTag({ content: assets.script });
   await page.waitForFunction(() => document.querySelectorAll("article").length === 8);
-  return { page, context, errors, unexpected, mutations, release: () => { assert.ok(pendingMutation); pendingMutation(); } };
+  return { page, context, errors, unexpected, mutations, translationRequests, release: () => { assert.ok(pendingMutation); pendingMutation(); } };
 }
 
 async function geometry(page, cards = page.locator("article")) {
@@ -177,6 +197,28 @@ test("missing role permissions leave reserved slots without exposing forbidden a
           assert.equal(row.slots.completion, undefined, "completion permission remains enforced");
           if (permissions.length === 1) assert.deepEqual(Object.keys(row.slots), ["details"]);
         }
+        assert.deepEqual(view.errors, []); assert.deepEqual(view.unexpected, []); assert.deepEqual(view.mutations, []);
+      } finally { await view.context.close(); }
+    }
+  } finally { await browser.close(); }
+});
+
+test("order list and order details preserve customer names in both Chinese and Spanish", { timeout: 60_000 }, async () => {
+  const compiled = await assets(), browser = await chromium.launch({ headless: true });
+  try {
+    for (const locale of ["zh-CN", "es-ES"]) {
+      const view = await mount(browser, compiled, 1440, undefined, locale);
+      try {
+        const card = view.page.locator("article").filter({ hasText: "synthetic-pending-contact" });
+        await view.page.getByText("Translated UI content", { exact: true }).waitFor();
+        const protectedNames = '[data-no-translate="1"][translate="no"]';
+        assert.equal(await card.locator(protectedNames).filter({ hasText: /^Synthetic pending$/ }).count(), 1);
+        await card.locator('[data-order-action-slot="details"]').click();
+        const detail = view.page.getByRole("dialog", { name: "Synthetic pending", exact: true });
+        await detail.waitFor();
+        assert.equal(await detail.locator(protectedNames).filter({ hasText: /^Synthetic pending$/ }).count(), 2);
+        assert.equal(await view.page.getByText("Unexpected customer translation", { exact: true }).count(), 0);
+        assert.ok(view.translationRequests.every(source => !/^Synthetic (pending|confirmed|completed|cancelled)$/.test(source ?? "")));
         assert.deepEqual(view.errors, []); assert.deepEqual(view.unexpected, []); assert.deepEqual(view.mutations, []);
       } finally { await view.context.close(); }
     }

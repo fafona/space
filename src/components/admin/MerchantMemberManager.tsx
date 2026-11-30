@@ -298,6 +298,13 @@ function getMemberDisplayName(membership: MerchantMembershipListItem) {
   return membership.nickname || membership.name || membership.email || membership.accountId || membership.memberNo;
 }
 
+function MemberDisplayName({ membership }: { membership: MerchantMembershipListItem }) {
+  const displayName = getMemberDisplayName(membership);
+  return membership.profileVisible
+    ? <span data-no-translate="1" translate="no">{displayName}</span>
+    : displayName;
+}
+
 function getAvatarInitial(membership: MerchantMembershipListItem) {
   return getMemberDisplayName(membership).slice(0, 1).toUpperCase() || "会";
 }
@@ -306,16 +313,18 @@ function ProfileField({
   label,
   value,
   className = "",
+  preserveText = false,
 }: {
   label: string;
   value: string | number | null | undefined;
   className?: string;
+  preserveText?: boolean;
 }) {
   const text = trimText(value, 1000) || "-";
   return (
     <div className={`rounded-xl bg-slate-50 px-3 py-2 ${className}`}>
       <div className="text-xs text-slate-400">{label}</div>
-      <div className="mt-1 break-words text-sm font-semibold text-slate-800">{text}</div>
+      <div className="mt-1 break-words text-sm font-semibold text-slate-800" data-no-translate={preserveText ? "1" : undefined} translate={preserveText ? "no" : undefined}>{text}</div>
     </div>
   );
 }
@@ -1310,7 +1319,7 @@ export default function MerchantMemberManager({
                           <td className="px-3 py-2 text-xs text-slate-500">{index + 1}</td>
                           <td className="px-3 py-2">
                             <div className="flex min-w-0 items-center gap-2">
-                              <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-slate-900 text-xs font-semibold text-white">
+                              <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-slate-900 text-xs font-semibold text-white" data-no-translate="1" translate="no">
                                 {membership.profileVisible && membership.avatarUrl ? (
                                   // eslint-disable-next-line @next/next/no-img-element
                                   <img src={membership.avatarUrl} alt={displayName} className="h-full w-full object-cover" />
@@ -1319,9 +1328,11 @@ export default function MerchantMemberManager({
                                 )}
                               </div>
                               <div className="min-w-0">
-                                <div className="max-w-[180px] truncate font-semibold text-slate-900">{displayName}</div>
+                                <div className="max-w-[180px] truncate font-semibold text-slate-900"><MemberDisplayName membership={membership} /></div>
                                 <div className="text-xs text-slate-400">
-                                  {membership.profileVisible ? membership.name || membership.nickname || "-" : "资料已隐藏"}
+                                  {membership.profileVisible
+                                    ? <span data-no-translate="1" translate="no">{membership.name || membership.nickname || "-"}</span>
+                                    : "资料已隐藏"}
                                 </div>
                               </div>
                             </div>
@@ -1430,7 +1441,7 @@ export default function MerchantMemberManager({
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="flex items-center gap-3">
-                        <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-slate-900 text-sm font-semibold text-white">
+                        <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-slate-900 text-sm font-semibold text-white" data-no-translate="1" translate="no">
                           {selectedMembership.profileVisible && selectedMembership.avatarUrl ? (
                             // eslint-disable-next-line @next/next/no-img-element
                             <img
@@ -1444,7 +1455,7 @@ export default function MerchantMemberManager({
                         </div>
                         <div className="min-w-0">
                           <div className="truncate text-base font-semibold text-slate-950">
-                            {getMemberDisplayName(selectedMembership)}
+                            <MemberDisplayName membership={selectedMembership} />
                           </div>
                           <div className="mt-1 font-mono text-xs text-slate-500">{selectedMembership.memberNo}</div>
                         </div>
@@ -1678,8 +1689,8 @@ export default function MerchantMemberManager({
                       <div>
                         <div className="mb-2 text-sm font-semibold text-slate-900">会员资料</div>
                         <div className="grid gap-2 sm:grid-cols-2">
-                          <ProfileField label="昵称" value={selectedMembership.nickname} />
-                          <ProfileField label="姓名" value={selectedMembership.name} />
+                          <ProfileField label="昵称" value={selectedMembership.nickname} preserveText />
+                          <ProfileField label="姓名" value={selectedMembership.name} preserveText />
                           <ProfileField label="个人用户 ID" value={selectedMembership.accountId} />
                           <ProfileField label="手机" value={selectedMembership.phone} />
                           <ProfileField label="邮箱" value={selectedMembership.email} />
@@ -1696,7 +1707,7 @@ export default function MerchantMemberManager({
                       <div>
                         <div className="mb-2 text-sm font-semibold text-slate-900">税务信息</div>
                         <div className="grid gap-2 sm:grid-cols-2">
-                          <ProfileField label="税务名称" value={selectedMembership.taxName} />
+                          <ProfileField label="税务名称" value={selectedMembership.taxName} preserveText />
                           <ProfileField label="税号" value={selectedMembership.taxNumber} />
                           <ProfileField
                             label="税务地区"
@@ -1738,7 +1749,7 @@ export default function MerchantMemberManager({
                 <div>
                   <div className="text-lg font-semibold text-slate-950">会员卡券</div>
                   <div className="mt-1 text-xs text-slate-500">
-                    {getMemberDisplayName(couponWalletMembership)} · {couponWalletMembership.memberNo}
+                    <MemberDisplayName membership={couponWalletMembership} /> · {couponWalletMembership.memberNo}
                   </div>
                 </div>
                 <button
@@ -1864,7 +1875,7 @@ export default function MerchantMemberManager({
                     会员{accountTransactionTypeLabel(operationDialog.type)}
                   </div>
                   <div className="mt-1 text-xs text-slate-500">
-                    {getMemberDisplayName(operationMembership)} · {operationMembership.memberNo}
+                    <MemberDisplayName membership={operationMembership} /> · {operationMembership.memberNo}
                   </div>
                 </div>
                 <button

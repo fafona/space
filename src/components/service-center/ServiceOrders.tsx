@@ -99,8 +99,8 @@ export default function ServiceOrders({ active, identity }: ServicePanelProps) {
         : <div><p className="text-sm">{(record as MerchantOrderRecord).items.map(item => `${item.name} × ${item.quantity}`).join("、")}</p><p className="mt-2 font-semibold">{formatMerchantOrderAmount((record as MerchantOrderRecord).totalAmount, (record as MerchantOrderRecord).pricePrefix)}</p></div>}
       <details className="text-sm"><summary className="cursor-pointer text-slate-600">查看详情</summary><div data-no-translate="1" className="mt-3 space-y-1 break-words text-slate-600">
         <p>提交时间：{record.createdAt}</p><p>更新时间：{record.updatedAt}</p>
-        {booking ? <><p>{(record as MerchantBookingRecord).customerName} · {(record as MerchantBookingRecord).phone} · {(record as MerchantBookingRecord).email}</p><p>{(record as MerchantBookingRecord).note}</p></>
-          : <><p>{(record as MerchantOrderRecord).customer.name} · {(record as MerchantOrderRecord).customer.phone} · {(record as MerchantOrderRecord).customer.email}</p><p>{(record as MerchantOrderRecord).customer.note}</p>
+        {booking ? <><p><span data-no-translate="1" translate="no">{(record as MerchantBookingRecord).customerName}</span> · {(record as MerchantBookingRecord).phone} · {(record as MerchantBookingRecord).email}</p><p>{(record as MerchantBookingRecord).note}</p></>
+          : <><p><span data-no-translate="1" translate="no">{(record as MerchantOrderRecord).customer.name}</span> · {(record as MerchantOrderRecord).customer.phone} · {(record as MerchantOrderRecord).customer.email}</p><p>{(record as MerchantOrderRecord).customer.note}</p>
             {(record as MerchantOrderRecord).items.map((item, index) => <p key={index}>{item.name} · {item.unitPriceText} × {item.quantity} = {item.subtotal}</p>)}</>}
       </div></details>
       <div className="flex flex-wrap gap-2">

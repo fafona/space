@@ -100,7 +100,7 @@ export default function ChatBusinessCardDialog({
         <div className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border bg-white shadow-2xl">
           <div className="flex items-start justify-between gap-3 border-b px-5 py-4">
             <div className="min-w-0">
-              <div className="truncate text-base font-semibold text-slate-900">{merchantName || "名片"}</div>
+              <div className="truncate text-base font-semibold text-slate-900" data-no-translate={merchantName ? "1" : undefined} translate={merchantName ? "no" : undefined}>{merchantName || "名片"}</div>
               {subtitle ? <div className="truncate text-xs text-slate-500">{subtitle}</div> : null}
             </div>
             <button
@@ -127,11 +127,13 @@ export default function ChatBusinessCardDialog({
                   <img
                     src={card.imageUrl}
                     alt={card.name}
+                    data-no-translate="1"
+                    translate="no"
                     className="support-preserve-light-surface mx-auto block h-auto max-h-[60vh] w-auto max-w-full bg-transparent object-contain"
                   />
                 </div>
                 <div className="rounded-2xl border bg-slate-50 px-4 py-3">
-                  <div className="text-sm font-medium text-slate-900">{card.name}</div>
+                  <div className="text-sm font-medium text-slate-900" data-no-translate="1" translate="no">{card.name}</div>
                   <div className="mt-1 text-xs text-slate-500">
                     {card.mode === "link" ? "链接模式名片" : "图片模式名片"}
                   </div>

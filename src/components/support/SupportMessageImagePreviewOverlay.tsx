@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { normalizePublicAssetUrl } from "@/lib/publicAssetUrl";
 import { normalizeSupportLinkHref } from "@/lib/supportMessageAttachments";
 
 type ForwardAction = {
-  label: string;
+  label: ReactNode;
   onForward: () => Promise<void> | void;
 };
 

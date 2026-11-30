@@ -357,6 +357,18 @@ function getMemberDisplayName(membership: MerchantMembershipListItem) {
   return membership.nickname || membership.name || membership.email || membership.accountId || membership.memberNo;
 }
 
+function CashierMemberName({ name, preserve = true }: { name: string; preserve?: boolean }) {
+  return preserve ? <span data-no-translate="1" translate="no">{name}</span> : name;
+}
+
+function HeldSaleTitle({ sale }: { sale: HeldSale }) {
+  if (!sale.selectedMemberId) return sale.title;
+  // Older held sales persist a combined title, so split the generated suffix
+  // only for display. A name containing " / " must remain a single fragment.
+  const parts = /^([\s\S]+)( \/ [^/]+ 项 \/ [^/]+ 积分)$/.exec(sale.title);
+  return <><CashierMemberName name={parts?.[1] ?? sale.title} />{parts?.[2]}</>;
+}
+
 function getAvatarInitial(membership: MerchantMembershipListItem | null) {
   if (!membership) return "客";
   return getMemberDisplayName(membership).slice(0, 1).toUpperCase() || "会";
@@ -1204,6 +1216,9 @@ export default function MerchantPointRedemptionCashier({
     pointBalance: selectedInsight.pointBalance,
     balanceAmount: selectedInsight.balanceAmount,
   } : null;
+  const cashierMemberNameIsIdentity = hasPendingCheckout
+    ? canViewCustomerData || Boolean(cashierMember && !["会员", "已退会会员"].includes(cashierMember.name))
+    : canViewCustomerData && Boolean(selectedMember?.profileVisible);
   const selectedMemberInsightLoading = selectedMember ? memberInsightLoadingIds.has(selectedMember.id) : false;
   const selectedAvailableCouponClaims = useMemo(
     () =>
@@ -1475,6 +1490,7 @@ export default function MerchantPointRedemptionCashier({
               transactionId: transaction.id,
               at: transaction.at,
               memberName: getMemberDisplayName(membership),
+              memberNameIsIdentity: membership.profileVisible,
               memberNo: membership.memberNo,
               points: Math.abs(transaction.pointDelta),
               balanceAmount: Math.abs(transaction.balanceDelta),
@@ -5693,7 +5709,7 @@ export default function MerchantPointRedemptionCashier({
                     <span>{(normalizedRecordsPage - 1) * recordsPageSize + index + 1}</span>
                     <strong>{record.id.split(":").pop()}</strong>
                     <span>
-                      {canViewCustomerData ? record.memberName : "会员"} / {record.memberNo}
+                      <CashierMemberName name={canViewCustomerData ? record.memberName : "会员"} preserve={canViewCustomerData && record.memberNameIsIdentity} /> / {record.memberNo}
                     </span>
                     <span className="record-amount">
                       {view === "rechargeRecords" ? `€${formatMoney(record.balanceAmount)}` : "-"}
@@ -5778,7 +5794,7 @@ export default function MerchantPointRedemptionCashier({
                     <strong>{selectedRecord.at ? formatDateTime(new Date(selectedRecord.at)) : "-"}</strong>
                     <span>会员</span>
                     <strong>
-                      {canViewCustomerData ? selectedRecord.memberName : "会员"} / {selectedRecord.memberNo}
+                      <CashierMemberName name={canViewCustomerData ? selectedRecord.memberName : "会员"} preserve={canViewCustomerData && selectedRecord.memberNameIsIdentity} /> / {selectedRecord.memberNo}
                     </strong>
                     <span>类型</span>
                     <strong>{transactionRecordTypeLabel}</strong>
@@ -5876,7 +5892,7 @@ export default function MerchantPointRedemptionCashier({
                     <strong>{cancelRechargeRecord.transactionId}</strong>
                     <span>会员</span>
                     <strong>
-                      {cancelRechargeRecord.memberName} / {cancelRechargeRecord.memberNo}
+                      <CashierMemberName name={cancelRechargeRecord.memberName} preserve={cancelRechargeRecord.memberNameIsIdentity} /> / {cancelRechargeRecord.memberNo}
                     </strong>
                     <span>回退余额</span>
                     <strong>€{formatMoney(cancelRechargeRecord.balanceAmount)}</strong>
@@ -6123,7 +6139,7 @@ export default function MerchantPointRedemptionCashier({
         <section className="panel sale-panel">
           <div className="panel-heading compact">
             <div className="member-line">
-              <span className="member-avatar">{hasPendingCheckout ? cashierMember?.name.slice(0, 1).toUpperCase() || "会" : getAvatarInitial(selectedMember)}</span>
+              <span className="member-avatar" data-no-translate="1" translate="no">{hasPendingCheckout ? cashierMember?.name.slice(0, 1).toUpperCase() || "会" : getAvatarInitial(selectedMember)}</span>
               {cashierMember ? (
                 <>
                   <button
@@ -6133,7 +6149,7 @@ export default function MerchantPointRedemptionCashier({
                     disabled={hasPendingCheckout}
                     title="查看会员卡券"
                   >
-                    {cashierMember.name}
+                    <CashierMemberName name={cashierMember.name} preserve={cashierMemberNameIsIdentity} />
                   </button>
                   <span>卡号: {cashierMember.memberNo}</span>
                   <span>积分: {formatPoints(cashierMember.pointBalance)}</span>
@@ -6175,7 +6191,7 @@ export default function MerchantPointRedemptionCashier({
                         onMouseDown={(event) => event.preventDefault()}
                         onClick={() => selectMember(membership)}
                       >
-                        <strong>{canViewCustomerData ? getMemberDisplayName(membership) : "会员"}</strong>
+                        <strong><CashierMemberName name={canViewCustomerData ? getMemberDisplayName(membership) : "会员"} preserve={canViewCustomerData && membership.profileVisible} /></strong>
                         {canViewCustomerData ? <span>{membership.phone || "-"}</span> : null}
                         <span>{membership.memberNo}</span>
                       </button>
@@ -6343,7 +6359,7 @@ export default function MerchantPointRedemptionCashier({
                     {heldSales.length ? (
                       heldSales.map((sale) => (
                         <button key={sale.id} type="button" className="held-sale-item" onClick={() => restoreHeldSale(sale)}>
-                          <strong>{sale.title}</strong>
+                          <strong><HeldSaleTitle sale={sale} /></strong>
                           <span>{sale.createdAt}</span>
                         </button>
                       ))
@@ -6655,7 +6671,7 @@ export default function MerchantPointRedemptionCashier({
                 <div>
                   <h3>会员卡券</h3>
                   <div className="member-coupon-modal-member">
-                    {canViewCustomerData ? getMemberDisplayName(selectedMember) : "会员"} / {selectedMember.memberNo}
+                    <CashierMemberName name={canViewCustomerData ? getMemberDisplayName(selectedMember) : "会员"} preserve={canViewCustomerData && selectedMember.profileVisible} /> / {selectedMember.memberNo}
                   </div>
                 </div>
                 <button type="button" className="link-button" onClick={() => setCouponWalletOpen(false)}>
@@ -6861,7 +6877,7 @@ export default function MerchantPointRedemptionCashier({
                 <div>
                   会员：
                   {selectedMember
-                    ? `${canViewCustomerData ? getMemberDisplayName(selectedMember) : "会员"} / ${selectedMember.memberNo}`
+                    ? <><CashierMemberName name={canViewCustomerData ? getMemberDisplayName(selectedMember) : "会员"} preserve={canViewCustomerData && selectedMember.profileVisible} /> / {selectedMember.memberNo}</>
                     : "-"}
                 </div>
                 <div>项目：{totalQuantity}{cartRows.some((row) => row.couponClaimId && row.quantity > 1) ? "（含券内商品数量）" : ""}</div>

@@ -2384,7 +2384,7 @@ function SupportAvatarBadge({
   const normalizedImageUrl = normalizePublicAssetUrl(imageUrl);
   return (
     <div className={`faolla-support-avatar relative flex shrink-0 items-center justify-center rounded-full font-semibold ${className}`}>
-      <div className="flex h-full w-full items-center justify-center overflow-hidden rounded-full">
+      <div className="flex h-full w-full items-center justify-center overflow-hidden rounded-full" data-no-translate="1" translate="no">
         {normalizedImageUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={normalizedImageUrl} alt={imageAlt || label} className="h-full w-full object-cover" />
@@ -2843,7 +2843,8 @@ export default function MePage() {
   const email = trimText(payload?.user?.email);
   const personalProfile = useMemo(() => readPersonalProfile(payload), [payload]);
   const displayName = personalProfile.displayName || readDisplayName(payload);
-  const profileName = displayName || email.split("@")[0] || accountId || "个人用户";
+  const authoredProfileName = displayName || email.split("@")[0] || accountId;
+  const profileName = authoredProfileName || "个人用户";
   const [personalQrToken, setPersonalQrToken] = useState("");
   const personalAccountSwitchCurrentKey = getAccountSwitchEntryKey("personal", accountId);
   useEffect(() => {
@@ -4213,6 +4214,7 @@ export default function MePage() {
       ? formatConversationUrlLabel(selectedPeerMerchantCardHref)
       : "-";
   const selectedConversationName = selectedConversationIsOfficial ? "Faolla" : selectedPeerContactName;
+  const fixedConversationName = selectedConversationIsOfficial || !!(trimText(selectedPeerContact?.merchantName) || selectedPeerMerchantId);
   const selectedConversationMeta = selectedConversationIsOfficial
     ? "www.faolla.com"
     : selectedPeerContactIsMerchant
@@ -5933,7 +5935,7 @@ export default function MePage() {
                       }}
                       disabled={supportComposerBusy}
                     >
-                      <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-white p-1 text-xs font-semibold text-slate-700 shadow-sm">
+                      <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-white p-1 text-xs font-semibold text-slate-700 shadow-sm" data-no-translate="1" translate="no">
                         {cardPreviewUrl ? (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img src={cardPreviewUrl} alt={card.name} className="h-full w-full rounded-[12px] bg-white object-contain" />
@@ -5943,7 +5945,7 @@ export default function MePage() {
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
-                          <div className="truncate text-sm font-semibold text-slate-900">{card.name || "未命名名片"}</div>
+                          <div className="truncate text-sm font-semibold text-slate-900" data-no-translate={card.name ? "1" : undefined} translate={card.name ? "no" : undefined}>{card.name || "未命名名片"}</div>
                           <span className="shrink-0 rounded-full bg-slate-900 px-2 py-0.5 text-[10px] font-medium text-white">
                             {cardModeLabel}
                           </span>
@@ -6173,7 +6175,7 @@ export default function MePage() {
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <div className={`faolla-mobile-chat-name truncate text-sm ${options?.mobile ? "font-semibold" : "font-medium"} text-slate-900`} data-no-translate="1">
+                  <div className={`faolla-mobile-chat-name truncate text-sm ${options?.mobile ? "font-semibold" : "font-medium"} text-slate-900`} data-no-translate="1" translate="no">
                     {contactRow.name}
                   </div>
                   {!contactRow.isOfficial ? (
@@ -6227,7 +6229,7 @@ export default function MePage() {
             />
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <div className={`truncate font-semibold text-slate-900 ${isMobile ? "text-base" : "text-lg"}`}>
+                <div className={`truncate font-semibold text-slate-900 ${isMobile ? "text-base" : "text-lg"}`} data-no-translate={fixedConversationName ? "1" : undefined} translate={fixedConversationName ? "no" : undefined}>
                   {selectedConversationName}
                 </div>
                 {selectedConversationIsOfficial ? (
@@ -6360,7 +6362,7 @@ export default function MePage() {
               </button>
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <div className="truncate text-base font-semibold text-slate-900">{selectedConversationName}</div>
+                  <div className="truncate text-base font-semibold text-slate-900" data-no-translate={fixedConversationName ? "1" : undefined} translate={fixedConversationName ? "no" : undefined}>{selectedConversationName}</div>
                   {selectedConversationIsOfficial ? (
                     <span className="inline-flex shrink-0 items-center rounded-full bg-slate-900 px-2 py-0.5 text-[10px] font-medium leading-none text-white">
                       官方
@@ -6700,7 +6702,7 @@ export default function MePage() {
               {renderPersonalDetailField("项目", booking.item || "-")}
               {renderPersonalDetailField("预约时间", renderPersonalAppointmentSummary(booking.appointmentAt))}
               {renderPersonalDetailField("称谓", booking.title || "-")}
-              {renderPersonalDetailField("姓名", booking.customerName || "-")}
+              {renderPersonalDetailField("姓名", booking.customerName ? <span data-no-translate="1" translate="no">{booking.customerName}</span> : "-")}
               {renderPersonalDetailField("电话", booking.phone || "-")}
               {renderPersonalDetailField("邮箱", booking.email || "-")}
               {renderPersonalDetailField("预约号", booking.id)}
@@ -6754,7 +6756,7 @@ export default function MePage() {
               {renderPersonalDetailField("下单时间", formatPersonalRecordDateTime(order.createdAt))}
               {renderPersonalDetailField("总金额", formatPersonalOrderAmount(order.totalAmount, order.pricePrefix))}
               {renderPersonalDetailField("商品数量", order.totalQuantity)}
-              {renderPersonalDetailField("姓名", order.customer.name || "-")}
+              {renderPersonalDetailField("姓名", order.customer.name ? <span data-no-translate="1" translate="no">{order.customer.name}</span> : "-")}
               {renderPersonalDetailField("电话", order.customer.phone || "-")}
               {renderPersonalDetailField("邮箱", order.customer.email || "-")}
             </div>
@@ -7048,7 +7050,7 @@ export default function MePage() {
                           </span>
                         </div>
                       ) : null}
-                      <div className="max-w-[9rem] truncate rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700">
+                      <div className="max-w-[9rem] truncate rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700" data-no-translate={booking.customerName ? "1" : undefined} translate={booking.customerName ? "no" : undefined}>
                         {booking.customerName || "-"}
                       </div>
                     </div>
@@ -7182,7 +7184,9 @@ export default function MePage() {
                   </div>
                   <div className="rounded-xl border border-slate-200 bg-white px-3 py-2.5">
                     <div className="text-[11px] text-slate-400">姓名</div>
-                    <div className="mt-1 break-words text-sm font-semibold text-slate-900">{booking.customerName || "-"}</div>
+                    <div className="mt-1 break-words text-sm font-semibold text-slate-900" data-no-translate={booking.customerName ? "1" : undefined} translate={booking.customerName ? "no" : undefined}>
+                      {booking.customerName || "-"}
+                    </div>
                   </div>
                 </div>
                 {booking.note ? (
@@ -7947,7 +7951,7 @@ export default function MePage() {
                 </button>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <div className="truncate text-[15px] font-semibold text-slate-900">{selectedConversationName}</div>
+                    <div className="truncate text-[15px] font-semibold text-slate-900" data-no-translate={fixedConversationName ? "1" : undefined} translate={fixedConversationName ? "no" : undefined}>{selectedConversationName}</div>
                     {selectedConversationIsOfficial ? (
                       <span className="inline-flex shrink-0 items-center rounded-full bg-slate-900 px-2 py-0.5 text-[10px] font-medium leading-none text-white">
                         官方
@@ -8487,7 +8491,7 @@ export default function MePage() {
                     </span>
                   )}
                 </button>
-                <div className="faolla-mobile-self-name mt-4 max-w-full truncate text-[28px] font-semibold leading-none text-slate-950">{profileName}</div>
+                <div className="faolla-mobile-self-name mt-4 max-w-full truncate text-[28px] font-semibold leading-none text-slate-950" data-no-translate={authoredProfileName ? "1" : undefined} translate={authoredProfileName ? "no" : undefined}>{profileName}</div>
                 <div className="faolla-mobile-self-subtitle mt-2 max-w-full truncate text-sm text-slate-500">
                   {personalProfileDraft.signature || accountId || email || "点击头像上传资料照片"}
                 </div>
@@ -8763,7 +8767,7 @@ export default function MePage() {
             <div className="rounded border border-slate-300 bg-slate-50 px-3 py-2">
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0 flex-1">
-                  <div className="max-w-[160px] truncate text-sm font-semibold text-slate-900" title={isGuestSession ? "游客身份" : profileName}>
+                  <div className="max-w-[160px] truncate text-sm font-semibold text-slate-900" title={isGuestSession ? "游客身份" : profileName} data-no-translate={!isGuestSession && authoredProfileName ? "1" : undefined} translate={!isGuestSession && authoredProfileName ? "no" : undefined}>
                     {isGuestSession ? "游客身份" : profileName}
                   </div>
                   {isGuestSession ? <div className="mt-0.5 text-xs text-slate-500">临时保存在本设备</div> : null}

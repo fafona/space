@@ -10,6 +10,7 @@ import { useI18n } from "@/components/I18nProvider";
 import { showGlobalToast } from "@/lib/globalToast";
 import { fetchWithAdminPerformance } from "@/lib/performanceTelemetry";
 import BookingDateTimeInput from "@/components/booking/BookingDateTimeInput";
+import MerchantBookingCustomerName from "@/components/booking/MerchantBookingCustomerName";
 import BookingQuickTimeRangePicker from "@/components/booking/BookingQuickTimeRangePicker";
 import {
   MERCHANT_BOOKING_STATUSES,
@@ -32,7 +33,6 @@ import {
 } from "@/lib/merchantBookings";
 import {
   formatMerchantBookingDateTime,
-  formatMerchantBookingDisplayName,
   getMerchantBookingActionText,
   getMerchantBookingDayLabel,
   getMerchantBookingFieldText,
@@ -1455,11 +1455,12 @@ export default function MerchantBookingManagerDialog({
                 <div className="space-y-1">
                   <div className="text-lg font-semibold text-slate-900">{getMerchantBookingFieldText("detailTitle", locale)}</div>
                   <div className="text-sm text-slate-500">
-                    {formatMerchantBookingDisplayName(
-                      detailDraft.customerName || detailRecord.customerName,
-                      detailDraft.title || detailRecord.title,
-                      locale,
-                    )}
+                    <MerchantBookingCustomerName
+                      name={detailDraft.customerName || detailRecord.customerName}
+                      title={detailDraft.title || detailRecord.title}
+                      locale={locale}
+                      nameIsAuthored={canViewCustomerData}
+                    />
                   </div>
                   <div className="text-xs text-slate-500">{`${getMerchantBookingFieldText("bookingId", locale)}: ${detailRecord.id}`}</div>
                 </div>
@@ -1985,7 +1986,6 @@ export default function MerchantBookingManagerDialog({
             <div className="space-y-4">
               {renderedRecords.map((record) => {
                 const appointmentParts = splitMerchantBookingDateTime(record.appointmentAt);
-                const displayName = formatMerchantBookingDisplayName(record.customerName, record.title, locale);
                 const isNewRecord = isMerchantBookingPendingMerchantTouch(record);
                 const canOpenConversation =
                   canViewCustomerData &&
@@ -2046,7 +2046,7 @@ export default function MerchantBookingManagerDialog({
                               {getMerchantBookingStatusText(record.status, locale)}
                             </span>
                             <div className="truncate text-base font-semibold text-slate-900">
-                              {displayName}
+                              <MerchantBookingCustomerName name={record.customerName} title={record.title} locale={locale} nameIsAuthored={canViewCustomerData} />
                             </div>
                           </div>
                           <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">

@@ -3274,7 +3274,9 @@ export default function MerchantCouponManager({
                   <div>
                     <div className="text-xs text-slate-400">领取人</div>
                     <div className="mt-1 break-all font-semibold text-slate-900">
-                      {redeemLookup.claimEvent.customerName || redeemLookup.claimEvent.email || redeemLookup.claimEvent.accountId || "访客"}
+                      {redeemLookup.claimEvent.customerName
+                        ? <span data-no-translate="1" translate="no">{redeemLookup.claimEvent.customerName}</span>
+                        : redeemLookup.claimEvent.email || redeemLookup.claimEvent.accountId || "访客"}
                     </div>
                   </div>
                   <div>
@@ -3496,7 +3498,11 @@ export default function MerchantCouponManager({
                     <span className="truncate font-semibold text-slate-800">{coupon.title}</span>
                     <span className="shrink-0 text-slate-400">{formatDateTime(event.at)}</span>
                   </div>
-                  <div className="mt-1 break-all text-slate-500">{event.customerName || event.email || event.accountId || "访客"}</div>
+                  <div className="mt-1 break-all text-slate-500">
+                    {event.customerName
+                      ? <span data-no-translate="1" translate="no">{event.customerName}</span>
+                      : event.email || event.accountId || "访客"}
+                  </div>
                   <div className="mt-1 break-all font-mono text-slate-700">{event.settlementCode || "-"}</div>
                 </div>
               ))
