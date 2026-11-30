@@ -2,7 +2,7 @@
   "schemaVersion": 5,
   "kind": "reviewed-application-code-only-v1",
   "baseline": "4b58acb24560c8dfa6d99e06bd08f425b8250e6f",
-  "purpose": "business-card-opening-image-effects",
+  "purpose": "business-card-opening-image-effects; reissue after missing main CI on ac73aa7e with identical application and verification files",
   "database": "unchanged",
   "dependencies": "unchanged",
   "environment": "inherit-protected",
