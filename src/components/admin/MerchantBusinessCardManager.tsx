@@ -44,6 +44,12 @@ import {
   type MerchantBusinessCardPollOption,
   type MerchantBusinessCardProfileInput,
 } from "@/lib/merchantBusinessCards";
+import {
+  MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_CSS,
+  MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_OPTIONS,
+  normalizeMerchantBusinessCardIntroImageEffect,
+  type MerchantBusinessCardIntroImageEffect,
+} from "@/lib/merchantBusinessCardIntroImageEffect";
 import { ColorOrGradientPicker, ColorSwatchPalette } from "@/components/admin/ColorOrGradientPicker";
 import { BusinessCardQrControls } from "@/components/admin/BusinessCardQrControls";
 import { BusinessCardQrExportDialog } from "@/components/admin/BusinessCardQrExportDialog";
@@ -436,6 +442,7 @@ function resolveCardShortLink(card: MerchantBusinessCardAsset | null | undefined
     introVideoMuted: card.contactIntroVideoMuted,
     introImageUrl: normalizeText(card.contactIntroImageUrl),
     introImageDurationSeconds: card.contactIntroImageDurationSeconds,
+    introImageEffect: card.contactIntroImageEffect,
     introMusicUrl: normalizeText(card.contactIntroMusicUrl),
     backgroundMusicUrl: normalizeText(card.contactBackgroundMusicUrl),
     targetUrl: normalizeText(card.targetUrl),
@@ -1346,6 +1353,7 @@ const BUSINESS_CARD_FRONT_RENDER_IGNORED_FIELDS = [
   "contactIntroVideoMuted",
   "contactIntroImageUrl",
   "contactIntroImageDurationSeconds",
+  "contactIntroImageEffect",
   "contactIntroMusicUrl",
   "contactBackgroundMusicUrl",
   "contactPageImageUrl",
@@ -1613,6 +1621,43 @@ function MediaAudioPreview({
   );
 }
 
+function IntroImageEffectPreview({ src, effect }: { src: string; effect: MerchantBusinessCardIntroImageEffect }) {
+  const [playback, setPlayback] = useState(0);
+  const animateLoadedImage = (image: HTMLImageElement | null) => {
+    if (!image?.complete || image.naturalWidth === 0) return;
+    if (image.naturalHeight > image.naturalWidth) image.dataset.introImagePortrait = "true";
+    if (effect !== "none") image.dataset.introImageEffect = effect;
+  };
+
+  return (
+    <>
+      <style>{MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_CSS}</style>
+      <div className="overflow-hidden bg-black">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          key={`${effect}-${playback}`}
+          ref={animateLoadedImage}
+          src={src}
+          alt="开场图片预览"
+          className="faolla-card-intro-img block aspect-video w-full object-contain data-[intro-image-portrait=true]:aspect-[3/4]"
+          onLoad={(event) => animateLoadedImage(event.currentTarget)}
+        />
+      </div>
+      {effect !== "none" ? (
+        <div className="flex justify-center bg-slate-950 px-3 py-2">
+          <button
+            type="button"
+            className="rounded-full border border-white/30 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/10"
+            onClick={() => setPlayback((current) => current + 1)}
+          >
+            播放特效预览
+          </button>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 function ContactCardSurface({
   name,
   targetUrl,
@@ -1632,6 +1677,7 @@ function ContactCardSurface({
   introVideoMuted = true,
   introImageUrl,
   introImageDurationSeconds = MERCHANT_BUSINESS_CARD_INTRO_IMAGE_DEFAULT_DURATION_SECONDS,
+  introImageEffect = "none",
   introMusicUrl,
   backgroundMusicUrl,
   imageUrl,
@@ -1663,6 +1709,7 @@ function ContactCardSurface({
   introVideoMuted?: boolean;
   introImageUrl?: string;
   introImageDurationSeconds?: number;
+  introImageEffect?: MerchantBusinessCardIntroImageEffect;
   introMusicUrl?: string;
   backgroundMusicUrl?: string;
   imageUrl?: string;
@@ -1805,13 +1852,8 @@ function ContactCardSurface({
         </div>
       ) : null}
       {hasIntroImage ? (
-        <div className="mb-5 overflow-hidden rounded-[28px] border border-slate-200 bg-black shadow-[0_16px_42px_rgba(15,23,42,.08)]">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={normalizedIntroImageUrl}
-            alt="开场图片预览"
-            className="block aspect-video w-full bg-black object-contain"
-          />
+        <div className="mx-auto mb-5 w-full max-w-[320px] overflow-hidden rounded-[28px] border border-slate-200 bg-black shadow-[0_16px_42px_rgba(15,23,42,.08)]">
+          <IntroImageEffectPreview key={normalizedIntroImageUrl} src={normalizedIntroImageUrl} effect={introImageEffect} />
           <div className="bg-slate-950 px-3 py-2 text-center text-[11px] text-white/70">
             展示 {Math.round(introImageDurationSeconds)} 秒，可跳过
           </div>
@@ -2277,6 +2319,7 @@ export default function MerchantBusinessCardManager({
       introVideoMuted: draft.contactIntroVideoMuted,
       introImageUrl: normalizeText(draft.contactIntroImageUrl),
       introImageDurationSeconds: draft.contactIntroImageDurationSeconds,
+      introImageEffect: draft.contactIntroImageEffect,
       introMusicUrl: normalizeText(draft.contactIntroMusicUrl),
       backgroundMusicUrl: normalizeText(draft.contactBackgroundMusicUrl),
       contactPageSectionOrder: draft.contactPageSectionOrder,
@@ -2308,6 +2351,7 @@ export default function MerchantBusinessCardManager({
     draft.contactIntroVideoUrl,
     draft.contactIntroImageUrl,
     draft.contactIntroImageDurationSeconds,
+    draft.contactIntroImageEffect,
     draft.contactIntroMusicUrl,
     draft.contactBackgroundMusicUrl,
     draft.contactPageSectionOrder,
@@ -2815,6 +2859,7 @@ export default function MerchantBusinessCardManager({
         contactIntroVideoUrl: uploadedUrl,
         contactIntroVideoPosterUrl: posterUrl,
         contactIntroImageUrl: "",
+        contactIntroImageEffect: "none",
       }));
       setContactIntroImageFileName("");
       setContactIntroImageFileDetail("");
@@ -2915,6 +2960,7 @@ export default function MerchantBusinessCardManager({
     applyDraft((current) => ({
       ...current,
       contactIntroImageUrl: "",
+      contactIntroImageEffect: "none",
       contactIntroMusicUrl: current.contactIntroVideoUrl ? current.contactIntroMusicUrl : "",
     }));
   };
@@ -3188,6 +3234,7 @@ export default function MerchantBusinessCardManager({
       introVideoMuted: card.contactIntroVideoMuted,
       introImageUrl: normalizeText(card.contactIntroImageUrl),
       introImageDurationSeconds: card.contactIntroImageDurationSeconds,
+      introImageEffect: card.contactIntroImageEffect,
       introMusicUrl: normalizeText(card.contactIntroMusicUrl),
       backgroundMusicUrl: normalizeText(card.contactBackgroundMusicUrl),
       contactPageSectionOrder: card.contactPageSectionOrder,
@@ -3388,6 +3435,7 @@ export default function MerchantBusinessCardManager({
   const previewIntroImageDurationSeconds = previewAsset
     ? previewAsset.contactIntroImageDurationSeconds
     : draft.contactIntroImageDurationSeconds;
+  const previewIntroImageEffect = previewAsset ? previewAsset.contactIntroImageEffect : draft.contactIntroImageEffect;
   const previewIntroMusicUrl = normalizePublicAssetUrl(
     normalizeText(previewAsset ? previewAsset.contactIntroMusicUrl : draft.contactIntroMusicUrl),
   );
@@ -4070,13 +4118,30 @@ export default function MerchantBusinessCardManager({
                               </span>
                             </div>
                           </label>
+                          <label className="mt-3 block text-xs text-slate-600">
+                            开场图片特效
+                            <select
+                              className="mt-1 block w-full rounded border bg-white px-3 py-2 text-sm text-slate-800 disabled:opacity-50"
+                              value={draft.contactIntroImageEffect}
+                              disabled={isContactMediaProcessing || !normalizeText(draft.contactIntroImageUrl)}
+                              onChange={(event) => {
+                                const effect = normalizeMerchantBusinessCardIntroImageEffect(event.target.value);
+                                applyDraft((current) => ({ ...current, contactIntroImageEffect: effect }));
+                              }}
+                            >
+                              {MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_OPTIONS.map((option) => (
+                                <option key={option.value} value={option.value}>{option.label}</option>
+                              ))}
+                            </select>
+                          </label>
                           {normalizeText(draft.contactIntroImageUrl) ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              className="mt-3 block aspect-video w-full rounded-xl border bg-black object-contain"
-                              src={normalizePublicAssetUrl(draft.contactIntroImageUrl)}
-                              alt="开场图片预览"
-                            />
+                            <div className="mx-auto mt-3 w-full max-w-[320px] overflow-hidden rounded-xl border bg-black">
+                              <IntroImageEffectPreview
+                                key={draft.contactIntroImageUrl}
+                                src={normalizePublicAssetUrl(draft.contactIntroImageUrl)}
+                                effect={draft.contactIntroImageEffect}
+                              />
+                            </div>
                           ) : null}
                         </div>
 
@@ -5026,6 +5091,7 @@ export default function MerchantBusinessCardManager({
                           introVideoMuted={draft.contactIntroVideoMuted}
                           introImageUrl={normalizePublicAssetUrl(normalizeText(draft.contactIntroImageUrl)) || undefined}
                           introImageDurationSeconds={draft.contactIntroImageDurationSeconds}
+                          introImageEffect={draft.contactIntroImageEffect}
                           introMusicUrl={normalizePublicAssetUrl(normalizeText(draft.contactIntroMusicUrl)) || undefined}
                           backgroundMusicUrl={
                             normalizePublicAssetUrl(normalizeText(draft.contactBackgroundMusicUrl)) || undefined
@@ -5133,6 +5199,7 @@ export default function MerchantBusinessCardManager({
                         introVideoMuted={previewAsset?.contactIntroVideoMuted ?? draft.contactIntroVideoMuted}
                         introImageUrl={previewIntroImageUrl || undefined}
                         introImageDurationSeconds={previewIntroImageDurationSeconds}
+                        introImageEffect={previewIntroImageEffect}
                         introMusicUrl={previewIntroMusicUrl || undefined}
                         backgroundMusicUrl={previewBackgroundMusicUrl || undefined}
                         imageUrl={previewContactImageUrl}
@@ -5718,6 +5785,7 @@ export default function MerchantBusinessCardManager({
     introVideoMuted?: boolean;
     introImageUrl?: string;
     introImageDurationSeconds?: number;
+    introImageEffect?: MerchantBusinessCardIntroImageEffect;
     introMusicUrl?: string;
     backgroundMusicUrl?: string;
     contactPageSectionOrder?: MerchantBusinessCardDraft["contactPageSectionOrder"];
@@ -5776,6 +5844,7 @@ export default function MerchantBusinessCardManager({
       introVideoMuted: input.introVideoMuted,
       introImageUrl,
       introImageDurationSeconds: input.introImageDurationSeconds,
+      introImageEffect: input.introImageEffect,
       introMusicUrl,
       backgroundMusicUrl,
       contactPageSectionOrder: input.contactPageSectionOrder,
@@ -5844,6 +5913,7 @@ export default function MerchantBusinessCardManager({
             introVideoMuted: input.introVideoMuted,
             introImageUrl: introImageUrl || undefined,
             introImageDurationSeconds: input.introImageDurationSeconds,
+            introImageEffect: input.introImageEffect,
             introMusicUrl: introMusicUrl || undefined,
             backgroundMusicUrl: backgroundMusicUrl || undefined,
             contactPageSectionOrder: input.contactPageSectionOrder,
@@ -6029,6 +6099,7 @@ export default function MerchantBusinessCardManager({
           introVideoMuted: asset.contactIntroVideoMuted,
           introImageUrl: normalizeText(asset.contactIntroImageUrl),
           introImageDurationSeconds: asset.contactIntroImageDurationSeconds,
+          introImageEffect: asset.contactIntroImageEffect,
           introMusicUrl: normalizeText(asset.contactIntroMusicUrl),
           backgroundMusicUrl: normalizeText(asset.contactBackgroundMusicUrl),
           contactPageSectionOrder: asset.contactPageSectionOrder,
@@ -6164,6 +6235,7 @@ export default function MerchantBusinessCardManager({
             introVideoMuted: nextDraft.contactIntroVideoMuted,
             introImageUrl: normalizeText(nextDraft.contactIntroImageUrl),
             introImageDurationSeconds: nextDraft.contactIntroImageDurationSeconds,
+            introImageEffect: nextDraft.contactIntroImageEffect,
             introMusicUrl: normalizeText(nextDraft.contactIntroMusicUrl),
             backgroundMusicUrl: normalizeText(nextDraft.contactBackgroundMusicUrl),
             contactPageSectionOrder: nextDraft.contactPageSectionOrder,
@@ -6281,6 +6353,7 @@ export default function MerchantBusinessCardManager({
             introVideoMuted: nextDraft.contactIntroVideoMuted,
             introImageUrl: normalizeText(nextDraft.contactIntroImageUrl),
             introImageDurationSeconds: nextDraft.contactIntroImageDurationSeconds,
+            introImageEffect: nextDraft.contactIntroImageEffect,
             introMusicUrl: normalizeText(nextDraft.contactIntroMusicUrl),
             backgroundMusicUrl: normalizeText(nextDraft.contactBackgroundMusicUrl),
             contactPageSectionOrder: nextDraft.contactPageSectionOrder,
@@ -6405,6 +6478,7 @@ export default function MerchantBusinessCardManager({
         introVideoMuted: card.contactIntroVideoMuted,
         introImageUrl: normalizeText(card.contactIntroImageUrl),
         introImageDurationSeconds: card.contactIntroImageDurationSeconds,
+        introImageEffect: card.contactIntroImageEffect,
         introMusicUrl: normalizeText(card.contactIntroMusicUrl),
         backgroundMusicUrl: normalizeText(card.contactBackgroundMusicUrl),
         contactPageSectionOrder: card.contactPageSectionOrder,

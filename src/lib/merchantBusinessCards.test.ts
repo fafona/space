@@ -27,6 +27,7 @@ test("blank business card draft contains no merchant or contact content", () => 
   assert.equal(draft.contactIntroVideoUrl, "");
   assert.equal(draft.contactIntroImageUrl, "");
   assert.equal(draft.contactIntroImageDurationSeconds, 5);
+  assert.equal(draft.contactIntroImageEffect, "none");
   assert.equal(draft.contactIntroMusicUrl, "");
   assert.equal(draft.contactBackgroundMusicUrl, "");
   assert.deepEqual(draft.customTexts, []);
@@ -186,14 +187,53 @@ test("normalizeMerchantBusinessCardDraft preserves intro image and audio setting
   const draft = normalizeMerchantBusinessCardDraft({
     contactIntroImageUrl: "https://faolla.com/storage/v1/object/public/page-assets/intro.webp",
     contactIntroImageDurationSeconds: 30,
+    contactIntroImageEffect: "rise",
     contactIntroMusicUrl: "https://faolla.com/storage/v1/object/public/page-assets/intro.mp3",
     contactBackgroundMusicUrl: "https://faolla.com/storage/v1/object/public/page-assets/background.mp3",
   });
 
   assert.equal(draft.contactIntroImageUrl, "https://faolla.com/storage/v1/object/public/page-assets/intro.webp");
   assert.equal(draft.contactIntroImageDurationSeconds, 15);
+  assert.equal(draft.contactIntroImageEffect, "rise");
   assert.equal(draft.contactIntroMusicUrl, "https://faolla.com/storage/v1/object/public/page-assets/intro.mp3");
   assert.equal(draft.contactBackgroundMusicUrl, "https://faolla.com/storage/v1/object/public/page-assets/background.mp3");
+});
+
+test("intro image effects default safely for older cards and unsupported values", () => {
+  const contactIntroImageUrl = "https://faolla.com/storage/v1/object/public/page-assets/intro.webp";
+  assert.equal(normalizeMerchantBusinessCardDraft({ contactIntroImageUrl }).contactIntroImageEffect, "none");
+  assert.equal(
+    normalizeMerchantBusinessCardDraft({ contactIntroImageUrl, contactIntroImageEffect: "arbitrary-css" }).contactIntroImageEffect,
+    "none",
+  );
+  assert.equal(normalizeMerchantBusinessCardDraft({ contactIntroImageEffect: "wipe" }).contactIntroImageEffect, "none");
+});
+
+test("merging cards keeps the selected intro image and its own effect together", () => {
+  const card = (properties: Record<string, unknown>) => normalizeMerchantBusinessCards([{
+    id: "card-one",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    name: "A card",
+    imageUrl: "https://faolla.com/storage/v1/object/public/page-assets/card.png",
+    ...properties,
+  }])[0];
+  const firstImage = "https://faolla.com/storage/v1/object/public/page-assets/first.webp";
+  const secondImage = "https://faolla.com/storage/v1/object/public/page-assets/second.webp";
+  const fallback = card({ contactIntroImageUrl: secondImage, contactIntroImageEffect: "zoom" });
+  const preferredImage = mergeMerchantBusinessCardAssets(
+    card({ contactIntroImageUrl: firstImage, contactIntroImageEffect: "none" }),
+    fallback,
+    { prefer: "primary" },
+  );
+  const fallbackImage = mergeMerchantBusinessCardAssets(card({}), fallback, { prefer: "primary" });
+  const preferredVideo = mergeMerchantBusinessCardAssets(
+    card({ contactIntroVideoUrl: "https://faolla.com/storage/v1/object/public/page-assets/intro.mp4" }),
+    fallback,
+    { prefer: "primary" },
+  );
+  assert.deepEqual([preferredImage.contactIntroImageUrl, preferredImage.contactIntroImageEffect], [firstImage, "none"]);
+  assert.deepEqual([fallbackImage.contactIntroImageUrl, fallbackImage.contactIntroImageEffect], [secondImage, "zoom"]);
+  assert.deepEqual([preferredVideo.contactIntroImageUrl, preferredVideo.contactIntroImageEffect], ["", "none"]);
 });
 
 test("normalizeMerchantBusinessCardDraft rewrites internal storage media urls", () => {
@@ -227,11 +267,13 @@ test("normalizeMerchantBusinessCardDraft gives intro video precedence over intro
     contactIntroVideoUrl: "https://faolla.com/storage/v1/object/public/page-assets/intro.mp4",
     contactIntroImageUrl: "https://faolla.com/storage/v1/object/public/page-assets/intro.webp",
     contactIntroImageDurationSeconds: 0,
+    contactIntroImageEffect: "slide",
   });
 
   assert.equal(draft.contactIntroVideoUrl, "https://faolla.com/storage/v1/object/public/page-assets/intro.mp4");
   assert.equal(draft.contactIntroImageUrl, "");
   assert.equal(draft.contactIntroImageDurationSeconds, 1);
+  assert.equal(draft.contactIntroImageEffect, "none");
 });
 
 test("normalizeMerchantBusinessCardDraft drops intro music without intro media", () => {

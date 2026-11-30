@@ -3,6 +3,10 @@ import { normalizePublicAssetUrl } from "@/lib/publicAssetUrl";
 import { normalizeBusinessCardQrColor, normalizeBusinessCardQrStyle, normalizeBusinessCardQrBackground, normalizeBusinessCardQrCaption, type BusinessCardQrStyle } from "@/lib/merchantBusinessCardQrSettings";
 import { normalizeBusinessCardQrText, type BusinessCardQrText } from "@/lib/merchantBusinessCardQrText";
 import { normalizeBusinessCardQrDecoration, type BusinessCardQrDecoration } from "@/lib/merchantBusinessCardQrSettings";
+import {
+  normalizeMerchantBusinessCardIntroImageEffect,
+  type MerchantBusinessCardIntroImageEffect,
+} from "@/lib/merchantBusinessCardIntroImageEffect";
 
 export const MERCHANT_BUSINESS_CARD_RATIO_OPTIONS = [
   { id: "85:54", label: "名片横版", width: 85, height: 54 },
@@ -181,6 +185,7 @@ export type MerchantBusinessCardDraft = {
   contactIntroVideoMuted: boolean;
   contactIntroImageUrl: string;
   contactIntroImageDurationSeconds: number;
+  contactIntroImageEffect: MerchantBusinessCardIntroImageEffect;
   contactIntroMusicUrl: string;
   contactPageImageUrl: string;
   contactPageImageHeight: number;
@@ -649,6 +654,7 @@ export function createDefaultMerchantBusinessCardDraft(
     contactIntroVideoMuted: true,
     contactIntroImageUrl: "",
     contactIntroImageDurationSeconds: MERCHANT_BUSINESS_CARD_INTRO_IMAGE_DEFAULT_DURATION_SECONDS,
+    contactIntroImageEffect: "none",
     contactIntroMusicUrl: "",
     contactPageImageUrl: "",
     contactPageImageHeight: 346,
@@ -825,6 +831,9 @@ export function normalizeMerchantBusinessCardDraft(value: unknown): MerchantBusi
       fallback.contactIntroVideoMuted,
     ),
     contactIntroImageUrl,
+    contactIntroImageEffect: contactIntroImageUrl
+      ? normalizeMerchantBusinessCardIntroImageEffect(source.contactIntroImageEffect)
+      : "none",
     contactIntroImageDurationSeconds: clampInt(
       (source as { contactIntroImageDurationSeconds?: unknown }).contactIntroImageDurationSeconds,
       fallback.contactIntroImageDurationSeconds,
@@ -1221,6 +1230,7 @@ export function mergeMerchantBusinessCardAssets(
   const preferredHasIntroMedia = Boolean(preferredIntroVideoUrl || preferredIntroImageUrl);
   const fallbackIntroVideoUrl = normalizeText(fallback.contactIntroVideoUrl);
   const fallbackIntroImageUrl = fallbackIntroVideoUrl ? "" : normalizeText(fallback.contactIntroImageUrl);
+  const introImageUrl = preferredHasIntroMedia ? preferredIntroImageUrl : fallbackIntroImageUrl;
   const merged = {
     ...fallback,
     ...preferred,
@@ -1257,7 +1267,12 @@ export function mergeMerchantBusinessCardAssets(
           )
         : "",
     contactIntroVideoMuted: preferred.contactIntroVideoMuted,
-    contactIntroImageUrl: preferredHasIntroMedia ? preferredIntroImageUrl : fallbackIntroImageUrl,
+    contactIntroImageUrl: introImageUrl,
+    contactIntroImageEffect: introImageUrl
+      ? normalizeMerchantBusinessCardIntroImageEffect(
+          (preferredHasIntroMedia ? preferred : fallback).contactIntroImageEffect,
+        )
+      : "none",
     contactIntroImageDurationSeconds: preferredHasIntroMedia
       ? preferred.contactIntroImageDurationSeconds
       : fallback.contactIntroImageDurationSeconds,

@@ -101,6 +101,18 @@ test("business-card website addresses survive strict snapshot backup validation"
   assert.throws(() => assertPlatformAdminBackupSnapshot(f.entry.snapshot));
 });
 
+test("intro image effect survives strict card backup round-trip and rejects unknown effects", () => {
+  const f = fixture();
+  const path = "merchantSnapshot.snapshot.0.businessCards.0";
+  setAt(f.entry.snapshot, `${path}.contactIntroImageUrl`, "https://example.com/intro.webp");
+  setAt(f.entry.snapshot, `${path}.contactIntroImageEffect`, "slide");
+  assert.doesNotThrow(() => assertPlatformAdminBackupSnapshot(f.entry.snapshot));
+  const restored = readPlatformAdminDataBackupBlocksValidated(buildPlatformAdminDataBackupBlocks({ backups: [f.entry] }));
+  assert.equal(getAt(restored.backups[0].snapshot, `${path}.contactIntroImageEffect`), "slide");
+  setAt(f.entry.snapshot, `${path}.contactIntroImageEffect`, "arbitrary-css");
+  assert.throws(() => assertPlatformAdminBackupSnapshot(f.entry.snapshot), failure);
+});
+
 test("independent QR text settings survive strict backup validation and reject unsafe font/color data", () => {
   const f = fixture();
   const path = "merchantSnapshot.snapshot.0.businessCards.0.qr";

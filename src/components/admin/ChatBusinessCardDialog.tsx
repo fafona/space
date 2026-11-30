@@ -69,6 +69,7 @@ function buildChatCardLink(card: MerchantBusinessCardAsset | null) {
     introVideoMuted: card.contactIntroVideoMuted,
     introImageUrl: normalizeText(card.contactIntroImageUrl),
     introImageDurationSeconds: card.contactIntroImageDurationSeconds,
+    introImageEffect: card.contactIntroImageEffect,
     introMusicUrl: normalizeText(card.contactIntroMusicUrl),
     backgroundMusicUrl: normalizeText(card.contactBackgroundMusicUrl),
     targetUrl,
