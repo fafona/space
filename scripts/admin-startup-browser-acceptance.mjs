@@ -25,7 +25,7 @@ function LocaleControls(){
  return <div data-no-translate="1"><button onClick={()=>setLocale('es-ES')}>Switch Spanish</button><button onClick={()=>setLocale('zh-CN')}>Switch Chinese</button></div>;
 }
 createRoot(document.getElementById('root')).render(<I18nProvider initialLocale="zh-CN">
- <AdminClient editorMode={platform?'platform':'merchant'} forcedScope={platform?'platform-home':'site-99990001'} forceDesktopEditorSidebar startInLoadingState/>
+ <AdminClient editorMode={platform?'platform':'merchant'} forcedScope={platform?'platform-home':'site-99990001'} forceDesktopEditorSidebar={!window.__startupMobileWorkspace} startInLoadingState/>
  {window.__merchantNameRegression?<><LocaleControls/><ClientDomTranslator/></>:null}
 </I18nProvider>);
 window.__startupEntryMounted=true;
@@ -96,7 +96,7 @@ const gate = () => {
   return { promise, release };
 };
 
-async function setup({ editorOnly = false, platform = false, holdSession = false, holdDraft = false, merchantNameRegression = false, width = 1440 } = {}) {
+async function setup({ editorOnly = false, platform = false, holdSession = false, holdDraft = false, merchantNameRegression = false, mobileWorkspace = false, width = 1440 } = {}) {
   browser ??= await chromium.launch({ headless: true });
   const context = await browser.newContext({ locale: "zh-CN", viewport: { width, height: 1000 }, serviceWorkers: "block" });
   const page = await context.newPage();
@@ -104,16 +104,17 @@ async function setup({ editorOnly = false, platform = false, holdSession = false
   const state = { errors: [], unexpected: [], writes: [], requests: [], sourceWindowEditorAssets: [], session: gate(), draft: gate() };
   if (!holdSession) state.session.release();
   if (!holdDraft) state.draft.release();
-  await context.addInitScript((verifyMerchantName) => {
+  await context.addInitScript(({ verifyMerchantName, mobileWorkspace }) => {
     window.__startupClones = 0;
     const original = window.structuredClone;
     window.structuredClone = function (...args) { window.__startupClones += 1; return original.apply(this, args); };
     window.__merchantNameRegression = verifyMerchantName;
+    window.__startupMobileWorkspace = mobileWorkspace;
     if (verifyMerchantName) {
       localStorage.setItem("merchant-space:dom-i18n-cache:v4:zh-CN", JSON.stringify({ fafona: "已删除" }));
       localStorage.setItem("merchant-space:dom-i18n-cache:v4:es-ES", JSON.stringify({ fafona: "Eliminado" }));
     }
-  }, merchantNameRegression);
+  }, { verifyMerchantName: merchantNameRegression, mobileWorkspace });
   page.on("pageerror", (error) => state.errors.push(error.message));
   context.on("page", opened => { if (opened !== page) opened.on("pageerror", error => state.errors.push(error.message)); });
   await context.route("**/*", async (route) => {
@@ -152,6 +153,7 @@ async function setup({ editorOnly = false, platform = false, holdSession = false
     if (url.pathname === "/downloads/faolla-android-version.json") return route.fulfill({ json: { enabled: false } });
     if (["/api/bookings", "/api/orders"].includes(url.pathname)) return route.fulfill({ json: { ok: true, bookings: [], orders: [] } });
     if (["/api/support-messages", "/api/merchant-peer-messages"].includes(url.pathname)) return route.fulfill({ json: { ok: true, messages: [], contacts: [], unreadCount: 0 } });
+    if (mobileWorkspace && url.pathname === "/api/merchant-guest-chat") return route.fulfill({ json: { ok: true, threads: [], nextOffset: null } });
     if (["/auth/v1/settings", "/rest/v1/"].includes(url.pathname)) return route.fulfill({ json: {} });
     state.unexpected.push(request.method() + " " + url.pathname);
     return route.abort();
@@ -179,6 +181,45 @@ test("merchant workspace startup remains interactive without hidden template-pre
     assert.equal(await fixture.page.locator('[data-block-id^="pc-"]').count(), 0, "business landing must not mount the editor");
   } finally { await fixture.close(); }
 });
+
+for (const { surface, width, mobileWorkspace } of [
+  { surface: "desktop workspace", width: 1440, mobileWorkspace: false },
+  { surface: "mobile workspace", width: 390, mobileWorkspace: true },
+]) {
+  test(`${surface}: merchant profile shows and copies its read-only site ID`, async () => {
+    const fixture = await setup({ width, mobileWorkspace });
+    const { page } = fixture;
+    try {
+      await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin });
+      if (mobileWorkspace) {
+        await page.locator(".support-mobile-nav-shell").getByRole("button", { name: "我的", exact: true }).click();
+        await page.getByRole("button", { name: /^我的资料/ }).click();
+      } else {
+        await page.getByRole("button", { name: "商户信息", exact: true }).click();
+      }
+      const summary = page.locator("dl").filter({ hasText: "商户 ID：" });
+      const id = summary.getByText("99990001", { exact: true });
+      await id.waitFor();
+      assert.equal(await id.getAttribute("translate"), "no");
+      assert.equal(await id.evaluate((element) => element.isContentEditable || element instanceof HTMLInputElement), false);
+      assert.equal(await summary.getByText("到期时间：", { exact: true }).isVisible(), true);
+      const copy = summary.getByRole("button", { name: "复制 ID", exact: true });
+      await copy.click();
+      const status = summary.getByRole("status");
+      await status.getByText("已复制", { exact: true }).waitFor();
+      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "99990001");
+
+      await page.evaluate(() => {
+        Object.defineProperty(navigator.clipboard, "writeText", {
+          value: async () => { throw new DOMException("Clipboard rejected", "NotAllowedError"); },
+        });
+      });
+      await copy.click();
+      await status.getByText("复制失败，请手动复制", { exact: true }).waitFor();
+      assert.equal(await id.textContent(), "99990001");
+    } finally { await fixture.close(); }
+  });
+}
 
 for (const { surface, width, editorOnly } of [
   { surface: "desktop workspace", width: 1440, editorOnly: false },
