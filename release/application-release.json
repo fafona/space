@@ -1,8 +1,8 @@
 {
   "schemaVersion": 5,
   "kind": "reviewed-application-code-only-v1",
-  "baseline": "f4979b435c7476ccc971a39ae86710bc10dbc6cb",
-  "purpose": "merchant-profile-and-original-identity",
+  "baseline": "4b58acb24560c8dfa6d99e06bd08f425b8250e6f",
+  "purpose": "business-card-opening-image-effects",
   "database": "unchanged",
   "dependencies": "unchanged",
   "environment": "inherit-protected",
@@ -10,156 +10,12 @@
   "backgroundTasks": "retain-certified-worker",
   "changes": [
     {
-      "file": "scripts/admin-startup-browser-acceptance.mjs",
-      "role": "verification",
-      "before": [
-        "100644",
-        "c951c119523a052461fa370d37784712d999dd35"
-      ],
-      "after": [
-        "100644",
-        "5c9dbf4e6b44574730b98f7f262eae040f04d141"
-      ]
-    },
-    {
-      "file": "scripts/booking-list-alignment-browser-acceptance.mjs",
-      "role": "verification",
-      "before": [
-        "100644",
-        "a630c7272c660bfb514b7e17cdcde7996f643605"
-      ],
-      "after": [
-        "100644",
-        "f9c7f161f814309f1b95123f2189dbc8703299b6"
-      ]
-    },
-    {
-      "file": "scripts/booking-safeupdate-online.test.mjs",
-      "role": "verification",
-      "before": [
-        "100644",
-        "3567d833c451f591d0ac04c3b73e958ce0ef4465"
-      ],
-      "after": [
-        "100644",
-        "41b01665197a1728492b8aea7df0952448058071"
-      ]
-    },
-    {
-      "file": "scripts/locale-switch-browser-acceptance.mjs",
-      "role": "verification",
-      "before": [
-        "100644",
-        "ea9ce85e7be0d8e1698aee1033ca3a77cfb5c1ce"
-      ],
-      "after": [
-        "100644",
-        "b175b365909f2528942d882be1a87921ddd9b5ab"
-      ]
-    },
-    {
-      "file": "scripts/member-checkout-recovery-browser-acceptance.mjs",
-      "role": "verification",
-      "before": [
-        "100644",
-        "5c30d65c05b3719b17956da028578ea10ef5c16a"
-      ],
-      "after": [
-        "100644",
-        "107953ed2a2059c1a4a507489880177cddd77a87"
-      ]
-    },
-    {
-      "file": "scripts/merchant-service-center-browser-acceptance.mjs",
-      "role": "verification",
-      "before": [
-        "100644",
-        "7c95a052e7e3c08b96e2a50a800b19a2abbfe978"
-      ],
-      "after": [
-        "100644",
-        "c58aee88a843853fb075254a620ef64dcbdfc2fe"
-      ]
-    },
-    {
-      "file": "scripts/merchant-website-publication-browser-acceptance.mjs",
+      "file": "scripts/business-card-opening-effects-browser-acceptance.mjs",
       "role": "verification",
       "before": null,
       "after": [
         "100644",
-        "45df22559719ec3ba108a898d0c068ad32bba90c"
-      ]
-    },
-    {
-      "file": "scripts/order-list-alignment-browser-acceptance.mjs",
-      "role": "verification",
-      "before": [
-        "100644",
-        "47c64679fe26ee10a7ce98b2f7c2fa677a447827"
-      ],
-      "after": [
-        "100644",
-        "17d1d10d30cce0439c6f720a4ae9b80b2b7fd336"
-      ]
-    },
-    {
-      "file": "scripts/poll-rounds-browser-acceptance.mjs",
-      "role": "verification",
-      "before": [
-        "100644",
-        "1a5b5fd02a63dffd0f382e2d66d7708b4ba6a517"
-      ],
-      "after": [
-        "100644",
-        "6d6dc9eebbb50e6b7e9a83d868bc2acb16c7bd23"
-      ]
-    },
-    {
-      "file": "scripts/production-maintenance-build-recovery-evidence.test.mjs",
-      "role": "verification",
-      "before": [
-        "100644",
-        "6322bcc8c442d74ccc73b3c6ad8b1844eef920e9"
-      ],
-      "after": [
-        "100644",
-        "3a59af20be89a12d34ec9bc40a11be24dab24081"
-      ]
-    },
-    {
-      "file": "scripts/production-maintenance-route-build-evidence.test.mjs",
-      "role": "verification",
-      "before": [
-        "100644",
-        "adf24c6dc457c1c6e9090e71314a4ad753a6bfaa"
-      ],
-      "after": [
-        "100644",
-        "79e70d9aad96964c6b8f43fc368cedc37cd57212"
-      ]
-    },
-    {
-      "file": "scripts/redemption-pending-cart-browser-acceptance.mjs",
-      "role": "verification",
-      "before": [
-        "100644",
-        "8fddf197cc7db793554d06acd8956e5dfab27799"
-      ],
-      "after": [
-        "100644",
-        "34532e67faaf4da80f4780397eb061b00f2d5258"
-      ]
-    },
-    {
-      "file": "scripts/test-support/reviewed-application-fixtures.json",
-      "role": "release-tool",
-      "before": [
-        "100644",
-        "d8c8ae5bf1a341512c5fd5f44ab0fdb0a9da1125"
-      ],
-      "after": [
-        "100644",
-        "6234d1f683e870e1b77af1e7fa071ab2fa15a27a"
+        "e83766d3271df49a3b165d5ce30edd7de3e9225a"
       ]
     },
     {
@@ -167,71 +23,23 @@
       "role": "application",
       "before": [
         "100644",
-        "210ff2f2d98b0f5ed8f36fb25ba10fe0a8fb58d1"
-      ],
-      "after": [
-        "100644",
         "4237968da3672939c07446789cfebac751c2fac4"
+      ],
+      "after": [
+        "100644",
+        "ff41745fee4356933cb98062260d02e4b87ac1f0"
       ]
     },
     {
-      "file": "src/app/api/merchant-domain-binding/route-handler.ts",
+      "file": "src/app/api/business-card-share/route-handler.ts",
       "role": "application",
       "before": [
         "100644",
-        "362079e8c0efd9ab3d22d37850f0038a708d9dc4"
+        "f603517ce38c0c7eaef99d6b70c33a3bdeefbda5"
       ],
       "after": [
         "100644",
-        "ea8a0161a3623a822369dcc06e378d2a8777b05c"
-      ]
-    },
-    {
-      "file": "src/app/api/merchant-domain-binding/route.test.ts",
-      "role": "verification",
-      "before": [
-        "100644",
-        "62075b88f99fb0254b960d04c77617fb9ba00ddf"
-      ],
-      "after": [
-        "100644",
-        "3efabbdd6955c55d1dd5a8a861568b2461822376"
-      ]
-    },
-    {
-      "file": "src/app/api/merchant-domain-binding/route.ts",
-      "role": "application",
-      "before": [
-        "100644",
-        "f71231dd231f390ffb7d8c03208667285aebd27c"
-      ],
-      "after": [
-        "100644",
-        "6633120d4cac5907c69f61cee8f0f5b6b0dffe34"
-      ]
-    },
-    {
-      "file": "src/app/api/site-published/route-handler.ts",
-      "role": "application",
-      "before": [
-        "100644",
-        "ea04337b48e51169893e6e7b1b3cbb23ef877da9"
-      ],
-      "after": [
-        "100644",
-        "776dd955518d991820fc2502bc791c22689e596d"
-      ]
-    },
-    {
-      "file": "src/app/api/site-published/route.test.ts",
-      "role": "verification",
-      "before": [
-        "100644",
-        "43dbd08aa9cbe7b9402442ce3a9624b6b2cd6a4f"
-      ],
-      "after": [
-        "100644",
-        "5cd76c2002ba37084c7db20e310bb627dd8ee875"
+        "aea4c6f2738e8e0b5706c6a0490ab72064536d26"
       ]
     },
     {
@@ -239,11 +47,11 @@
       "role": "application",
       "before": [
         "100644",
-        "715df4191ccb0082808d3949f5cca0ab1a315bc9"
+        "4eafa3cb843a806e3964c11131f976e7143dacd5"
       ],
       "after": [
         "100644",
-        "4eafa3cb843a806e3964c11131f976e7143dacd5"
+        "1ed1b0cdb672037beab107fbabf772e1666e2fa7"
       ]
     },
     {
@@ -251,11 +59,11 @@
       "role": "application",
       "before": [
         "100644",
-        "ae8d85786ef1d3298354591ec28ad0ed90a7fcfc"
+        "91e1c2db652c77febd84587f0afad1fd28413e62"
       ],
       "after": [
         "100644",
-        "91e1c2db652c77febd84587f0afad1fd28413e62"
+        "2bcdc2d8e4ed98a0521ca8b99b5c2069104b41bf"
       ]
     },
     {
@@ -263,11 +71,11 @@
       "role": "application",
       "before": [
         "100644",
-        "07c59f8e9b5066e32d41f7c5fc92dc4dd03c286d"
+        "cfdc60987dc2e499c7afe4c1a159c940369de3a5"
       ],
       "after": [
         "100644",
-        "cfdc60987dc2e499c7afe4c1a159c940369de3a5"
+        "83c81d65f59b1670b3e7c28304846dd36bb9eed9"
       ]
     },
     {
@@ -275,71 +83,11 @@
       "role": "application",
       "before": [
         "100644",
-        "86c65751d16191e41ab1d6f599961e246884dc51"
-      ],
-      "after": [
-        "100644",
         "cb36a4cf9ca67bf0131ef06df58abc86e7551d37"
-      ]
-    },
-    {
-      "file": "src/app/u/[accountId]/page.tsx",
-      "role": "application",
-      "before": [
-        "100644",
-        "7871963a28ee05bf8b34e12a2d00d1e1e9618b72"
       ],
       "after": [
         "100644",
-        "2d6ae8bbcd33db63802a8bcdf7e1c479cb4d6400"
-      ]
-    },
-    {
-      "file": "src/components/AccountSwitcherDialog.tsx",
-      "role": "application",
-      "before": [
-        "100644",
-        "515e69ba7a5fa10c85c162739156e929c590e5b5"
-      ],
-      "after": [
-        "100644",
-        "3440fe35f48c9ad7b923c14f2021bb44770755b8"
-      ]
-    },
-    {
-      "file": "src/components/ClientDomTranslator.tsx",
-      "role": "application",
-      "before": [
-        "100644",
-        "c096aa1877a5cd07f06da430fe903263c98cbaa4"
-      ],
-      "after": [
-        "100644",
-        "0f7f58ea4c374412f84dc7ab227348baef86f2e1"
-      ]
-    },
-    {
-      "file": "src/components/FaollaQrPanel.tsx",
-      "role": "application",
-      "before": [
-        "100644",
-        "008f382508add14f28d499c371b8b2f7235ccce6"
-      ],
-      "after": [
-        "100644",
-        "001e7791e02bb954a8f2af19ab9c24d360280e6e"
-      ]
-    },
-    {
-      "file": "src/components/MerchantMembershipEntry.tsx",
-      "role": "application",
-      "before": [
-        "100644",
-        "7bbb214a80d72973841c5daa0dbe81a844fb7a20"
-      ],
-      "after": [
-        "100644",
-        "320cab034f69d3e989876d912be381f0faaccc3f"
+        "1ad766514496ae4b240e9ba07ab9093f84340954"
       ]
     },
     {
@@ -347,35 +95,11 @@
       "role": "application",
       "before": [
         "100644",
-        "0e1f8d82ed9dd98a417c472b8e8e407f0e903b4b"
-      ],
-      "after": [
-        "100644",
         "2449de4901cacf4ef2592617a381b1c65e5be775"
-      ]
-    },
-    {
-      "file": "src/components/admin/MerchantBookingManagerDialog.tsx",
-      "role": "application",
-      "before": [
-        "100644",
-        "cb8cf2a60d7320e6a6d32c65203ff96f1bc9f73e"
       ],
       "after": [
         "100644",
-        "4a1ebf29c21be9f51a1be3d627a662098dd6a85d"
-      ]
-    },
-    {
-      "file": "src/components/admin/MerchantBookingMobilePanel.tsx",
-      "role": "application",
-      "before": [
-        "100644",
-        "45f3f48a4d14283fb168735349d8b85e7122984b"
-      ],
-      "after": [
-        "100644",
-        "5d08d6b823685d026c5bebe9881484e4ba452234"
+        "96692bc52a82d69c1a0b86633f794d5bdfd2247f"
       ]
     },
     {
@@ -383,349 +107,143 @@
       "role": "application",
       "before": [
         "100644",
-        "70ccacb081d341de129697d1583547550f942135"
-      ],
-      "after": [
-        "100644",
         "7f2193c5dced0c4dbba2e91fb1ec93613c4897f3"
-      ]
-    },
-    {
-      "file": "src/components/admin/MerchantBusinessHoursEditor.tsx",
-      "role": "application",
-      "before": null,
-      "after": [
-        "100644",
-        "d7b3a378e2128597b80f0890eb61c066fe63c883"
-      ]
-    },
-    {
-      "file": "src/components/admin/MerchantCouponManager.tsx",
-      "role": "application",
-      "before": [
-        "100644",
-        "4830a3c613039d95e23a4f644017b12b396cc950"
       ],
       "after": [
         "100644",
-        "759137622a4140ea7f3f6931d0c23dbed97a9d9a"
+        "9600bc3aeb8b8568ddcd54d764ad3ee024e2485e"
       ]
     },
     {
-      "file": "src/components/admin/MerchantCustomerManager.behavior.test.ts",
-      "role": "verification",
-      "before": [
-        "100644",
-        "5feb654d820fd2a64772be9f9a174e50a760d85d"
-      ],
-      "after": [
-        "100644",
-        "401329e486a571c9ac6e055b0089a93c613e10fc"
-      ]
-    },
-    {
-      "file": "src/components/admin/MerchantCustomerManager.tsx",
+      "file": "src/components/business-card/BusinessCardMediaExperience.tsx",
       "role": "application",
       "before": [
         "100644",
-        "8977c0e49064de73a509e817aeac395a07f01708"
+        "a5b514cfa0bcd3488d8333c5f92281c4bbb73ca0"
       ],
       "after": [
         "100644",
-        "9e236b0d6847726438e2fc3f0f56ecd8b924cc24"
+        "1d3d58864c9bee7a8d4618f89c2177d0b460e568"
       ]
     },
     {
-      "file": "src/components/admin/MerchantMemberManager.tsx",
+      "file": "src/lib/domTranslations.ts",
       "role": "application",
       "before": [
         "100644",
-        "5398d0e78c1ad9c42c0d34e0441cfc7e34c01a53"
+        "41ca7cfcfea2fdbd98c4eab10c55494d976551f8"
       ],
       "after": [
         "100644",
-        "d6cd4695006eddb225a5c7920883a34f8411a2bd"
+        "4ebfb0f90a2a47aaf47f805ae4dbcb500f8cef97"
       ]
     },
     {
-      "file": "src/components/admin/MerchantOrderManagerDialog.tsx",
-      "role": "application",
-      "before": [
-        "100644",
-        "d3d14a01046851fcec58a6da0f3f1b6572088d01"
-      ],
-      "after": [
-        "100644",
-        "96218803efc4f6850f94bbeae76a5add76107f65"
-      ]
-    },
-    {
-      "file": "src/components/admin/MerchantOrderMobilePanel.tsx",
-      "role": "application",
-      "before": [
-        "100644",
-        "17dbce889d5cd9b647d1fda10639eafefc594871"
-      ],
-      "after": [
-        "100644",
-        "f4bb71244cf443d1d7d17d6da144a838c282feec"
-      ]
-    },
-    {
-      "file": "src/components/admin/MerchantPointRedemptionCashier.tsx",
-      "role": "application",
-      "before": [
-        "100644",
-        "776d14c2b353bb15a16f1ba0927251a7bc7e1844"
-      ],
-      "after": [
-        "100644",
-        "7147fde6b17d521220bb4c60f1a022297aa1e585"
-      ]
-    },
-    {
-      "file": "src/components/admin/MerchantPollStatsPanel.tsx",
-      "role": "application",
-      "before": [
-        "100644",
-        "89ff177544dc068ec598cd585a957b0f8aad638b"
-      ],
-      "after": [
-        "100644",
-        "03a68cc8fe641cf5a6a200886bfc1fc58ba5f2e8"
-      ]
-    },
-    {
-      "file": "src/components/admin/MerchantProfileDialog.tsx",
-      "role": "application",
-      "before": [
-        "100644",
-        "4aa60eacbadf1e1def2afbec826369410d493f6c"
-      ],
-      "after": [
-        "100644",
-        "0f8be87b7c3af6afad848443f4c528ae8b1fce6d"
-      ]
-    },
-    {
-      "file": "src/components/admin/MerchantProfileDirections.test.ts",
+      "file": "src/lib/merchantBusinessCardIntroImageEffect.test.ts",
       "role": "verification",
       "before": null,
       "after": [
         "100644",
-        "8547c47565615c9e821b86ded447e26fb9770d1b"
+        "f3a011c04688976eae4f77232c2f5821f504a200"
       ]
     },
     {
-      "file": "src/components/admin/MerchantProfileDirections.tsx",
+      "file": "src/lib/merchantBusinessCardIntroImageEffect.ts",
       "role": "application",
       "before": null,
       "after": [
         "100644",
-        "5fc6fb84df3baa04da68e716ad860a3377248d8c"
+        "ef7f4a0679ba30862f403dc9426c4e86605a2c0b"
       ]
     },
     {
-      "file": "src/components/admin/MerchantWebsitePublication.tsx",
-      "role": "application",
-      "before": null,
-      "after": [
-        "100644",
-        "4c6312e483e70735521d41dcc7b781bd4404b14d"
-      ]
-    },
-    {
-      "file": "src/components/admin/OrderWorkbenchPanel.tsx",
-      "role": "application",
-      "before": [
-        "100644",
-        "db919f5e631449540443c4b1a3bae2e97dd2e286"
-      ],
-      "after": [
-        "100644",
-        "a7d5c5fd822348edf5cdfaab2240bbc246eb1ec1"
-      ]
-    },
-    {
-      "file": "src/components/blocks/BookingBlock.tsx",
-      "role": "application",
-      "before": [
-        "100644",
-        "143375ad0fff48383c28f2440f5c9caf501c5394"
-      ],
-      "after": [
-        "100644",
-        "23f72741d8410f262f75dd10ef7e6af1d05c68de"
-      ]
-    },
-    {
-      "file": "src/components/blocks/GoogleReviewsBlock.tsx",
-      "role": "application",
-      "before": [
-        "100644",
-        "414e1843cdc9ad42b9d67dd0d6265fa7914fe601"
-      ],
-      "after": [
-        "100644",
-        "f17e16fe3a3dbbbcf4a49bbd20850d77bb727d3e"
-      ]
-    },
-    {
-      "file": "src/components/booking/MerchantBookingCustomerName.test.ts",
+      "file": "src/lib/merchantBusinessCardIntroImageRendering.test.ts",
       "role": "verification",
       "before": null,
       "after": [
         "100644",
-        "c07d0723d6e6f73b0e41ced56e8d50a409ac682c"
+        "4fa76cd588bc70342e69bb6528f63a168880c9c9"
       ]
     },
     {
-      "file": "src/components/booking/MerchantBookingCustomerName.tsx",
-      "role": "application",
-      "before": null,
-      "after": [
-        "100644",
-        "d41c2f67583b68ef1bdb69a2b89e3448e80f5dab"
-      ]
-    },
-    {
-      "file": "src/components/service-center/GuestChatPanel.tsx",
-      "role": "application",
+      "file": "src/lib/merchantBusinessCardShare.test.ts",
+      "role": "verification",
       "before": [
         "100644",
-        "704188102d60a548992a0074ffbd0429914fc732"
+        "1390d3a8aa531da07f2f3384742890c0d5c1a6da"
       ],
       "after": [
         "100644",
-        "ceca8b3633f1b52df75a113b0c9a13d1101024b7"
+        "6f922cedc9a400f0a0c6bada8c0b2bca2755e2cf"
       ]
     },
     {
-      "file": "src/components/service-center/ServiceAccount.tsx",
+      "file": "src/lib/merchantBusinessCardShare.ts",
       "role": "application",
       "before": [
         "100644",
-        "71c9f75f637b79ffbb8b22e842d2ac69c01f3f04"
+        "3ef73d098c76c2f003c66ee61b65e78497962ca9"
       ],
       "after": [
         "100644",
-        "af6e7f9cb94a681dab78a45d77d2d5c7440c2edb"
+        "45a9ae16f8474291440f1a4557778ffda093873d"
       ]
     },
     {
-      "file": "src/components/service-center/ServiceConversations.tsx",
+      "file": "src/lib/merchantBusinessCards.test.ts",
+      "role": "verification",
+      "before": [
+        "100644",
+        "284f7d3ddf954edeabf44c9638d3d3a2ff25a181"
+      ],
+      "after": [
+        "100644",
+        "1fd8cf7b4cf6a7569918d9753c0907b21ea8a7ef"
+      ]
+    },
+    {
+      "file": "src/lib/merchantBusinessCards.ts",
       "role": "application",
       "before": [
         "100644",
-        "d9ef57c573a4163e5d9fea2c8574c82fb090a0df"
+        "a0650ffc09e533d308659e0e99874cf5f2bf7bbe"
       ],
       "after": [
         "100644",
-        "8c2e5b3767af91683f1f7edd2c1273a741075a29"
+        "144f10058f21d55691d034eec0a5572fb33b0fcf"
       ]
     },
     {
-      "file": "src/components/service-center/ServiceFavorite.tsx",
+      "file": "src/lib/platformAdminBackupValidation.test.ts",
+      "role": "verification",
+      "before": [
+        "100644",
+        "aa9001bf34be46f5b1f2b284376c29ebed49dd80"
+      ],
+      "after": [
+        "100644",
+        "5681b5170a5167b697bc197580df37cb3e24282e"
+      ]
+    },
+    {
+      "file": "src/lib/platformAdminBackupValidation.ts",
       "role": "application",
       "before": [
         "100644",
-        "b4d74aed0b8d50569046fbcb7107513335939afa"
+        "2a748121b8bafb4149e9b3dd315a2973dac9fe20"
       ],
       "after": [
         "100644",
-        "d28fcd86d362bf17f0ddf0c322707d492799a36c"
-      ]
-    },
-    {
-      "file": "src/components/service-center/ServiceOrders.tsx",
-      "role": "application",
-      "before": [
-        "100644",
-        "3df407a6e6d9221236991ae77113cbb61542f0d7"
-      ],
-      "after": [
-        "100644",
-        "d4066ff3102008c1aff15830c5b1f71f8cb441fc"
-      ]
-    },
-    {
-      "file": "src/components/service-center/ServiceProfileForm.tsx",
-      "role": "application",
-      "before": [
-        "100644",
-        "9838d227df82c179edac8204bacc59931615fab5"
-      ],
-      "after": [
-        "100644",
-        "fe5b23d09f01af29055f2285359ed372384f4d54"
-      ]
-    },
-    {
-      "file": "src/components/support/SupportMessageImagePreviewOverlay.tsx",
-      "role": "application",
-      "before": [
-        "100644",
-        "cf53bd75374711c5043db3b96ea89162db7dc119"
-      ],
-      "after": [
-        "100644",
-        "fe36ef328b06351340f89e84226e4e610715f394"
-      ]
-    },
-    {
-      "file": "src/lib/merchantBookingLocale.ts",
-      "role": "application",
-      "before": [
-        "100644",
-        "ac73d356dcd53c373fd9e70888a6467ec63f867a"
-      ],
-      "after": [
-        "100644",
-        "5a1bd33554cb40406b75f47bbe3120d64afe9ceb"
-      ]
-    },
-    {
-      "file": "src/lib/merchantBusinessHours.ts",
-      "role": "application",
-      "before": null,
-      "after": [
-        "100644",
-        "9ec8f26c6fc104e6ad3d9dec7e4b238126667a8d"
-      ]
-    },
-    {
-      "file": "src/lib/merchantBusinessHoursStore.server.ts",
-      "role": "application",
-      "before": null,
-      "after": [
-        "100644",
-        "3958ca7dc14a38ff66c3a23a365adf1b475d5808"
-      ]
-    },
-    {
-      "file": "src/lib/publishedSiteData.ts",
-      "role": "application",
-      "before": [
-        "100644",
-        "1d39bacd84ec30f9ccccad61b9864e924f173d49"
-      ],
-      "after": [
-        "100644",
-        "88cbdd4b9c5003e4d2f723d73749a7c58ecc7702"
+        "54741132c6320e2a7bba8cd635dcc9f634a7ff20"
       ]
     }
   ],
   "focusedTests": [
-    "src/app/admin/AdminClient.contract.test.ts",
-    "src/lib/domTranslations.brand.test.ts",
-    "src/components/booking/MerchantBookingCustomerName.test.ts",
-    "src/components/admin/MerchantCustomerManager.behavior.test.ts",
-    "src/components/admin/MerchantProfileDirections.test.ts",
-    "src/app/api/merchant-domain-binding/route.test.ts",
-    "src/app/api/site-published/route.test.ts",
-    "scripts/production-maintenance-route-build-evidence.test.mjs",
-    "scripts/production-maintenance-build-recovery-evidence.test.mjs",
-    "scripts/booking-safeupdate-online.test.mjs"
+    "src/lib/merchantBusinessCardIntroImageEffect.test.ts",
+    "src/lib/merchantBusinessCardIntroImageRendering.test.ts",
+    "src/lib/merchantBusinessCards.test.ts",
+    "src/lib/merchantBusinessCardShare.test.ts",
+    "src/lib/platformAdminBackupValidation.test.ts"
   ],
   "baseSchemaVersion": 1,
   "templateSchema": {
