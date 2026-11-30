@@ -1,6 +1,10 @@
 import { normalizePublicAssetUrl } from "@/lib/publicAssetUrl";
 import { readBusinessCardStorageObject } from "./merchantBusinessCardStorage";
 import {
+  normalizeMerchantBusinessCardIntroImageEffect,
+  type MerchantBusinessCardIntroImageEffect,
+} from "./merchantBusinessCardIntroImageEffect";
+import {
   MERCHANT_BUSINESS_CARD_CONTACT_ONLY_FIELD_KEYS,
   MERCHANT_BUSINESS_CARD_INTRO_IMAGE_DEFAULT_DURATION_SECONDS,
   MERCHANT_BUSINESS_CARD_INTRO_IMAGE_MAX_DURATION_SECONDS,
@@ -48,6 +52,7 @@ export type MerchantBusinessCardSharePayload = {
   introVideoMuted?: boolean;
   introImageUrl?: string;
   introImageDurationSeconds?: number;
+  introImageEffect?: MerchantBusinessCardIntroImageEffect;
   introMusicUrl?: string;
   backgroundMusicUrl?: string;
   contactPageSectionOrder?: MerchantBusinessCardContactSectionKey[];
@@ -430,6 +435,12 @@ function readNumberSearchParam(searchParams: SearchParamsLike, key: string) {
   return Number.isFinite(number) ? number : undefined;
 }
 
+function readOptionalSearchParam(searchParams: SearchParamsLike, key: string): string | undefined {
+  if (searchParams instanceof URLSearchParams) return searchParams.get(key) ?? undefined;
+  const value = searchParams[key];
+  return Array.isArray(value) ? value[0] : value;
+}
+
 function parseCustomContactLinksParam(value: string | null | undefined) {
   const normalized = normalizeText(value);
   if (!normalized) return [];
@@ -514,6 +525,7 @@ function normalizeSharePayload(
     introVideoMuted?: boolean | string | null;
     introImageUrl?: string | null;
     introImageDurationSeconds?: number | string | null;
+    introImageEffect?: unknown;
     introMusicUrl?: string | null;
     backgroundMusicUrl?: string | null;
     contactPageSectionOrder?: MerchantBusinessCardContactSectionKey[] | string[] | null;
@@ -602,6 +614,9 @@ function normalizeSharePayload(
     ...(detailImageUrl && detailImageOpacity !== 1 ? { detailImageOpacity } : {}),
     ...(introVideoUrl ? { introVideoUrl, ...(introPosterUrl ? { introPosterUrl } : {}), introVideoMuted } : {}),
     ...(introImageUrl ? { introImageUrl, introImageDurationSeconds } : {}),
+    ...(introImageUrl && input.introImageEffect !== undefined
+      ? { introImageEffect: normalizeMerchantBusinessCardIntroImageEffect(input.introImageEffect) }
+      : {}),
     ...(introMusicUrl && (introVideoUrl || introImageUrl) ? { introMusicUrl } : {}),
     ...(backgroundMusicUrl ? { backgroundMusicUrl } : {}),
     ...(hasCustomContactPageSectionOrder ? { contactPageSectionOrder } : {}),
@@ -643,6 +658,7 @@ export function normalizeMerchantBusinessCardSharePayload(
     introVideoMuted?: boolean | string | null;
     introImageUrl?: string | null;
     introImageDurationSeconds?: number | string | null;
+    introImageEffect?: unknown;
     introMusicUrl?: string | null;
     backgroundMusicUrl?: string | null;
     contactPageSectionOrder?: MerchantBusinessCardContactSectionKey[] | string[] | null;
@@ -872,6 +888,7 @@ export function buildMerchantBusinessCardShareLegacyFingerprint(
         introVideoMuted?: boolean | string | null;
         introImageUrl?: string | null;
         introImageDurationSeconds?: number | string | null;
+        introImageEffect?: unknown;
         introMusicUrl?: string | null;
         backgroundMusicUrl?: string | null;
         contactPageSectionOrder?: MerchantBusinessCardContactSectionKey[] | string[] | null;
@@ -894,6 +911,7 @@ export function buildMerchantBusinessCardShareLegacyFingerprint(
   const payload = normalizeSharePayload(input ?? {}, preferredOrigin);
   if (!payload) return "";
   const contact = payload.contact ?? {};
+  // Keep existing revocations valid when only the intro image motion changes.
   const fingerprintSource = [
     payload.name,
     payload.imageUrl ?? "",
@@ -986,6 +1004,7 @@ export function buildMerchantBusinessCardShareRevocationByLegacyPayloadObjectPat
         introVideoMuted?: boolean | string | null;
         introImageUrl?: string | null;
         introImageDurationSeconds?: number | string | null;
+        introImageEffect?: unknown;
         introMusicUrl?: string | null;
         backgroundMusicUrl?: string | null;
         contactPageSectionOrder?: MerchantBusinessCardContactSectionKey[] | string[] | null;
@@ -1052,6 +1071,7 @@ export function buildMerchantBusinessCardShareUrl(input: {
   introVideoMuted?: boolean | string | null;
   introImageUrl?: string | null;
   introImageDurationSeconds?: number | string | null;
+  introImageEffect?: unknown;
   introMusicUrl?: string | null;
   backgroundMusicUrl?: string | null;
   contactPageSectionOrder?: MerchantBusinessCardContactSectionKey[] | string[] | null;
@@ -1091,6 +1111,7 @@ export function buildMerchantBusinessCardShareUrl(input: {
       introVideoMuted: input.introVideoMuted,
       introImageUrl: input.introImageUrl,
       introImageDurationSeconds: input.introImageDurationSeconds,
+      introImageEffect: input.introImageEffect,
       introMusicUrl: input.introMusicUrl,
       backgroundMusicUrl: input.backgroundMusicUrl,
       contactPageSectionOrder: input.contactPageSectionOrder,
@@ -1146,6 +1167,9 @@ export function buildMerchantBusinessCardShareUrl(input: {
       "introImageDuration",
       String(payload.introImageDurationSeconds ?? MERCHANT_BUSINESS_CARD_INTRO_IMAGE_DEFAULT_DURATION_SECONDS),
     );
+    if (payload.introImageEffect !== undefined) {
+      shareUrl.searchParams.set("introImageEffect", payload.introImageEffect);
+    }
   }
   if (payload.introMusicUrl) {
     shareUrl.searchParams.set("introMusic", payload.introMusicUrl);
@@ -1290,6 +1314,7 @@ export function parseMerchantBusinessCardShareParams(
       introVideoMuted: readSearchParam(searchParams, "introMuted"),
       introImageUrl: readSearchParam(searchParams, "introImage"),
       introImageDurationSeconds: readNumberSearchParam(searchParams, "introImageDuration"),
+      introImageEffect: readOptionalSearchParam(searchParams, "introImageEffect"),
       introMusicUrl: readSearchParam(searchParams, "introMusic"),
       backgroundMusicUrl: readSearchParam(searchParams, "backgroundMusic"),
       contactPageSectionOrder: readSearchParam(searchParams, "contactSections")

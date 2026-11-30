@@ -77,6 +77,14 @@ const MANUAL_DOM_TRANSLATIONS: Record<string, Record<string, string>> = {
   我的名片夹: {
     es: "Mi tarjetero",
   },
+  开场图片特效: { "zh-tw": "開場圖片特效", en: "Opening image effect", es: "Efecto de imagen de apertura" },
+  直接显示: { "zh-tw": "直接顯示", en: "Show immediately", es: "Mostrar sin animación" },
+  淡入: { "zh-tw": "淡入", en: "Fade in", es: "Aparición gradual" },
+  向上浮入: { "zh-tw": "向上浮入", en: "Rise in", es: "Entrada ascendente" },
+  轻微推近: { "zh-tw": "輕微推近", en: "Gentle zoom in", es: "Acercamiento suave" },
+  横向滑入: { "zh-tw": "橫向滑入", en: "Slide in", es: "Deslizamiento lateral" },
+  幕布揭开: { "zh-tw": "幕布揭開", en: "Curtain reveal", es: "Revelado de cortina" },
+  播放特效预览: { "zh-tw": "播放特效預覽", en: "Preview effect", es: "Previsualizar efecto" },
   会话: {
     es: "Chat",
   },

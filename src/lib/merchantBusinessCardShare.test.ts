@@ -218,6 +218,7 @@ test("share helpers preserve intro image duration and contact-card audio", () =>
     imageUrl: "https://faolla.com/storage/v1/object/public/page-assets/card.png",
     introImageUrl: "https://faolla.com/storage/v1/object/public/page-assets/intro.webp",
     introImageDurationSeconds: 12,
+    introImageEffect: "wipe",
     introMusicUrl: "https://faolla.com/storage/v1/object/public/page-assets/intro.mp3",
     backgroundMusicUrl: "https://faolla.com/storage/v1/object/public/page-assets/background.mp3",
     targetUrl: "https://fafona.faolla.com",
@@ -225,6 +226,7 @@ test("share helpers preserve intro image duration and contact-card audio", () =>
 
   const url = new URL(shareUrl);
   assert.equal(url.searchParams.get("introImageDuration"), "12");
+  assert.equal(url.searchParams.get("introImageEffect"), "wipe");
   assert.equal(url.searchParams.get("introMusic"), "https://faolla.com/storage/v1/object/public/page-assets/intro.mp3");
   assert.equal(
     url.searchParams.get("backgroundMusic"),
@@ -234,10 +236,29 @@ test("share helpers preserve intro image duration and contact-card audio", () =>
   const parsed = parseMerchantBusinessCardShareParams(url.searchParams, "https://faolla.com");
   assert.equal(parsed?.introImageUrl, "https://faolla.com/storage/v1/object/public/page-assets/intro.webp");
   assert.equal(parsed?.introImageDurationSeconds, 12);
+  assert.equal(parsed?.introImageEffect, "wipe");
   assert.equal(parsed?.introMusicUrl, "https://faolla.com/storage/v1/object/public/page-assets/intro.mp3");
   assert.equal(
     parsed?.backgroundMusicUrl,
     "https://faolla.com/storage/v1/object/public/page-assets/background.mp3",
+  );
+});
+
+test("legacy intro image effect preserves absence and explicit none without changing revocation identity", () => {
+  const origin = "https://faolla.com";
+  const targetUrl = "https://fafona.faolla.com";
+  const introImageUrl = "https://faolla.com/storage/v1/object/public/page-assets/intro.webp";
+  const common = { targetUrl, introImageUrl };
+  const search = new URLSearchParams({ target: targetUrl, introImage: introImageUrl });
+  assert.equal(parseMerchantBusinessCardShareParams(search, origin)?.introImageEffect, undefined);
+  assert.equal(normalizeMerchantBusinessCardSharePayload(common, origin)?.introImageEffect, undefined);
+  search.set("introImageEffect", "");
+  assert.equal(parseMerchantBusinessCardShareParams(search, origin)?.introImageEffect, "none");
+  assert.equal(normalizeMerchantBusinessCardSharePayload({ ...common, introImageEffect: "none" }, origin)?.introImageEffect, "none");
+  assert.equal(normalizeMerchantBusinessCardSharePayload({ ...common, introImageEffect: {} }, origin)?.introImageEffect, "none");
+  assert.equal(
+    buildMerchantBusinessCardShareLegacyFingerprint({ ...common, introImageEffect: "fade" }, origin),
+    buildMerchantBusinessCardShareLegacyFingerprint(common, origin),
   );
 });
 
@@ -246,6 +267,7 @@ test("share normalization gives intro video precedence and drops orphan intro mu
     new URLSearchParams({
       introVideo: "https://faolla.com/storage/v1/object/public/page-assets/intro.mp4",
       introImage: "https://faolla.com/storage/v1/object/public/page-assets/intro.webp",
+      introImageEffect: "rise",
       introMusic: "https://faolla.com/storage/v1/object/public/page-assets/intro.mp3",
       target: "https://fafona.faolla.com",
     }),
@@ -260,6 +282,7 @@ test("share normalization gives intro video precedence and drops orphan intro mu
   );
 
   assert.equal(withVideo?.introImageUrl, undefined);
+  assert.equal(withVideo?.introImageEffect, undefined);
   assert.equal(withVideo?.introMusicUrl, "https://faolla.com/storage/v1/object/public/page-assets/intro.mp3");
   assert.equal(withoutIntro?.introMusicUrl, undefined);
 });
@@ -649,6 +672,8 @@ test("loadMerchantBusinessCardSharePayloadByKey prefers the newest manifest acro
         targetUrl: "https://fafona.faolla.com",
         ownerMerchantId: "10000000",
         updatedAt: "2026-03-30T15:05:00.000Z",
+        introImageUrl: "https://faolla.com/storage/v1/object/public/page-assets/intro.webp",
+        introImageEffect: "zoom",
         contact: {
           displayName: "Felix",
           tiktok: "new-tiktok",
@@ -682,6 +707,7 @@ test("loadMerchantBusinessCardSharePayloadByKey prefers the newest manifest acro
     assert.equal(payload?.contact?.telegram, "new-telegram");
     assert.equal(payload?.updatedAt, "2026-03-30T15:05:00.000Z");
     assert.equal(payload?.ownerMerchantId, "10000000");
+    assert.equal(payload?.introImageEffect, "zoom");
   } finally {
     globalThis.fetch = originalFetch;
   }

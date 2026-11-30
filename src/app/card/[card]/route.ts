@@ -26,6 +26,11 @@ import {
 } from "@/lib/merchantBusinessCardShare";
 import { buildOriginScopedCacheKey, resolveConfiguredPublicRequestOrigin } from "@/lib/requestOrigin";
 import {
+  MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_CSS,
+  normalizeMerchantBusinessCardIntroImageEffect,
+  type MerchantBusinessCardIntroImageEffect,
+} from "@/lib/merchantBusinessCardIntroImageEffect";
+import {
   MERCHANT_BUSINESS_CARD_INTRO_IMAGE_DEFAULT_DURATION_SECONDS,
   MERCHANT_BUSINESS_CARD_INTRO_IMAGE_MAX_DURATION_SECONDS,
   MERCHANT_BUSINESS_CARD_INTRO_IMAGE_MIN_DURATION_SECONDS,
@@ -227,6 +232,28 @@ function forcePublicStorageImageUrl(value: string, origin: string) {
     return `${normalizedOrigin}${localhostMatch[1]}`;
   }
   return trimmed;
+}
+
+function normalizeContactCardIntroImageUrl(value: string | undefined, origin: string) {
+  const source = normalizeText(value);
+  return source
+    ? forcePublicStorageImageUrl(normalizeMerchantBusinessCardShareImageUrl(source, origin) || source, origin)
+    : "";
+}
+
+function resolveContactCardIntroImageEffect(input: {
+  imageUrl: string;
+  effect?: MerchantBusinessCardIntroImageEffect;
+  snapshots: readonly (Pick<MerchantBusinessCardAsset, "contactIntroImageUrl" | "contactIntroImageEffect"> | null | undefined)[];
+  origin: string;
+}): MerchantBusinessCardIntroImageEffect {
+  if (!input.imageUrl) return "none";
+  if (input.effect !== undefined) return normalizeMerchantBusinessCardIntroImageEffect(input.effect);
+  // A missing setting in a legacy manifest can inherit only from the same image.
+  const sameImage = input.snapshots.find(
+    (card) => card && normalizeContactCardIntroImageUrl(card.contactIntroImageUrl, input.origin) === input.imageUrl,
+  );
+  return normalizeMerchantBusinessCardIntroImageEffect(sameImage?.contactIntroImageEffect);
 }
 
 function deriveIntroPosterUrlFromVideoUrl(value: string) {
@@ -2518,6 +2545,7 @@ function buildSharePayloadFromSnapshotMatch(
       introVideoMuted: card.contactIntroVideoMuted,
       introImageUrl: normalizeText(card.contactIntroImageUrl),
       introImageDurationSeconds: card.contactIntroImageDurationSeconds,
+      introImageEffect: card.contactIntroImageEffect,
       introMusicUrl: normalizeText(card.contactIntroMusicUrl),
       backgroundMusicUrl: normalizeText(card.contactBackgroundMusicUrl),
       contactPageSectionOrder: card.contactPageSectionOrder,
@@ -2976,6 +3004,7 @@ function buildShareCardHtml(input: {
   introVideoMuted?: boolean;
   introImageUrl?: string;
   introImageDurationSeconds?: number;
+  introImageEffect?: MerchantBusinessCardIntroImageEffect;
   introMusicUrl?: string;
   backgroundMusicUrl?: string;
   contactPageSectionOrder?: MerchantBusinessCardContactSectionKey[];
@@ -3026,7 +3055,10 @@ function buildShareCardHtml(input: {
   const contentImageOpacity = Math.max(0, Math.min(1, normalizedContentImageOpacity));
   const introVideoUrl = input.introVideoUrl ? escapeHtml(resolveIntroPlaybackVideoUrl(input.introVideoUrl)) : "";
   const introImageUrl = !introVideoUrl && input.introImageUrl ? escapeHtml(input.introImageUrl) : "";
-  const introPosterUrl = input.introPosterUrl ? escapeHtml(input.introPosterUrl) : contentImageUrl || previewImageUrl;
+  const introImageEffect = introImageUrl ? normalizeMerchantBusinessCardIntroImageEffect(input.introImageEffect) : "none";
+  const introPosterUrl = introVideoUrl
+    ? input.introPosterUrl ? escapeHtml(input.introPosterUrl) : contentImageUrl || previewImageUrl
+    : "";
   const introVideoMuted = input.introVideoMuted !== false;
   const introImageDurationSeconds = Math.max(
     MERCHANT_BUSINESS_CARD_INTRO_IMAGE_MIN_DURATION_SECONDS,
@@ -3310,6 +3342,7 @@ function buildShareCardHtml(input: {
         background: #000;
         object-fit: contain;
       }
+      ${introImageEffect !== "none" ? MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_CSS : ""}
       .intro-overlay.has-video-progress .intro-video {
         opacity: 1;
       }
@@ -3773,7 +3806,7 @@ function buildShareCardHtml(input: {
             <div class="intro-card${introPosterUrl ? " has-intro-poster" : ""}">
               ${introPosterUrl ? `<img class="intro-poster" src="${introPosterUrl}" alt="" aria-hidden="true" decoding="async" fetchpriority="high" />` : ""}
               ${introVideoUrl ? `<video class="intro-video"${introPosterUrl ? ` poster="${introPosterUrl}"` : ""} src="${introVideoUrl}" autoplay="autoplay"${introVideoMuted ? ` muted="muted"` : ""} playsinline="playsinline" webkit-playsinline="webkit-playsinline" preload="auto" crossorigin="anonymous" data-intro-src="${introVideoUrl}"></video>` : ""}
-              ${introImageUrl ? `<img class="intro-image" src="${introImageUrl}" alt="" decoding="async" fetchpriority="high" />` : ""}
+              ${introImageUrl ? `<img class="intro-image faolla-card-intro-img" src="${introImageUrl}" alt="" decoding="async" fetchpriority="high" />` : ""}
               ${introMusicUrl ? `<audio data-intro-music src="${introMusicUrl}" preload="auto" crossorigin="anonymous"></audio>` : ""}
         <button class="intro-unmute-button" type="button" data-intro-unmute>开启声音</button>
         <button class="intro-skip" type="button" data-intro-skip>跳过</button>
@@ -3864,6 +3897,14 @@ function buildShareCardHtml(input: {
       overlay.querySelector("[data-intro-skip]")?.addEventListener("click", closeIntro);
       image.addEventListener("error", closeIntro, { once: true });
       timer = window.setTimeout(closeIntro, ${introImageDurationSeconds * 1000});
+      ${introImageEffect !== "none" ? `
+      const startImageEffect = () => {
+        if (!closed && image.naturalWidth > 0) {
+          image.setAttribute("data-intro-image-effect", ${serializeInlineScriptValue(introImageEffect)});
+        }
+      };
+      image.addEventListener("load", startImageEffect, { once: true });
+      if (image.complete) startImageEffect();` : ""}
     })();</script>`
         : ""
     }
@@ -4610,7 +4651,26 @@ export async function GET(
   const websiteUrl = resolveBusinessCardContactWebsite(websiteSnapshot?.card, payload.targetUrl, payload.contact?.websiteUrl);
   const trafficResource = introDebug ? null : websiteSnapshot ? { siteId: websiteSnapshot.siteId, cardId: websiteSnapshot.card.id, name: payload.name }
     : await resolvePersonalCardTraffic(payload.ownerMerchantId, shareKey);
-  const htmlVersion = `${payload.updatedAt ?? ""}|website:${websiteUrl}|contact-guide:v1`;
+  const snapshotCard = snapshotMatch?.card ?? null;
+  const publicOrigin = resolveMerchantBusinessCardShareOrigin(requestOrigin, payload.targetUrl) || requestOrigin;
+  const introVideoSource =
+    snapshotMatch?.allowIntroVideo === false
+      ? ""
+      : normalizeText(payload.introVideoUrl) || normalizeText(snapshotCard?.contactIntroVideoUrl);
+  const introVideoUrl = introVideoSource
+    ? normalizeMerchantBusinessCardShareVideoUrl(introVideoSource, publicOrigin) || introVideoSource
+    : "";
+  const introImageUrl = introVideoUrl ? "" : normalizeContactCardIntroImageUrl(
+    normalizeText(payload.introImageUrl) || snapshotCard?.contactIntroImageUrl,
+    publicOrigin,
+  );
+  const introImageEffect = resolveContactCardIntroImageEffect({
+    imageUrl: introImageUrl,
+    effect: payload.introImageEffect,
+    snapshots: [snapshotCard, websiteSnapshot?.card],
+    origin: publicOrigin,
+  });
+  const htmlVersion = `${payload.updatedAt ?? ""}|website:${websiteUrl}|contact-guide:v1|intro-image-effect:${introImageEffect}`;
   const cachedHtml = introDebug
     ? ""
     : readCachedContactCardHtml(shareKey, requestOrigin, htmlVersion);
@@ -4627,8 +4687,6 @@ export async function GET(
 
   const title = buildMerchantBusinessCardShareTitle(payload.name);
   const description = buildMerchantBusinessCardShareDescription(payload.name, payload.targetUrl);
-  const publicOrigin = resolveMerchantBusinessCardShareOrigin(requestOrigin, payload.targetUrl) || requestOrigin;
-  const snapshotCard = snapshotMatch?.card ?? null;
   const fastOpenTargetUrl =
     buildFastMerchantSiteUrl({
       ownerMerchantId: normalizeText(payload.ownerMerchantId) || normalizeText(snapshotMatch?.siteId),
@@ -4642,22 +4700,6 @@ export async function GET(
   const detailImageUrl = payload.detailImageUrl
     ? forcePublicStorageImageUrl(
         normalizeMerchantBusinessCardShareImageUrl(payload.detailImageUrl, publicOrigin) || payload.detailImageUrl,
-        publicOrigin,
-      )
-    : "";
-  const introVideoSource =
-    snapshotMatch?.allowIntroVideo === false
-      ? ""
-      : normalizeText(payload.introVideoUrl) || normalizeText(snapshotCard?.contactIntroVideoUrl);
-  const introVideoUrl = introVideoSource
-    ? normalizeMerchantBusinessCardShareVideoUrl(introVideoSource, publicOrigin) || introVideoSource
-    : "";
-  const introImageSource = introVideoUrl
-    ? ""
-    : normalizeText(payload.introImageUrl) || normalizeText(snapshotCard?.contactIntroImageUrl);
-  const introImageUrl = introImageSource
-    ? forcePublicStorageImageUrl(
-        normalizeMerchantBusinessCardShareImageUrl(introImageSource, publicOrigin) || introImageSource,
         publicOrigin,
       )
     : "";
@@ -4721,6 +4763,7 @@ export async function GET(
     introVideoMuted: payload.introVideoMuted ?? snapshotCard?.contactIntroVideoMuted,
     introImageUrl,
     introImageDurationSeconds,
+    introImageEffect,
     introMusicUrl,
     backgroundMusicUrl,
     targetUrl: payload.targetUrl,
@@ -4786,6 +4829,7 @@ export async function GET(
       introVideoMuted: payload.introVideoMuted ?? snapshotCard?.contactIntroVideoMuted,
       introImageUrl: introImageUrl || undefined,
       introImageDurationSeconds,
+      introImageEffect,
       introMusicUrl: introMusicUrl || undefined,
       backgroundMusicUrl: backgroundMusicUrl || undefined,
       contactPageSectionOrder: payload.contactPageSectionOrder ?? snapshotCard?.contactPageSectionOrder,

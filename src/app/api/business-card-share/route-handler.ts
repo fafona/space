@@ -78,6 +78,7 @@ type BusinessCardShareRequestBody = {
   introVideoMuted?: unknown;
   introImageUrl?: unknown;
   introImageDurationSeconds?: unknown;
+  introImageEffect?: unknown;
   introMusicUrl?: unknown;
   backgroundMusicUrl?: unknown;
   contactPageSectionOrder?: unknown;
@@ -474,6 +475,7 @@ function buildSnapshotCardSharePayload(card: MerchantBusinessCardAsset, preferre
       introVideoMuted: card.contactIntroVideoMuted,
       introImageUrl: normalizeText(card.contactIntroImageUrl),
       introImageDurationSeconds: card.contactIntroImageDurationSeconds,
+      introImageEffect: card.contactIntroImageEffect,
       introMusicUrl: normalizeText(card.contactIntroMusicUrl),
       backgroundMusicUrl: normalizeText(card.contactBackgroundMusicUrl),
       contactPageSectionOrder: card.contactPageSectionOrder,
@@ -725,6 +727,7 @@ export async function POST(request: Request) {
         typeof body?.introImageDurationSeconds === "number" || typeof body?.introImageDurationSeconds === "string"
           ? body.introImageDurationSeconds
           : undefined,
+      introImageEffect: body?.introImageEffect,
       introMusicUrl,
       backgroundMusicUrl,
       contactPageSectionOrder: Array.isArray(body?.contactPageSectionOrder)
@@ -795,6 +798,9 @@ export async function POST(request: Request) {
       ? {
           introImageUrl: normalizedPayload.introImageUrl,
           introImageDurationSeconds: normalizedPayload.introImageDurationSeconds,
+          ...(normalizedPayload.introImageEffect !== undefined
+            ? { introImageEffect: normalizedPayload.introImageEffect }
+            : {}),
         }
       : {}),
     ...(normalizedPayload?.introMusicUrl ? { introMusicUrl: normalizedPayload.introMusicUrl } : {}),

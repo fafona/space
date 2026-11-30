@@ -139,6 +139,7 @@ export async function generateMetadata({ searchParams }: ShareBusinessCardPagePr
     introVideoMuted: payload.introVideoMuted,
     introImageUrl: payload.introImageUrl,
     introImageDurationSeconds: payload.introImageDurationSeconds,
+    introImageEffect: payload.introImageEffect,
     introMusicUrl: payload.introMusicUrl,
     backgroundMusicUrl: payload.backgroundMusicUrl,
     targetUrl: payload.targetUrl,
@@ -332,6 +333,7 @@ export default async function ShareBusinessCardPage({ searchParams }: ShareBusin
         introVideoMuted={payload.introVideoMuted}
         introImageUrl={payload.introImageUrl}
         introImageDurationSeconds={payload.introImageDurationSeconds}
+        introImageEffect={payload.introImageEffect}
         introMusicUrl={payload.introMusicUrl}
         backgroundMusicUrl={payload.backgroundMusicUrl}
       />

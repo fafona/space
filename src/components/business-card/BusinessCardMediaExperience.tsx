@@ -1,6 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_CSS,
+  normalizeMerchantBusinessCardIntroImageEffect,
+  type MerchantBusinessCardIntroImageEffect,
+} from "@/lib/merchantBusinessCardIntroImageEffect";
 import { normalizePublicAssetUrl } from "@/lib/publicAssetUrl";
 
 type BusinessCardMediaExperienceProps = {
@@ -9,6 +14,7 @@ type BusinessCardMediaExperienceProps = {
   introVideoMuted?: boolean;
   introImageUrl?: string;
   introImageDurationSeconds?: number;
+  introImageEffect?: MerchantBusinessCardIntroImageEffect;
   introMusicUrl?: string;
   backgroundMusicUrl?: string;
 };
@@ -31,6 +37,7 @@ export default function BusinessCardMediaExperience({
   introVideoMuted = true,
   introImageUrl,
   introImageDurationSeconds,
+  introImageEffect,
   introMusicUrl,
   backgroundMusicUrl,
 }: BusinessCardMediaExperienceProps) {
@@ -39,6 +46,9 @@ export default function BusinessCardMediaExperience({
   const normalizedIntroImageUrl = normalizedIntroVideoUrl
     ? ""
     : normalizePublicAssetUrl(String(introImageUrl ?? "").trim());
+  const normalizedIntroImageEffect = normalizedIntroImageUrl
+    ? normalizeMerchantBusinessCardIntroImageEffect(introImageEffect)
+    : "none";
   const normalizedIntroMusicUrl = normalizePublicAssetUrl(String(introMusicUrl ?? "").trim());
   const normalizedBackgroundMusicUrl = normalizePublicAssetUrl(String(backgroundMusicUrl ?? "").trim());
   const hasIntro = Boolean(normalizedIntroVideoUrl || normalizedIntroImageUrl);
@@ -50,6 +60,11 @@ export default function BusinessCardMediaExperience({
   const backgroundMusicRef = useRef<HTMLAudioElement>(null);
   const introCompletedRef = useRef(!hasIntro);
   const backgroundUserPausedRef = useRef(false);
+  const startIntroImageEffect = useCallback((image: HTMLImageElement | null) => {
+    if (normalizedIntroImageEffect !== "none" && image?.complete && image.naturalWidth > 0) {
+      image.setAttribute("data-intro-image-effect", normalizedIntroImageEffect);
+    }
+  }, [normalizedIntroImageEffect]);
 
   const stopIntroMusic = useCallback(() => {
     const music = introMusicRef.current;
@@ -201,12 +216,16 @@ export default function BusinessCardMediaExperience({
             ) : normalizedIntroImageUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
+                key={JSON.stringify([normalizedIntroImageUrl, normalizedIntroImageEffect])}
+                ref={startIntroImageEffect}
                 src={normalizedIntroImageUrl}
                 alt=""
-                className="absolute inset-0 h-full w-full object-contain"
+                className="faolla-card-intro-img absolute inset-0 h-full w-full object-contain"
+                onLoad={(event) => startIntroImageEffect(event.currentTarget)}
                 onError={finishIntro}
               />
             ) : null}
+            {normalizedIntroImageEffect !== "none" ? <style>{MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_CSS}</style> : null}
             {normalizedIntroMusicUrl ? (
               <audio ref={introMusicRef} src={normalizedIntroMusicUrl} preload="auto" />
             ) : null}
