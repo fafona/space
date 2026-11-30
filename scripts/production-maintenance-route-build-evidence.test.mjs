@@ -8,6 +8,10 @@ import { MAINTENANCE_ROUTE_BUILD_ROUTE_PATHS as ROUTES, MAINTENANCE_ROUTE_BUILD_
 const PREVIOUS = "46f007fbd9e417f93c01e398c77cf38ec814547d", TARGET = "a".repeat(40), ZERO = "0".repeat(40);
 const error = /maintenance_route_build_evidence_unverified/;
 const hash = value => createHash("sha1").update("blob " + Buffer.byteLength(value) + "\0").update(value).digest("hex");
+const DOMAIN_BINDING_ROUTE = "src/app/api/merchant-domain-binding/route.ts";
+// Facade bytes from the reviewed historical route split (657e60ba), not the
+// current facade that also exposes the independent business-hours API.
+const HISTORICAL_DOMAIN_BINDING_FACADE = 'export const dynamic = "force-dynamic";\nexport const revalidate = 0;\nexport { POST } from "./route-handler";\n';
 const TEST_RULES = [
   [
     "scripts/merchant-account-deletion-security-contract.test.mjs",
@@ -563,10 +567,11 @@ function fixture() {
     changes.push({ path: file, oldMode: old === null ? "000000" : "100644", newMode: "100644",
       oldBlob: old === null ? ZERO : hash(old), newBlob: hash(current), status: old === null ? "A" : "M" });
   };
-  // Source is synthetic. Facade bytes come from the reviewed checkout, without
-  // importing/executing any route. No git object, remote or production state IO.
+  // Source is synthetic. The historical facade for the later-extended route is
+  // fixed above; the unchanged facades come from the checkout. No route execution,
+  // git object, remote or production state I/O.
   for (const file of ROUTES) {
-    const facade = readFileSync(new URL("../" + file, import.meta.url), "utf8");
+    const facade = file === DOMAIN_BINDING_ROUTE ? HISTORICAL_DOMAIN_BINDING_FACADE : readFileSync(new URL("../" + file, import.meta.url), "utf8");
     const configs = facade.match(/^export const [^\n]+;$/gm) ?? [];
     const methods = /^export \{ ([A-Z, ]+) \} from "\.\/route-handler";$/m.exec(facade)[1].split(", ");
     const old = configs.join("\n") + "\n\n" + methods.map(name => "export async function " + name + '() { return "original"; }\n').join("") +
@@ -638,6 +643,13 @@ test("facade declarations must also match the original config and original HTTP 
     const f = fixture(), text = mutate(f.blobs.get(PREVIOUS + ":" + file));
     f.replace(file, text, PREVIOUS); f.replace(handler, text); assert.throws(f.verify, error);
   }
+});
+
+test("current domain-binding methods do not become an allowed historical facade", () => {
+  const f = fixture();
+  const expanded = HISTORICAL_DOMAIN_BINDING_FACADE.replace("{ POST }", "{ GET, PATCH, POST }");
+  f.replace(DOMAIN_BINDING_ROUTE, expanded);
+  assert.throws(f.verify, error);
 });
 
 test("existing handlers, renamed/deleted paths, executable modes and wrong hashes fail closed", () => {
