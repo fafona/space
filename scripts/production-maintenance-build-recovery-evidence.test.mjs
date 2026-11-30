@@ -33,6 +33,12 @@ const manifest = name => diff(name);
 const routeBodies = new Map(), routeChanges = [];
 const blob = text => createHash("sha1").update("blob " + Buffer.byteLength(text) + "\0").update(text).digest("hex");
 const source = file => readFileSync(new URL("../" + file, import.meta.url), "utf8").replaceAll("\r\n", "\n");
+// Model the reviewed POST-only route split (657e60ba), not the current
+// business-hours GET/PATCH extension. The original and copied handler must match.
+const historicalDomainBindingRoute = "src/app/api/merchant-domain-binding/route.ts";
+const historicalDomainBindingConfig = 'export const dynamic = "force-dynamic";\nexport const revalidate = 0;\n';
+const historicalDomainBindingFacade = historicalDomainBindingConfig + 'export { POST } from "./route-handler";\n';
+const historicalDomainBindingOriginal = historicalDomainBindingConfig + 'export async function POST() { return "fixture"; }\n';
 const changeBody = (file, before, after) => {
   if (before !== null) routeBodies.set(previousTargetSha + ":" + file, before);
   routeBodies.set(targetSha + ":" + file, after);
@@ -40,7 +46,10 @@ const changeBody = (file, before, after) => {
 };
 for (const file of MAINTENANCE_ROUTE_BUILD_ROUTE_PATHS) {
   const handler = file.replace(/route\.ts$/, "route-handler.ts");
-  changeBody(file, source(handler), source(file)); changeBody(handler, null, source(handler));
+  const isDomainBinding = file === historicalDomainBindingRoute;
+  const original = isDomainBinding ? historicalDomainBindingOriginal : source(handler);
+  const facade = isDomainBinding ? historicalDomainBindingFacade : source(file);
+  changeBody(file, original, facade); changeBody(handler, null, original);
 }
 for (const file of MAINTENANCE_ROUTE_BUILD_TEST_PATHS) {
   const after = source(file); let before = after;
