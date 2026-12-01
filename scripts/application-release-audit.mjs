@@ -10,7 +10,7 @@ import {APPLICATION_RELEASE_LANE,APPLICATION_RELEASE_MANIFEST,assertApplicationR
 import {applicationPublicationProof} from './application-release-publication-proof.mjs';
 import {inspectPinnedExecutionSource,parseSourceTree,sourceGit,ownedReleasePath} from './release-toolchain-source.mjs';
 import {captureApplicationHistoryObservation} from './application-release-history-observation.mjs';
-import {reviewedNavigationApplicationSource,reviewedStartupApplicationSource,reviewedChatApplicationSource} from './application-release-authority.mjs';
+import {reviewedNavigationApplicationSource,reviewedStartupApplicationSource,reviewedChatApplicationSource,reviewedCardBridgeSource} from './application-release-authority.mjs';
 import {chatCycleAfter} from './application-release-chat-policy.mjs';
 import {withApplicationCliLifetime} from './application-release-cli-lifetime.mjs';
 import {observeApplicationFinalization} from './application-release-finalization-diagnostics.mjs';
@@ -37,7 +37,7 @@ export async function observeApplicationRelease(target,{requireCompletion=true}=
  return observeApplicationFinalization(target,'audit',async mark=>{
  mark('audit-source');
  const source=path.dirname(path.dirname(fileURLToPath(import.meta.url)));
- const retained=reviewedNavigationApplicationSource()??reviewedStartupApplicationSource()??reviewedChatApplicationSource();
+ const retained=reviewedNavigationApplicationSource()??reviewedStartupApplicationSource()??reviewedChatApplicationSource()??reviewedCardBridgeSource();
  need(source==='/var/lib/faolla-online-code/'+target||retained?.target===target&&source===retained.tool.directory,'source');
  const tool=retained?.application??inspectPinnedExecutionSource({revision:target,directory:source});
  return withPinnedFormalPm2Process(async verify=>{

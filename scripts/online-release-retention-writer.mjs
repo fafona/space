@@ -301,7 +301,7 @@ function anchorState(value, target, processes) {
 }
 
 /** Fixed production paths only. Importing this module has no host side effects. */
-function productionOperations({toolRevision, kind, activeTarget, victimTarget = null, lock}, historyRead = readOnlineRetentionHistory) {
+function productionOperations({toolRevision, kind, activeTarget, victimTarget = null, lock}, historyRead = readOnlineRetentionHistory, persistedRetirement = null) {
   if (process.platform !== 'linux' || process.getuid?.() !== 0 || !['initialize', 'converge', 'retire'].includes(kind) ||
       !SHA.test(toolRevision ?? '') || !SHA.test(activeTarget ?? '') || (kind === 'retire' ? !SHA.test(victimTarget ?? '') : victimTarget !== null)) fail('invocation_invalid');
   let journal = null, daemon = null, pmBinary = null, stopAttempted = false, saved = false, armed = null;
@@ -311,6 +311,7 @@ function productionOperations({toolRevision, kind, activeTarget, victimTarget = 
     return current;
   };
   const pm = args => {
+    if(persistedRetirement)fail('card_retirement_process_control_forbidden');
     verifyDaemon();
     if (!pmBinary) {
       pmBinary = fs.realpathSync(run('which', ['pm2']).trim()); assertOnlineToolOwnedPath(pmBinary, 'file');
@@ -319,6 +320,7 @@ function productionOperations({toolRevision, kind, activeTarget, victimTarget = 
     const result = run(pmBinary, args); verifyDaemon(); return result;
   };
   const take = raw => raw.map(normalizeRetirementProcess).sort((a, b) => a.pmId - b.pmId);
+  const registry = () => persistedRetirement ? persistedRetirement.readPm2().rows : parse(pm(['jlist']));
   const stateText = target => {if (!SHA.test(target ?? '')) fail('target_invalid'); return readOwned(`${RELEASE}/${target}/state.json`).toString();};
   const identities = processes => processes.filter(p => p.status === 'online').map(p => ({name: p.name, ...processFact(p.pid)})).sort((a, b) => a.name.localeCompare(b.name));
   const sockets = () => parseRetirementSockets(run('ss', ['-ltnpH']), run('ss', ['-tnpH']));
@@ -328,16 +330,19 @@ function productionOperations({toolRevision, kind, activeTarget, victimTarget = 
       invitationEnabled: env.MERCHANT_ENTERPRISE_INVITATION_WORKER_ENABLED, manualSignalHandle: env.NEXT_MANUAL_SIG_HANDLE ?? ''};
   };
   const observe = async frozen => {
-    const tool = validateTool(toolRevision);
+    const tool = persistedRetirement ? persistedRetirement.source() : validateTool(toolRevision);
     const selectedState=parse(stateText(activeTarget));
     const standbyAuthority=reviewedApplicationStandbyExecution(toolRevision,activeTarget,victimTarget,kind);
-    if(standbyAuthority){
+    if(persistedRetirement){
+      assertHeldLocks(lock);
+      if(kind!=='retire'||!victimTarget||frozen!==persistedRetirement.before)fail('card_retirement_observation_scope');
+    }else if(standbyAuthority){
       if(kind!=='retire'||!victimTarget)fail('application_standby_scope');
     }else if(selectedState.lane===APPLICATION_RELEASE_LANE){
       const authority=reviewedApplicationExecution(toolRevision,activeTarget);
       if(!authority||authority.manifestSha256!==selectedState.applicationManifestSha256||authority.priorStatesSha256!==selectedState.applicationPriorStatesSha256)fail('application_release_review_required');
     }else assertOnlineToolNoPending();
-    const prior = history(), currentDaemon = verifyDaemon(), raw = parse(pm(['jlist'])), processes = take(raw);
+    const prior = history(), currentDaemon = verifyDaemon(), processes = take(registry());
     const activeText = readOwned(`${RELEASE}/active.json`).toString(), activeFile = parse(activeText);
     const current = parse(stateText(activeTarget)), active = anchorState(current, activeTarget, processes);
     const previousState = parse(stateText(current.baseline)), rollback = anchorState(previousState, current.baseline, processes);
@@ -374,7 +379,7 @@ function productionOperations({toolRevision, kind, activeTarget, victimTarget = 
       resolvedInterpreter: victim ? releaseProofs.find(p => p.target === victim.target).resolvedInterpreter : null,
       victimChildren: victim ? frozen?.victimChildren ?? fs.readFileSync(`/proc/${victim.process.pid}/task/${victim.process.pid}/children`, 'utf8').trim() : null,
       victimRuntimeFlags: victim ? frozen?.victimRuntimeFlags ?? runtimeFlags(victim.process) : null};
-    if(current.lane===APPLICATION_RELEASE_LANE&&!standbyAuthority){
+    if(current.lane===APPLICATION_RELEASE_LANE&&!standbyAuthority&&!persistedRetirement){
       if(kind!=='converge'||victim!==null)fail('application_release_converge_only');
       const rows=revision=>parseSourceTree(sourceGit(APP,['ls-tree','-r','-z',revision]));
       const manifest=parse(sourceGit(APP,['show',`${active.target}:${APPLICATION_RELEASE_MANIFEST}`]));
@@ -392,7 +397,7 @@ function productionOperations({toolRevision, kind, activeTarget, victimTarget = 
         equal(readOwned(`${RELEASE}/${proof.from.target}/after-${name}`).toString(), proof.proxyFiles[name].afterText, 'rollback_source_changed');
       }
     }
-    verifyDaemon(); equal(take(parse(pm(['jlist']))), processes, 'pm2_changed_during_observation');
+    verifyDaemon(); equal(take(registry()), processes, 'pm2_changed_during_observation');
     equal(identities(processes), result.identityProofs, 'process_changed_during_observation');
     equal(history(), prior, 'history_changed'); return result;
   };
@@ -445,6 +450,76 @@ function productionOperations({toolRevision, kind, activeTarget, victimTarget = 
 }
 
 export function createOnlineRetentionProductionOperations(options) {return productionOperations(options);}
+
+// The original retirement was already persisted. The only approved repair is
+// to observe one stopped standby and complete its untouched evidence. The
+// read-only adapter above cannot invoke a PM2 CLI or lifecycle command.
+export async function completeCardStandbyRetirementEvidence() {
+  const {inspectReviewedCardRecoverySource,assertCardRecoveryReviewFresh,CARD_RECOVERY_TARGET,CARD_RECOVERY_BASELINE} =
+    await import('./application-release-card-recovery-source.mjs');
+  const source=await inspectReviewedCardRecoverySource();
+  if(source.action!=='run'||source.target!==CARD_RECOVERY_TARGET||source.baseline!==CARD_RECOVERY_BASELINE)fail('card_retirement_invocation');
+  const {observeCardStandbyRecoveryWitness}=await import('./application-release-card-standby-witness.mjs');
+  const {readCardRetirementStorage,appendCardRetirementEvidence}=await import('./application-release-card-retirement-storage.mjs');
+  const {assemblePersistedRetirementReceipt}=await import('./application-release-persisted-retirement-receipt.mjs');
+  const {ensureCardRecoveryVault}=await import('./application-release-card-standby-recovery-policy.mjs');
+  return withExistingOperationPreparation({deployLock:DEPLOY_LOCK,operation:OPERATION_LOCK,observe:async window=>window},async(lock,{window})=>{
+    const assertHeld=()=>{assertHeldLocks(lock);assertCardRecoveryReviewFresh(source);};
+    assertHeld();
+    const witness=await observeCardStandbyRecoveryWitness({assertHeld});
+    const storage=readCardRetirementStorage({assertHeld});
+    equal(storage.before,witness.before,'card_retirement_evidence_changed');
+    equal(storage.prepared,witness.prepared,'card_retirement_prepared_changed');
+    equal(storage.recovery,witness.recovery,'card_retirement_recovery_changed');
+    const {before,prefix}=storage;
+    if(before.sequence!==83||before.toolRevision!==CARD_RECOVERY_TARGET||before.active.target!==CARD_RECOVERY_BASELINE||
+      before.rollback.target!=='37854fc0ba8aebd923d6c189608304888fe40ae1'||before.victim?.target!=='6d3144b6368531778112b209aedf23c3547550b3')fail('card_retirement_scope');
+    const toolInventory=source.historicalInventorySha256;
+    if(toolInventory!==before.sourceInventorySha256)fail('card_retirement_tool_inventory');
+    const observe=productionOperations({toolRevision:before.toolRevision,kind:'retire',activeTarget:before.active.target,
+      victimTarget:before.victim.target,lock},()=>prefix,{before,source:()=>{assertHeld();return{inventorySha256:toolInventory};},readPm2:witness.readPm2}).observe;
+    const collect=async()=>{
+      assertHeld();storage.recheck();
+      const observation=await observe(before);
+      const {rows,dump}=witness.readPm2();
+      assertHeld();storage.recheck();
+      return {observation,registry:rows,dump};
+    };
+    const first=await collect();
+    await new Promise(resolve=>setTimeout(resolve,2000));
+    const final=await collect();
+    await witness.revalidate();assertHeld();
+    const receipt=assemblePersistedRetirementReceipt({prefix,partial:storage.partial,first,final,completedAt:new Date().toISOString()});
+    const vault=ensureCardRecoveryVault(window.id),receiptText=retentionCanonicalText({kind:'card-standby-retirement-closure',
+      toolRevision:source.toolRevision,target:before.toolRevision,window,oldHeadSha256:prefix.headSha256,
+      newHeadSha256:retentionHash(receipt.certificate),originals:storage.originals,witness:witness.proof,
+      originalMainReview:source.originalMainReview,originalPrReview:source.originalPrReview,
+      stopReplayed:false,saveReplayed:false,publicationAuthority:false});
+    const closure={directory:vault,sha256:digest(receiptText)};
+    privateWrite(vault+'/retirement-closure.json',receiptText);
+    assertHeld();
+    const appended=appendCardRetirementEvidence({storage,receipt,assertHeld});
+    const strict=inspectOnlineRetentionReconciliation();
+    if(strict.status!=='complete-uncommitted-tail'||strict.pendingHead||strict.previous.headSha256!==prefix.headSha256||
+      strict.history.headSha256!==appended.headSha256||strict.history.headSha256!==retentionHash(receipt.certificate))fail('card_retirement_reconcile_refused');
+    assertHeld();equal(readOwned(vault+'/retirement-closure.json'),Buffer.from(receiptText),'card_retirement_closure_changed');
+    // Keep the strict reader blocked on the old head until the replacement
+    // lock is durable. A crash between rename and mkdir then cannot appear
+    // to other ordinary controllers as a closed production operation.
+    appended.recheck();
+    archiveOwnedExistingOperation(lock,vault,closure.sha256);
+    assertHeld();appended.recheck();
+    writeHead(ONLINE_RETENTION_ROOT,strict.previous,strict.history);
+    equal(readOnlineRetentionHistory(),strict.history,'card_retirement_commit_changed');
+    privateWrite(vault+'/reconciliation-completed.json',retentionCanonicalText({kind:'card-standby-retirement-reconciled',
+      target:before.toolRevision,toolRevision:source.toolRevision,closureSha256:closure.sha256,
+      archiveSha256:digest(readOwned(vault+'/operation-archived.json')),headSha256:strict.history.headSha256,
+      originalInodeRetained:true,publicationAuthority:false}));
+    releaseArchivedReplacement(lock,closure,'card-standby-retirement-reconciled','card-standby-retirement-replacement');
+    return {kind:'card-standby-retirement-completed',target:before.toolRevision,toolRevision:source.toolRevision,
+      vault,headSha256:strict.history.headSha256,stopReplayed:false,saveReplayed:false,publicationAuthority:false};
+  });
+}
 function assertHeldLocks(token) {
   const held = token && heldLocks.get(token);
   if (!held || held.activeScopeReleased || held.deployLock !== DEPLOY_LOCK || held.operation !== OPERATION_LOCK) fail('parent_locks_required');
@@ -502,7 +577,7 @@ export async function withOnlineRetentionLocks(work, {io = fs, spawn = spawnSync
 // it binds OUR fresh operation inode, not an arbitrary historical failed lock.
 const APPLICATION_OPERATIONS='/var/lib/faolla-application-operations';
 const applicationOperationBirth=()=>{const st=fs.lstatSync(OPERATION_LOCK,{bigint:true});return{createdNs:String(st.birthtimeNs),changedNs:String(st.ctimeNs)};};
-export function assertApplicationOperationOwner(owner,{target,operation,operationBirth,deploy,file}){
+function verifyApplicationOperationOwner(owner,{target,operation,operationBirth,deploy,file},approvedDirectory){
   if(!owner||owner.kind!=='ordinary-application-operation-owner'||owner.target!==target||!SHA.test(target??'')||
     !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(owner.id??'')||file!==owner.id+'.owner.json'||
     !['stage-application','finish-stage','activate','finish-application','rollback','status','recover'].includes(owner.action))fail('application_owner_shape');
@@ -510,17 +585,33 @@ export function assertApplicationOperationOwner(owner,{target,operation,operatio
   equal(owner.operation,operation,'application_owner_operation');equal(owner.operationBirth,operationBirth,'application_owner_birth');equal(owner.deploy,deploy,'application_owner_deploy');
   const p=owner.controller;
   if(!p||!Number.isSafeInteger(p.pid)||p.pid<=0||p.uid!==0||!/^\d+$/.test(p.startTicks??'')||
-    p.executable!=='/usr/bin/node'||p.cwd!==`/var/lib/faolla-online-code/${target}`||
+    p.executable!=='/usr/bin/node'||p.cwd!==approvedDirectory||
     !/^[a-f0-9]{64}$/.test(p.commandSha256??'')||!Number.isSafeInteger(p.parentPid)||p.parentPid<=0||
     !/^[a-f0-9]{64}$/.test(p.environmentSha256??'')||!['activeSha256','retentionHeadSha256'].every(key=>/^[a-f0-9]{64}$/.test(owner[key]??''))||
     !Number.isFinite(Date.parse(owner.at))||new Date(owner.at).toISOString()!==owner.at)fail('application_owner_controller');
   return true;
 }
-export async function withApplicationPublicationLocks({target,action},work){
+export function assertApplicationOperationOwner(owner,context){
+  return verifyApplicationOperationOwner(owner,context,`/var/lib/faolla-online-code/${context.target}`);
+}
+async function applicationLockInvocation(target,action,cardBridge){
+  if(!cardBridge)return {directory:`/var/lib/faolla-online-code/${target}`,arg:action};
+  const {assertInspectedCardRecoverySource,CARD_RECOVERY_TARGET}=await import('./application-release-card-recovery-source.mjs');
+  const arg=action==='recover'?'card-bridge-recover':action;
+  assertInspectedCardRecoverySource(cardBridge);
+  if(target!==CARD_RECOVERY_TARGET||cardBridge.target!==target||cardBridge.action!==arg||
+    !['stage-application','finish-stage','activate','finish-application','card-bridge-recover'].includes(arg))fail('card_bridge_lock_scope');
+  const {readCardRetirementClosure}=await import('./application-release-card-standby-recovery-policy.mjs');
+  readCardRetirementClosure(cardBridge.toolRevision,{bridgeRecovery:action==='recover'});
+  return {directory:cardBridge.tool.directory,arg};
+}
+export async function withApplicationPublicationLocks({target,action,cardBridge},work){
+  const {directory:execution,arg}=await applicationLockInvocation(target,action,cardBridge);
   if(process.platform!=='linux'||process.getuid?.()!==0||!SHA.test(target??'')||
     !['stage-application','finish-stage','activate','finish-application','rollback','status','recover'].includes(action)||
-    path.dirname(path.dirname(fileURLToPath(import.meta.url)))!==`/var/lib/faolla-online-code/${target}`||
-    process.cwd()!==`/var/lib/faolla-online-code/${target}`||process.argv[1]!==`/var/lib/faolla-online-code/${target}/scripts/${action==='recover'?'application-release-publish.mjs':'online-traffic-release.mjs'}`||process.argv[2]!==action||process.argv[3]!==target)fail('application_operation_invocation');
+    path.dirname(path.dirname(fileURLToPath(import.meta.url)))!==execution||
+    process.cwd()!==execution||process.argv[1]!==`${execution}/scripts/${action==='recover'?(cardBridge?'application-release-card-bridge-publish.mjs':'application-release-publish.mjs'):'online-traffic-release.mjs'}`||process.argv[2]!==arg||
+    (!(cardBridge&&action==='recover')&&process.argv[3]!==target))fail('application_operation_invocation');
   return withOnlineRetentionLocks(async lock=>{
     assertHeldLocks(lock);
     if(!exists(APPLICATION_OPERATIONS)){ownedPath('/var/lib');fs.mkdirSync(APPLICATION_OPERATIONS,{mode:0o700});syncDirectory('/var/lib');}
@@ -539,11 +630,12 @@ export async function withApplicationPublicationLocks({target,action},work){
 
 // A separate recovery authority for one of the operation inodes CREATED ABOVE.
 // It cannot adopt or clear any of the old feature-specific incident locks.
-export async function withApplicationOrphanRecoveryLocks({target},work){
+export async function withApplicationOrphanRecoveryLocks({target,cardBridge},work){
+  const {directory:execution,arg}=await applicationLockInvocation(target,'recover',cardBridge);
   if(process.platform!=='linux'||process.getuid?.()!==0||process.execPath!=='/usr/bin/node'||!SHA.test(target??'')||
-    path.dirname(path.dirname(fileURLToPath(import.meta.url)))!==`/var/lib/faolla-online-code/${target}`||
-    process.argv[1]!==`/var/lib/faolla-online-code/${target}/scripts/application-release-publish.mjs`||
-    process.argv[2]!=='recover'||process.argv[3]!==target||typeof work!=='function')fail('application_recovery_invocation');
+    path.dirname(path.dirname(fileURLToPath(import.meta.url)))!==execution||
+    process.argv[1]!==`${execution}/scripts/${cardBridge?'application-release-card-bridge-publish.mjs':'application-release-publish.mjs'}`||
+    process.argv[2]!==arg||(!cardBridge&&process.argv[3]!==target)||typeof work!=='function')fail('application_recovery_invocation');
   ownedPath(DEPLOY_LOCK,'file');const fd=fs.openSync(DEPLOY_LOCK,fs.constants.O_RDWR|fs.constants.O_NOFOLLOW);let token,closed=false;
   try{
     const deploy=dirIdentity(fs.fstatSync(fd));equal(deploy,dirIdentity(fs.lstatSync(DEPLOY_LOCK)),'deploy_lock_changed');
@@ -556,7 +648,7 @@ export async function withApplicationOrphanRecoveryLocks({target},work){
       if(!/^[a-f0-9-]{36}\.owner\.json$/.test(file))continue;
       const bytes=readOwned(directory+'/'+file),owner=parse(bytes);equal(bytes,Buffer.from(retentionCanonicalText(owner)),'application_owner_encoding');
       if(owner.kind==='ordinary-application-operation-owner'&&owner.target===target&&isDeepStrictEqual(owner.operation,operation)&&isDeepStrictEqual(owner.operationBirth,operationBirth)&&isDeepStrictEqual(owner.deploy,deploy)){
-        assertApplicationOperationOwner(owner,{target,operation,operationBirth,deploy,file});matches.push(owner);
+        verifyApplicationOperationOwner(owner,{target,operation,operationBirth,deploy,file},execution);matches.push(owner);
       }
     }
     if(matches.length!==1)fail('application_recovery_not_owned');const owner=matches[0];
