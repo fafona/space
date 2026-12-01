@@ -30,6 +30,20 @@ test('exact monotonic pair from PID 1 remains required without an optional unit 
  assert.throws(()=>assertCardStandbyTimeoutJournal(rows,boot),/^Error: card_standby_witness_refused$/);
 });
 
+test('accepts the exact older systemd startup-timeout spelling without relaxing its surrounding proof',()=>{
+ const rows=fixture(), expected=assertCardStandbyTimeoutJournal(rows,boot);
+ rows[1].MESSAGE=unit+': start operation timed out. Terminating.';
+ assert.deepEqual(assertCardStandbyTimeoutJournal(rows,boot),expected);
+ const altered=structuredClone(rows);altered[1]._BOOT_ID='ffff'.repeat(8);
+ assert.throws(()=>assertCardStandbyTimeoutJournal(altered,boot),/^Error: card_standby_witness_refused$/);
+ for(const message of ['start operation timed out. Terminating.','other.service: start operation timed out. Terminating.',
+  unit+': start operation timed out. Terminating. extra',unit+': Start-pre operation timed out. Terminating.',
+  unit+': Stopping timed out. Terminating.']){
+  rows[1].MESSAGE=message;
+  assert.throws(()=>assertCardStandbyTimeoutJournal(rows,boot),/^Error: card_standby_witness_refused$/);
+ }
+});
+
 for(const change of ['foreign-id','wrong-boot','foreign-unit','false-sender','missing-terminal','duplicated-deadline',
  'reordered','right-second-wrong-duration','wrong-second','reported-success','malformed-time','raw-message-instead-of-timeout']){
  test('refuses '+change,()=>{

@@ -32,8 +32,12 @@ export function assertCardStandbyTimeoutJournal(rows,bootId){
  for(const row of rows){
   need(row&&typeof row==='object'&&typeof row.MESSAGE==='string'&&row.MESSAGE.length<=2048);
   const message=row.MESSAGE;
+  // The RHEL-family systemd build recorded the same PID 1 startup timeout
+  // with a lowercase initial. Only these exact, unit-prefixed forms qualify.
+  const deadline=message===unit+': Start operation timed out. Terminating.'||
+   message===unit+': start operation timed out. Terminating.';
   const kind=/^Starting\s/.test(message)?'start'
-   :message===unit+': Start operation timed out. Terminating.'?'deadline'
+   :deadline?'deadline'
     :message===unit+": Failed with result 'timeout'."?'timeout':null;
   if(kind===null)continue;
   need(row._PID==='1'&&row.UNIT===unit&&row._BOOT_ID===session&&strictTime(row.__REALTIME_TIMESTAMP)&&strictTime(row.__MONOTONIC_TIMESTAMP));
