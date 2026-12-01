@@ -68,10 +68,42 @@ export function reviewedApplicationExecution(revision,target){
  const context=active.getStore();
  if(!context)return null;
  if(context.readOnly)return null;
- need(issued.has(context)&&context.target===target&&context.target===revision,'context');
+ need(issued.has(context)&&context.target===target&&(context.target===revision||context.cardBridge?.toolRevision===revision),'context');
  assertOnlineRetentionHeldLocks(context.lock);
  const current=priorStates(target);need(isDeepStrictEqual(current,context.prior),'prior_states_changed');
  return context.public;
+}
+
+// Only the approved card compatibility revision may be built from its old,
+// separately reviewed source by this reviewed tool. Ordinary admission and
+// retained-build sources keep their existing main/lock rules.
+export async function withReviewedCardBridgeExecution({lock,source,readOnly=false},work){
+ const {assertInspectedCardRecoverySource,CARD_RECOVERY_TARGET:target,CARD_RECOVERY_BASELINE:baseline}=await import('./application-release-card-recovery-source.mjs');
+ assertInspectedCardRecoverySource(source);
+ const {readCardRetirementClosure}=await import('./application-release-card-standby-recovery-policy.mjs');
+ need(typeof work==='function'&&typeof readOnly==='boolean','card_bridge_invocation');
+ if(!readOnly){assertOnlineRetentionHeldLocks(lock);need(['stage-application','finish-stage','activate','finish-application','card-bridge-recover'].includes(source.action),'card_bridge_action');}
+ else need(['card-bridge-run','card-bridge-recover','card-bridge-audit'].includes(source.action),'card_bridge_action');
+ const retired=readCardRetirementClosure(source.toolRevision,{bridgeRecovery:source.action==='card-bridge-recover'});
+ const manifest=JSON.parse(sourceGit(REPOSITORY,['show',target+':'+APPLICATION_RELEASE_MANIFEST]));
+ const proof=assertApplicationReleaseManifest(manifest,{baseline,baselineRows:parseSourceTree(sourceGit(REPOSITORY,['ls-tree','-r','-z',baseline])),targetRows:source.application.rows});
+ assertRecordedSchemaDatabase(manifest);
+ assertApplicationReleasePackage(JSON.parse(sourceGit(REPOSITORY,['show',baseline+':package.json'])),JSON.parse(sourceGit(REPOSITORY,['show',target+':package.json'])));
+ const prior=priorStates(target),state=ROOT+'/'+target+'/state.json';
+ if(fs.existsSync(state))need(JSON.parse(bookingHostRead(state)).applicationPriorStatesSha256===prior.sha256,'prior_states_changed');
+ else need(['stage-application','card-bridge-recover'].includes(source.action),'card_bridge_state');
+ assertInspectedCardRecoverySource(source);
+ const context={target,lock,prior,readOnly,cardBridge:source,public:Object.freeze({kind:APPLICATION_RELEASE_LANE,target,baseline,
+  manifestSha256:proof.manifestSha256,priorStatesSha256:prior.sha256,legacyStatesPreserved:true,legacyCandidatesResumed:false,
+  review:source.review,reviewedRevision:source.toolRevision,retirementHeadSha256:retired.headSha256,cardBridge:true})};
+ issued.add(context);return active.run(context,()=>work(context.public));
+}
+export function reviewedCardBridgeSource(){
+ const context=active.getStore();if(!context?.cardBridge)return null;
+ need(issued.has(context)&&context.target===context.cardBridge.target,'card_bridge_context');
+ if(!context.readOnly)reviewedApplicationExecution(context.cardBridge.toolRevision,context.target);
+ else need(isDeepStrictEqual(priorStates(context.target),context.prior),'prior_states_changed');
+ return context.cardBridge;
 }
 // A separate, exact-invocation capability for an explicitly selected standby.
 // This never authorizes the default writer to ignore historical pending state.

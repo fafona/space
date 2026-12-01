@@ -15,6 +15,7 @@ import {createOnlineRetentionHistory, ONLINE_RETENTION_POLICY as policy, retenti
 import {executeOnlineRetention, createOnlineRetentionJournal, inspectOnlineRetentionReconciliation,
   assertOnlineRetentionImmediateStop, assertOnlineRetentionPersistedProcesses,
   runOnlineRetentionUnderHeldLocks, withOnlineRetentionLocks, onlineRetentionMain} from './online-release-retention-writer.mjs';
+import {assemblePersistedRetirementReceipt} from './application-release-persisted-retirement-receipt.mjs';
 
 const sha = c => c.repeat(40), hash = c => c.repeat(64), clone = value => structuredClone(value);
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -175,6 +176,58 @@ test('retire writes three durable preparations, final-checks, stops once, saves 
     ['write', 'before.json'], ['write', 'recovery-pm2.json'], ['finalCheck'], ['stop', 9], ['save'], ['verifyPersisted'],
     ['write', 'after.json'], ['write', 'certificate.json'], ['complete']]);
   for (const name of ROLLING_BASE_NAMES) assert.deepEqual(cert.processes.find(p => p.name === name), f.first.processes.find(p => p.name === name));
+});
+
+function interruptedAfterPersisting() {
+  const f = convergedFixture();
+  f.first.processes.sort((a, b) => a.pmId - b.pmId);
+  const stopped = complete(f.first);
+  const registry = [...f.old.raws, raw(sha('f'), 3105, 6)].map(value => {
+    const observed = stopped.processes.find(process => process.name === value.name);
+    return {...clone(value), pid: observed.pid, pm2_env: {...clone(value.pm2_env), name: observed.name, status: observed.status}};
+  });
+  const dump = registry.map(value => clone(value.pm2_env));
+  const recovery = {version: 2, process: f.old.raws[2]};
+  const completedAt = '2026-09-29T01:15:00.000Z';
+  const original = buildOnlineRetentionReceipt(f.first, stopped, recovery, f.history, {preparedAt: stamp, completedAt});
+  const partial = new Map([...original.files].filter(([key]) => !['after.json', 'certificate.json'].includes(key)));
+  const witness = {observation: stopped, registry, dump};
+  return {original, request: {prefix: f.history, partial, first: witness, final: clone(witness), completedAt}};
+}
+
+test('persisted retirement recovery assembly emits only two missing files with the original identity', () => {
+  const {request, original} = interruptedAfterPersisting();
+  const old = clone(request.partial);
+  const result = assemblePersistedRetirementReceipt(request);
+  assert.deepEqual(result.certificate, original.certificate);
+  assert.equal(result.certificate.completedAt, request.completedAt);
+  assert.equal(result.certificate.toolRevision, sha('8'));
+  assert.deepEqual([...result.missing.keys()], ['after.json', 'certificate.json']);
+  for (const [name, bytes] of result.missing) assert.equal(bytes, original.files.get(name));
+  assert.deepEqual(request.partial, old);
+});
+
+for (const [name, change] of [
+  ['noncanonical partial bytes', value => value.partial.set('before.json', value.partial.get('before.json') + ' ')],
+  ['extra partial artifact', value => value.partial.set('certificate.json', '{}')],
+  ['rewritten preparation', value => {
+    const doc = JSON.parse(value.partial.get('prepared.json'));
+    value.partial.set('prepared.json', canonical({...doc, beforeSha256: hash('9')}));
+  }],
+  ['unchanged online victim in dump', value => {
+    for (const state of [value.first, value.final]) state.dump.find(row => row.name === nameOf(sha('b'))).status = 'online';
+  }],
+  ['dump changed between witnesses', value => { value.final.dump[0].env.PORT = '3999'; }],
+  ['protected listener drift', value => { value.final.observation.listeners.pop(); }],
+  ['active rollback changed', value => { value.final.observation.rollback.target = sha('1'); }],
+  ['victim connection reappears', value => {
+    value.final.observation.established.push({localPort: 3109, peerPort: 50000, pids: [1009]});
+  }],
+  ['backdated completion', value => { value.completedAt = '2026-09-29T00:59:59.999Z'; }],
+]) test(`persisted retirement recovery rejects ${name}`, () => {
+  const {request} = interruptedAfterPersisting();
+  change(request);
+  assert.throws(() => assemblePersistedRetirementReceipt(request));
 });
 for (const stage of ['begin', 'write', 'finalCheck', 'stop', 'save', 'verifyPersisted', 'complete']) test(`failure at ${stage} never retries stop or creates a later certificate`, async () => {
   const f = convergedFixture(), ops = fakeOperations(f.first, f.history, f.old.raws[2]);

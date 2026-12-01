@@ -8,7 +8,8 @@ import {observeApplicationFinalization} from './application-release-finalization
 import {captureApplicationHistoryObservation} from './application-release-history-observation.mjs';
 import {readNaturalWorkerCycle} from './release-toolchain-worker-release-host.mjs';
 import {proveRecoveryTargets} from './release-toolchain-recovery-probe.mjs';
-import {withReviewedApplicationExecution,reviewedApplicationExecution,reviewedNavigationApplicationSource,reviewedStartupApplicationSource,reviewedChatApplicationSource} from './application-release-authority.mjs';
+import {withReviewedApplicationExecution,reviewedApplicationExecution,reviewedNavigationApplicationSource,reviewedStartupApplicationSource,reviewedChatApplicationSource,withReviewedCardBridgeExecution,reviewedCardBridgeSource} from './application-release-authority.mjs';
+import {CARD_RECOVERY_TARGET,CARD_RECOVERY_BASELINE,inspectReviewedCardRecoverySource} from './application-release-card-recovery-source.mjs';
 import {CHAT_TARGET,CHAT_BASELINE,chatContinuationPhase,chatCycleAfter} from './application-release-chat-policy.mjs';
 import {STARTUP_TARGET,STARTUP_BASELINE,startupContinuationPhase,startupRollbackHeadBinding} from './application-release-startup-policy.mjs';
 import {bookingHostRead,bookingHostWriteOnce,bookingHostReplace} from './booking-handoff-host-io.mjs';
@@ -65,7 +66,8 @@ const controllerModuleUrl=import.meta.url;
 const chatEntry=process.argv[1]?.endsWith('/scripts/application-release-chat-continuation.mjs');
 const startupEntry=process.argv[1]?.endsWith('/scripts/application-release-startup-continuation.mjs');
 const navigationEntry=process.argv[1]?.endsWith('/scripts/application-release-navigation-continuation.mjs');
-const [requestedAction,target,baseline]=chatEntry?[process.argv[2],CHAT_TARGET,CHAT_BASELINE]:navigationEntry?[process.argv[2],NAVIGATION_TARGET,NAVIGATION_BASELINE]:startupEntry?[process.argv[2],STARTUP_TARGET,STARTUP_BASELINE]:process.argv.slice(2);
+const cardBridgeRecoveryEntry=process.argv[1]?.endsWith('/scripts/application-release-card-bridge-publish.mjs')&&process.argv[2]==='card-bridge-recover';
+const [requestedAction,target,baseline]=cardBridgeRecoveryEntry?['recover',CARD_RECOVERY_TARGET,CARD_RECOVERY_BASELINE]:chatEntry?[process.argv[2],CHAT_TARGET,CHAT_BASELINE]:navigationEntry?[process.argv[2],NAVIGATION_TARGET,NAVIGATION_BASELINE]:startupEntry?[process.argv[2],STARTUP_TARGET,STARTUP_BASELINE]:process.argv.slice(2);
 const action=['stage-booking-reviewed-candidate','stage-application'].includes(requestedAction)?'stage':requestedAction;
 const envBase={...process.env,PM2_HOME:'/root/.pm2'};
 const read=p=>readFileSync(p,'utf8'),hash=v=>createHash('sha256').update(v).digest('hex');
@@ -671,7 +673,7 @@ function applicationReleaseClosure(releaseTarget,releaseBaseline){
 }
 function assertApplicationExecutionSource(){
  const directory=fileURLToPath(new URL('..',controllerModuleUrl)).replace(/\/$/,'');
- const retained=reviewedNavigationApplicationSource()??reviewedStartupApplicationSource()??reviewedChatApplicationSource();
+ const retained=reviewedNavigationApplicationSource()??reviewedStartupApplicationSource()??reviewedChatApplicationSource()??reviewedCardBridgeSource();
  if(retained){if(retained.target!==target||directory!==retained.tool.directory)fail('application_release_execution_source');return inspectPinnedExecutionSource({revision:retained.toolRevision,directory});}
  if(directory!==`/var/lib/faolla-online-code/${target}`)fail('application_release_execution_source');
  return inspectPinnedExecutionSource({revision:target,directory});
@@ -1145,7 +1147,9 @@ async function resumeBookingStage(s,probeRecovery=false){
  }catch(error){writeFileSync(`${audit}-failure.json`,JSON.stringify({toolRevision:tool.revision,error:error.message,failedAt:new Date().toISOString()}),{flag:'wx',mode:0o600});throw error;}
 }
 export async function recoverApplicationPublicationUnderLock(lock){
- if(process.platform!=='linux'||process.getuid?.()!==0||process.argv[1]!==`/var/lib/faolla-online-code/${target}/scripts/application-release-publish.mjs`||requestedAction!=='recover')fail('application_release_recovery_invocation');
+ const bridge=cardBridgeRecoveryEntry?reviewedCardBridgeSource():null;
+ const recoverEntry=bridge?`${bridge.tool.directory}/scripts/application-release-card-bridge-publish.mjs`:`/var/lib/faolla-online-code/${target}/scripts/application-release-publish.mjs`;
+ if(process.platform!=='linux'||process.getuid?.()!==0||process.argv[1]!==recoverEntry||requestedAction!=='recover'||(cardBridgeRecoveryEntry&&!bridge))fail('application_release_recovery_invocation');
  assertApplicationExecutionSource();
  const manifest=JSON.parse(sourceGit(app,['show',target+':'+APPLICATION_RELEASE_MANIFEST]));
  const recoveryBaseline=manifest.baseline;
@@ -1164,7 +1168,7 @@ export async function recoverApplicationPublicationUnderLock(lock){
  if(s.status==='active'&&JSON.parse(safeFile(activeFile)).target===target){
   if(s.applicationCompletion?.status==='completed')return{kind:'ordinary-application-completed-scope-recovered-without-replay',target,actualTarget:target,proof:await observeApplicationRelease(target),mailEnabled:false};
   try{
-   const proof=await withReviewedApplicationExecution({target,baseline:s.baseline,lock},()=>finishApplicationRelease(s,lock));
+   const proof=bridge?await finishApplicationRelease(s,lock):await withReviewedApplicationExecution({target,baseline:s.baseline,lock},()=>finishApplicationRelease(s,lock));
    return{kind:'ordinary-application-recovery-kept-completed-release',target,actualTarget:target,proof,mailEnabled:false};
   }catch(error){
    // Only a complete retained history can support fallback. A complete tail
@@ -1309,7 +1313,14 @@ if(action==='database-booking-formal-backup'&&(process.argv.slice(2).length!==2|
 if(action==='resume-login-stage'&&process.argv.slice(2).length!==2)fail('invalid_online_invocation');
 if(target===LOGIN_UNBUILT_REPAIR.target&&['finish-stage','resume-booking-stage','resume-booking-probe-stage','retry-static'].includes(action))fail('merchant_login_unbuilt_use_reviewed_resume');
 const applicationProfileSelected=requestedAction==='stage-application'||existsSync(stateFile)&&JSON.parse(safeFile(stateFile)).lane===APPLICATION_RELEASE_LANE;
-const publicationLocks=applicationProfileSelected?work=>withApplicationPublicationLocks({target,action:requestedAction},work):withOnlineRetentionLocks;
+const executingDirectory=fileURLToPath(new URL('..',controllerModuleUrl)).replace(/\/$/,'');
+const cardBridge=applicationProfileSelected&&target===CARD_RECOVERY_TARGET&&executingDirectory!==`/var/lib/faolla-online-code/${target}`
+ ?await inspectReviewedCardRecoverySource():null;
+const publicationLocks=(()=>{
+ if(cardBridge)return work=>withApplicationPublicationLocks({target,action:requestedAction,cardBridge},work);
+ const publicationLocks=applicationProfileSelected?work=>withApplicationPublicationLocks({target,action:requestedAction},work):withOnlineRetentionLocks;
+ return publicationLocks;
+})();
 try{await publicationLocks(async heldLock=>{
 const execute=async()=>{
 privateDirectory(root);
@@ -1318,10 +1329,12 @@ try{
  if(action==='stage'){
   if(!/^[a-f0-9]{40}$/.test(baseline??'')||existsSync(stateFile))fail('existing_or_invalid_stage');
   const bookingReviewedStage=requestedAction==='stage-booking-reviewed-candidate'?verifyBookingReviewedStage():null;
-  if(!bookingReviewedStage&&run('git',['rev-parse','origin/main'],{cwd:app}).trim()!==target)fail('target_not_main');
+  if(cardBridge){
+   if(run('git',['rev-parse','origin/main'],{cwd:app}).trim()!==cardBridge.toolRevision)fail('card_bridge_tool_not_main');
+  }else if(!bookingReviewedStage&&run('git',['rev-parse','origin/main'],{cwd:app}).trim()!==target)fail('target_not_main');
   run('git',['merge-base','--is-ancestor',baseline,target],{cwd:app});
   const applicationClosure=requestedAction==='stage-application'?applicationReleaseClosure(target,baseline):null;
-  if(applicationClosure){assertApplicationExecutionSource();const authority=reviewedApplicationExecution(target,target);if(!authority)fail('application_release_review_required');assertReviewFresh(authority.review,target);}
+  if(applicationClosure){assertApplicationExecutionSource();const authority=reviewedApplicationExecution(target,target);if(!authority)fail('application_release_review_required');assertReviewFresh(authority.review,authority.reviewedRevision??target);}
   const lane=applicationClosure?APPLICATION_RELEASE_LANE:bookingReviewedStage?(bookingPublicationClosure(target,baseline),BOOKING_RELEASE_LANE):onlinePublicationLane(run('git',['diff','--name-only',baseline,target],{cwd:app}).trim().split('\n'));
   const bookingClosureSha256=lane===BOOKING_RELEASE_LANE?bookingPublicationClosure(target,baseline):null;
   if(lane==='attendance'&&baseline!==ATTENDANCE_RELEASE_SCOPE.baseline)fail('attendance_live_baseline_invalid');
@@ -1765,6 +1778,7 @@ try{
 }catch(error){console.error(error.message);process.exitCode=1;}
 };
 const applicationProfile=requestedAction==='stage-application'||existsSync(stateFile)&&JSON.parse(safeFile(stateFile)).lane===APPLICATION_RELEASE_LANE;
+if(applicationProfile&&cardBridge)return withReviewedCardBridgeExecution({lock:heldLock,source:cardBridge},execute);
 if(applicationProfile)return withReviewedApplicationExecution({target,baseline:action==='stage'?baseline:JSON.parse(safeFile(stateFile)).baseline,lock:heldLock},execute);
 return execute();
 });}catch(error){console.error(error.message);process.exitCode=1;}

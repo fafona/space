@@ -79,12 +79,25 @@ function retainedBuildProof(history,target){
  throw Error('host_reboot_website_build_binding');
 }
 export async function reconcileApplicationHostBoot(){
- need(process.platform==='linux'&&process.getuid?.()===0&&process.execPath==='/usr/bin/node'&&source==='/var/lib/faolla-online-code/'+revision&&/^[a-f0-9]{40}$/.test(revision)&&process.cwd()===source&&process.argv.length===3&&process.argv[1]===source+'/scripts/application-release-host-reboot.mjs'&&process.argv[2]==='reconcile','invocation');
+ const bridge=process.argv[2]==='card-bridge-preflight';
+ need(process.platform==='linux'&&process.getuid?.()===0&&process.execPath==='/usr/bin/node'&&source==='/var/lib/faolla-online-code/'+revision&&/^[a-f0-9]{40}$/.test(revision)&&process.cwd()===source&&process.argv.length===3&&process.argv[1]===source+'/scripts/application-release-host-reboot.mjs'&&(process.argv[2]==='reconcile'||bridge),'invocation');
+ let candidate=null;
+ if(bridge){const {inspectReviewedCardRecoverySource}=await import('./application-release-card-recovery-source.mjs');candidate=await inspectReviewedCardRecoverySource();}
  return withPinnedFormalPm2Process(async verifyDaemon=>{
-  const review=await collectRemoteReleaseReview(revision),inventory=inspectPinnedExecutionSource({revision,directory:source});assertReviewFresh(review,revision);
-  const manifest=JSON.parse(fs.readFileSync(source+'/'+APPLICATION_RELEASE_MANIFEST,'utf8'));
+  const review=candidate?.review??await collectRemoteReleaseReview(revision),inventory=candidate?.application??inspectPinnedExecutionSource({revision,directory:source});assertReviewFresh(review,revision);
+  const manifest=JSON.parse(fs.readFileSync((candidate?.application.directory??source)+'/'+APPLICATION_RELEASE_MANIFEST,'utf8'));
   assertApplicationReleaseManifest(manifest,{baseline:manifest.baseline,baselineRows:parseSourceTree(sourceGit('/www/wwwroot/merchant-space',['ls-tree','-r','-z',manifest.baseline])),targetRows:inventory.rows});assertRecordedSchemaDatabase(manifest);
   return deployLock(async fd=>{
+   if(candidate){
+    const {readCardRetirementClosure}=await import('./application-release-card-standby-recovery-policy.mjs');
+    readCardRetirementClosure(revision);
+    verifyDaemon();ownedReleasePath(ROOT,{directory:true,privateMode:true});const directory=ROOT+'/'+boot();
+    need(!exists(directory)||exists(directory+'/completed.json'),'card_bridge_boot_unsettled');
+    const history=readOnlineRetentionHistory(),actual=physical(),active=read(RELEASE+'/active.json');
+    const stable=inspectOnlineRetentionWindow({history,actualActive:active,current:actual.processes});
+    need(stable.phase==='stable'&&stable.active.target===candidate.baseline,'card_bridge_boot_unsettled');
+    return{kind:'host-boot-stable',changed:false};
+   }
    verifyDaemon();privateDirectory(ROOT);const directory=ROOT+'/'+boot();
    if(!exists(directory)||exists(directory+'/completed.json')){
     const history=readOnlineRetentionHistory(),actual=physical(),active=read(RELEASE+'/active.json');
