@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createDefaultMerchantPermissionConfig, createDefaultMerchantContactVisibility,
   createDefaultMerchantSortConfig } from "@/data/platformControlStore";
+import { createDefaultMerchantBusinessCardDraft } from "./merchantBusinessCards";
 import { buildPlatformMerchantSnapshotBlocks, readPlatformMerchantSnapshotFromBlocks,
   PLATFORM_MERCHANT_SNAPSHOT_SLUG as PRIMARY, PLATFORM_MERCHANT_SNAPSHOT_HISTORY_SLUG as HISTORY,
   PLATFORM_MERCHANT_SNAPSHOT_BACKUP_SLUG as BACKUP, PLATFORM_MERCHANT_SNAPSHOT_HISTORY_BACKUP_SLUG as HISTORY_BACKUP,
@@ -97,6 +98,24 @@ test("strict snapshot retains history-only stored payloads even when their direc
   const saved = await savePlatformMerchantSnapshot(mock.client, incoming, { requireAllWrites: true });
   assert.equal(saved.error, null); assert.equal(saved.payload?.snapshot.length, 0);
   assert.equal(saved.payload?.merchantConfigHistoryBySiteId["10000000"]?.[0].id, "old-history");
+});
+
+test("strict restore can reapply an already backed-up duration in the compatibility build", async () => {
+  const savedBackup = fixture();
+  savedBackup.snapshot[0].businessCards = [{
+    ...createDefaultMerchantBusinessCardDraft({}),
+    id: "restored-card", createdAt: "2026-09-08T00:00:00.000Z",
+    imageUrl: "https://example.com/card.webp", targetUrl: "",
+    contactIntroImageUrl: "https://example.com/intro.webp",
+    contactIntroImageEffect: "fade", contactIntroImageEffectDurationMs: 2000,
+  }];
+  const mock = store();
+  const result = await savePlatformMerchantSnapshot(mock.client, savedBackup, { requireAllWrites: true });
+  assert.equal(result.error, null);
+  for (const slug of [PRIMARY, HISTORY, BACKUP, HISTORY_BACKUP]) {
+    const stored = readPlatformMerchantSnapshotFromBlocks(mock.rows.find((row) => row.slug === slug)?.blocks);
+    assert.equal(stored?.snapshot[0]?.businessCards?.[0]?.contactIntroImageEffectDurationMs, 2000);
+  }
 });
 
 for (const slug of [PRIMARY, HISTORY, BACKUP, HISTORY_BACKUP, ARCHIVE, ARCHIVE_BACKUP]) {

@@ -20,6 +20,7 @@ import {
   type MerchantBusinessCardSharePayload,
 } from "@/lib/merchantBusinessCardShare";
 import { type MerchantAuthUserSummary } from "@/lib/merchantAuthIdentity";
+import { resolveMerchantBusinessCardIntroImageEffectDurationForWrite } from "@/lib/merchantBusinessCardIntroImageEffect";
 import { readPersonalAccountServiceConfigFromMetadata } from "@/lib/personalAccountServiceConfig";
 import {
   normalizeMerchantBusinessCardContactFieldOrder,
@@ -79,6 +80,7 @@ type BusinessCardShareRequestBody = {
   introImageUrl?: unknown;
   introImageDurationSeconds?: unknown;
   introImageEffect?: unknown;
+  introImageEffectDurationMs?: unknown;
   introMusicUrl?: unknown;
   backgroundMusicUrl?: unknown;
   contactPageSectionOrder?: unknown;
@@ -125,6 +127,11 @@ type PublicStorageClient = PlatformMerchantSnapshotStoreClient & {
 type StoredShareManifest = MerchantBusinessCardSharePayload & {
   ownerMerchantId?: string;
 };
+
+type StoredShareManifestRead =
+  | { state: "present"; manifest: StoredShareManifest }
+  | { state: "absent" }
+  | { state: "unavailable" };
 
 type ShareActorContext =
   | {
@@ -227,6 +234,29 @@ export function resolveBusinessCardShareContactActionManifestFields(
   return {
     ...(showContactSaveButton !== undefined ? { showContactSaveButton } : {}),
     ...(showContactWebsiteButton !== undefined ? { showContactWebsiteButton } : {}),
+  };
+}
+
+export function resolveBusinessCardShareIntroImageManifestFields(
+  payload: MerchantBusinessCardSharePayload | null,
+  previousOwnedManifest?: MerchantBusinessCardSharePayload | null,
+) {
+  if (!payload?.introImageUrl) return {};
+  const toIntro = (value: MerchantBusinessCardSharePayload) => ({
+    imageUrl: value.introImageUrl,
+    videoUrl: value.introVideoUrl,
+    effect: value.introImageEffect,
+    durationMs: value.introImageEffectDurationMs,
+  });
+  const durationMs = resolveMerchantBusinessCardIntroImageEffectDurationForWrite(
+    toIntro(payload),
+    previousOwnedManifest ? toIntro(previousOwnedManifest) : null,
+  );
+  return {
+    introImageUrl: payload.introImageUrl,
+    introImageDurationSeconds: payload.introImageDurationSeconds,
+    ...(payload.introImageEffect === undefined ? {} : { introImageEffect: payload.introImageEffect }),
+    ...(durationMs === undefined ? {} : { introImageEffectDurationMs: durationMs }),
   };
 }
 
@@ -358,6 +388,116 @@ async function loadStoredShareManifest(shareKey: string, preferredOrigin: string
   return latest ?? candidates[0] ?? null;
 }
 
+function isAuthoritativeManifestMiss(status: number, body: Record<string, unknown>) {
+  if (status !== 404 && status !== 400) return false;
+  const code = body.code ?? body.error;
+  if (status === 404 && (code === "NoSuchKey" || code === "NoSuchBucket")) return true;
+  return (body.statusCode === "404" || body.statusCode === 404) &&
+    (body.message === "Object not found" || body.message === "Bucket not found");
+}
+
+async function readBoundedManifestJson(response: Response): Promise<Record<string, unknown>> {
+  if (!response.body) throw new Error("manifest_read_unavailable");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  const limit = 128 * 1024;
+  let bytes = 0;
+  let text = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > limit) throw new Error("manifest_read_unavailable");
+      text += decoder.decode(value, { stream: true });
+    }
+    const body: unknown = JSON.parse(text + decoder.decode());
+    if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("manifest_read_unavailable");
+    return body as Record<string, unknown>;
+  } finally {
+    void reader.cancel().catch(() => undefined);
+  }
+}
+
+export async function loadStoredShareManifestForMutation(
+  input: { supabaseUrl: string; serviceRoleKey: string; shareKey: string; preferredOrigin: string },
+  { fetchImpl = fetch, timeoutMs = 3500 }: { fetchImpl?: typeof fetch; timeoutMs?: number } = {},
+): Promise<StoredShareManifestRead> {
+  const objectPath = buildMerchantBusinessCardShareManifestObjectPath(input.shareKey);
+  if (!objectPath || !input.serviceRoleKey) return { state: "unavailable" };
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const base = new URL(input.supabaseUrl);
+    if (!["http:", "https:"].includes(base.protocol) || base.username || base.password || base.search || base.hash) {
+      return { state: "unavailable" };
+    }
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new Error("manifest_read_unavailable"));
+      }, timeoutMs);
+    });
+    const reads = BUCKET_CANDIDATES.map(async (bucket): Promise<StoredShareManifest | null> => {
+      // Use the same configured Storage authority as the writer. Authenticated
+      // object GETs must not inherit the public image CDN's long retention.
+      const url = new URL(base);
+      url.pathname = `${base.pathname.replace(/\/+$/, "")}/storage/v1/object/${bucket}/${objectPath}`;
+      url.searchParams.set("_ts", String(Date.now()));
+      const response = await fetchImpl(url, {
+        method: "GET",
+        headers: {
+          apikey: input.serviceRoleKey,
+          authorization: `Bearer ${input.serviceRoleKey}`,
+          "cache-control": "no-store, no-cache",
+        },
+        cache: "no-store",
+        credentials: "omit",
+        redirect: "error",
+        signal: controller.signal,
+      });
+      if (response.status !== 200 && response.status !== 400 && response.status !== 404) {
+        void response.body?.cancel().catch(() => undefined);
+        throw new Error("manifest_read_unavailable");
+      }
+      const body = await readBoundedManifestJson(response);
+      if (!response.ok) {
+        if (isAuthoritativeManifestMiss(response.status, body)) return null;
+        throw new Error("manifest_read_unavailable");
+      }
+      const manifest = normalizeStoredShareManifest(body, input.preferredOrigin);
+      if (!manifest || (Object.hasOwn(body, "ownerMerchantId") && !manifest.ownerMerchantId) ||
+        (Object.hasOwn(body, "introImageEffectDurationMs") && manifest.introImageEffectDurationMs === undefined)) {
+        throw new Error("manifest_read_unavailable");
+      }
+      return manifest;
+    });
+    const copies = await Promise.race([Promise.all(reads), deadline]);
+    const existing = copies.filter((copy): copy is StoredShareManifest => copy !== null);
+    if (existing.length === 0) return { state: "absent" };
+    const owners = new Set(existing.flatMap((copy) => copy.ownerMerchantId ? [copy.ownerMerchantId] : []));
+    if (owners.size > 1) return { state: "unavailable" };
+    const versionTime = (copy: StoredShareManifest) => Date.parse(copy.updatedAt ?? "");
+    const dated = existing.filter((copy) => Number.isFinite(versionTime(copy)));
+    const newest = dated.reduce<StoredShareManifest | undefined>((latest, copy) =>
+      !latest || versionTime(copy) > versionTime(latest) ? copy : latest, undefined) ?? existing[0]!;
+    const sameVersion = JSON.stringify(newest);
+    if (existing.some((copy) =>
+      // An undated or equally recent copy cannot safely be treated as stale.
+      (!Number.isFinite(versionTime(copy)) || versionTime(copy) === versionTime(newest)) &&
+      JSON.stringify(copy) !== sameVersion)) {
+      return { state: "unavailable" };
+    }
+    if (owners.size > 0 && !newest.ownerMerchantId) return { state: "unavailable" };
+    return { state: "present", manifest: newest };
+  } catch {
+    return { state: "unavailable" };
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
+}
+
 export function isStorageObjectMissingError(message: string) {
   return /not found|does not exist|no such object|status code 404|resource was not found/i.test(
     normalizeText(message),
@@ -476,6 +616,7 @@ function buildSnapshotCardSharePayload(card: MerchantBusinessCardAsset, preferre
       introImageUrl: normalizeText(card.contactIntroImageUrl),
       introImageDurationSeconds: card.contactIntroImageDurationSeconds,
       introImageEffect: card.contactIntroImageEffect,
+      introImageEffectDurationMs: card.contactIntroImageEffectDurationMs,
       introMusicUrl: normalizeText(card.contactIntroMusicUrl),
       backgroundMusicUrl: normalizeText(card.contactBackgroundMusicUrl),
       contactPageSectionOrder: card.contactPageSectionOrder,
@@ -728,6 +869,7 @@ export async function POST(request: Request) {
           ? body.introImageDurationSeconds
           : undefined,
       introImageEffect: body?.introImageEffect,
+      introImageEffectDurationMs: body?.introImageEffectDurationMs,
       introMusicUrl,
       backgroundMusicUrl,
       contactPageSectionOrder: Array.isArray(body?.contactPageSectionOrder)
@@ -762,7 +904,16 @@ export async function POST(request: Request) {
       detectSessionInUrl: false,
     },
   }) as unknown as PublicStorageClient;
-  const existingManifest = await loadStoredShareManifest(shareKey, request.url);
+  const storedManifest = await loadStoredShareManifestForMutation({
+    supabaseUrl,
+    serviceRoleKey,
+    shareKey,
+    preferredOrigin: request.url,
+  });
+  if (storedManifest.state === "unavailable") {
+    return jsonError(503, "share_manifest_read_unavailable");
+  }
+  const existingManifest = storedManifest.state === "present" ? storedManifest.manifest : null;
   const existingOwnerMerchantId =
     existingManifest?.ownerMerchantId ||
     (await findSnapshotShareOwnerMerchantId(supabase, {
@@ -794,15 +945,12 @@ export async function POST(request: Request) {
       ? { detailImageOpacity: normalizedPayload.detailImageOpacity }
       : {}),
     ...(introVideoUrl ? { introVideoUrl, ...(introPosterUrl ? { introPosterUrl } : {}), introVideoMuted } : {}),
-    ...(normalizedPayload?.introImageUrl
-      ? {
-          introImageUrl: normalizedPayload.introImageUrl,
-          introImageDurationSeconds: normalizedPayload.introImageDurationSeconds,
-          ...(normalizedPayload.introImageEffect !== undefined
-            ? { introImageEffect: normalizedPayload.introImageEffect }
-            : {}),
-        }
-      : {}),
+    // The existing manifest was read by this exact key, and its resolved
+    // owner was authorized above. Do not retain duration for an ownerless card.
+    ...resolveBusinessCardShareIntroImageManifestFields(
+      normalizedPayload,
+      existingOwnerMerchantId ? existingManifest : null,
+    ),
     ...(normalizedPayload?.introMusicUrl ? { introMusicUrl: normalizedPayload.introMusicUrl } : {}),
     ...(normalizedPayload?.backgroundMusicUrl
       ? { backgroundMusicUrl: normalizedPayload.backgroundMusicUrl }

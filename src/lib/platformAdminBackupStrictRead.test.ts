@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { normalizePlatformState } from "@/data/platformControlStore";
+import { createSite, normalizePlatformState } from "@/data/platformControlStore";
+import { createDefaultMerchantBusinessCardDraft } from "./merchantBusinessCards";
 import { PLATFORM_ADMIN_BACKUP_READ_UNAVAILABLE, readPlatformAdminBackupBlocksStrict } from "./platformAdminBackupStrictRead";
 import { createPlatformAdminDataBackupHandlers } from "./platformAdminDataBackupRoute";
 import { buildPlatformAdminDataBackupBlocks, createPlatformAdminDataBackupEntry,
@@ -9,7 +10,8 @@ import { loadStoredPlatformAdminDataBackups, type PlatformAdminDataBackupStoreCl
 import { buildPlatformMerchantConfigArchiveBlocks, PLATFORM_MERCHANT_CONFIG_ARCHIVE_SLUG,
   PLATFORM_MERCHANT_CONFIG_ARCHIVE_BACKUP_SLUG } from "./platformMerchantConfigArchive";
 import { loadStoredPlatformMerchantConfigArchive, type PlatformMerchantConfigArchiveStoreClient } from "./platformMerchantConfigArchiveStore";
-import { buildPlatformMerchantSnapshotBlocks, PLATFORM_MERCHANT_SNAPSHOT_SLUG, PLATFORM_MERCHANT_SNAPSHOT_BACKUP_SLUG,
+import { buildPlatformMerchantSnapshotBlocks, buildPlatformMerchantSnapshotPayloadFromState,
+  PLATFORM_MERCHANT_SNAPSHOT_SLUG, PLATFORM_MERCHANT_SNAPSHOT_BACKUP_SLUG,
   PLATFORM_MERCHANT_SNAPSHOT_HISTORY_SLUG, PLATFORM_MERCHANT_SNAPSHOT_HISTORY_BACKUP_SLUG } from "./platformMerchantSnapshot";
 import { loadStoredPlatformMerchantSnapshot, type PlatformMerchantSnapshotStoreClient } from "./platformMerchantSnapshotStore";
 import { buildPlatformSupportInboxBlocks, PLATFORM_SUPPORT_INBOX_SLUG } from "./platformSupportInbox";
@@ -310,6 +312,33 @@ test("POST stores only documented account summaries without truncating legitimat
   assert.equal(stored.backups[0].snapshot.merchantAccounts[0].publishedBytes, 12_000_001);
   assert.equal(stored.backups[0].snapshot.merchantAccounts[0].visits.total, 3_000_005);
   assert.doesNotMatch(JSON.stringify([...f.rows]), /PRIVATE-EXCLUDED|profileSnapshot|personalServiceConfig/);
+});
+
+test("backup POST accepts but cannot introduce effect duration in a client platform state", async () => {
+  const f = fixture();
+  const state = structuredClone(f.entry.snapshot.platformState);
+  const site = { ...createSite({ tenantId: "synthetic-tenant", name: "Synthetic", domain: "synthetic",
+    categoryId: "synthetic-category", categoryName: "Synthetic", featurePackage: "basic" }), id: "10000000" };
+  state.sites = [site];
+  const card = { ...createDefaultMerchantBusinessCardDraft({}), id: "synthetic-card",
+    createdAt: "2026-09-08T00:00:00.000Z", imageUrl: "https://example.com/card.webp",
+    targetUrl: "", contactIntroImageEffect: "fade" as const,
+    contactIntroImageUrl: "https://example.com/intro.webp", contactIntroImageEffectDurationMs: 2000 };
+  site.businessCards = [card];
+  const stored = buildPlatformMerchantSnapshotPayloadFromState(state);
+  f.rows.set(PLATFORM_MERCHANT_SNAPSHOT_SLUG, JSON.parse(JSON.stringify(buildPlatformMerchantSnapshotBlocks(stored))));
+  site.businessCards = [
+    { ...card, contactIntroImageEffectDurationMs: 3000 },
+    { ...card, id: "synthetic-new-card" },
+  ];
+  const handlers = createPlatformAdminDataBackupHandlers({ authorize: async () => true, createClient: () => f.client });
+  const response = await handlers.POST(request("POST", { source: "manual", platformState: state, merchantAccounts: [] }));
+  assert.equal(response.status, 200);
+  const read = await loadStoredPlatformAdminDataBackups(f.client, { strict: true });
+  assert.deepEqual(read.backups[0].snapshot.platformState.sites.find((row) => row.id === site.id)?.businessCards
+    ?.map((row) => row.contactIntroImageEffectDurationMs), [2000, undefined]);
+  assert.equal(read.backups[0].snapshot.merchantSnapshot?.snapshot.find((row) => row.id === site.id)?.businessCards
+    ?.[0]?.contactIntroImageEffectDurationMs, 2000);
 });
 
 test("POST rejects unrecognized account fields instead of silently stripping future snapshot content", async () => {

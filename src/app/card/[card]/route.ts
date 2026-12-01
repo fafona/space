@@ -27,7 +27,9 @@ import {
 import { buildOriginScopedCacheKey, resolveConfiguredPublicRequestOrigin } from "@/lib/requestOrigin";
 import {
   MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_CSS,
+  MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_MIN_FULLY_VISIBLE_MS,
   normalizeMerchantBusinessCardIntroImageEffect,
+  normalizeMerchantBusinessCardIntroImageEffectDurationMs,
   type MerchantBusinessCardIntroImageEffect,
 } from "@/lib/merchantBusinessCardIntroImageEffect";
 import {
@@ -244,16 +246,21 @@ function normalizeContactCardIntroImageUrl(value: string | undefined, origin: st
 function resolveContactCardIntroImageEffect(input: {
   imageUrl: string;
   effect?: MerchantBusinessCardIntroImageEffect;
-  snapshots: readonly (Pick<MerchantBusinessCardAsset, "contactIntroImageUrl" | "contactIntroImageEffect"> | null | undefined)[];
+  durationMs?: number;
+  snapshots: readonly (Pick<MerchantBusinessCardAsset, "contactIntroImageUrl" | "contactIntroImageEffect" | "contactIntroImageEffectDurationMs"> | null | undefined)[];
   origin: string;
-}): MerchantBusinessCardIntroImageEffect {
-  if (!input.imageUrl) return "none";
-  if (input.effect !== undefined) return normalizeMerchantBusinessCardIntroImageEffect(input.effect);
-  // A missing setting in a legacy manifest can inherit only from the same image.
-  const sameImage = input.snapshots.find(
+}): { effect: MerchantBusinessCardIntroImageEffect; durationMs?: number } {
+  if (!input.imageUrl) return { effect: "none" };
+  // Keep the effect and its timing together. A legacy manifest without an
+  // effect can inherit only from a snapshot with the same image.
+  const sameImage = input.effect === undefined ? input.snapshots.find(
     (card) => card && normalizeContactCardIntroImageUrl(card.contactIntroImageUrl, input.origin) === input.imageUrl,
+  ) : undefined;
+  const effect = normalizeMerchantBusinessCardIntroImageEffect(input.effect ?? sameImage?.contactIntroImageEffect);
+  const durationMs = effect === "none" ? undefined : normalizeMerchantBusinessCardIntroImageEffectDurationMs(
+    sameImage ? sameImage.contactIntroImageEffectDurationMs : input.durationMs,
   );
-  return normalizeMerchantBusinessCardIntroImageEffect(sameImage?.contactIntroImageEffect);
+  return durationMs === undefined ? { effect } : { effect, durationMs };
 }
 
 function deriveIntroPosterUrlFromVideoUrl(value: string) {
@@ -2546,6 +2553,7 @@ function buildSharePayloadFromSnapshotMatch(
       introImageUrl: normalizeText(card.contactIntroImageUrl),
       introImageDurationSeconds: card.contactIntroImageDurationSeconds,
       introImageEffect: card.contactIntroImageEffect,
+      introImageEffectDurationMs: card.contactIntroImageEffectDurationMs,
       introMusicUrl: normalizeText(card.contactIntroMusicUrl),
       backgroundMusicUrl: normalizeText(card.contactBackgroundMusicUrl),
       contactPageSectionOrder: card.contactPageSectionOrder,
@@ -3005,6 +3013,7 @@ function buildShareCardHtml(input: {
   introImageUrl?: string;
   introImageDurationSeconds?: number;
   introImageEffect?: MerchantBusinessCardIntroImageEffect;
+  introImageEffectDurationMs?: number;
   introMusicUrl?: string;
   backgroundMusicUrl?: string;
   contactPageSectionOrder?: MerchantBusinessCardContactSectionKey[];
@@ -3056,6 +3065,9 @@ function buildShareCardHtml(input: {
   const introVideoUrl = input.introVideoUrl ? escapeHtml(resolveIntroPlaybackVideoUrl(input.introVideoUrl)) : "";
   const introImageUrl = !introVideoUrl && input.introImageUrl ? escapeHtml(input.introImageUrl) : "";
   const introImageEffect = introImageUrl ? normalizeMerchantBusinessCardIntroImageEffect(input.introImageEffect) : "none";
+  const introImageEffectDurationMs = introImageEffect === "none"
+    ? undefined
+    : normalizeMerchantBusinessCardIntroImageEffectDurationMs(input.introImageEffectDurationMs);
   const introPosterUrl = introVideoUrl
     ? input.introPosterUrl ? escapeHtml(input.introPosterUrl) : contentImageUrl || previewImageUrl
     : "";
@@ -3896,12 +3908,24 @@ function buildShareCardHtml(input: {
       };
       overlay.querySelector("[data-intro-skip]")?.addEventListener("click", closeIntro);
       image.addEventListener("error", closeIntro, { once: true });
+      ${introImageEffectDurationMs !== undefined ? `const defaultCloseDeadline = window.performance.now() + ${introImageDurationSeconds * 1000};` : ""}
       timer = window.setTimeout(closeIntro, ${introImageDurationSeconds * 1000});
       ${introImageEffect !== "none" ? `
+      let animationStarted = false;
       const startImageEffect = () => {
-        if (!closed && image.naturalWidth > 0) {
-          image.setAttribute("data-intro-image-effect", ${serializeInlineScriptValue(introImageEffect)});
-        }
+        if (closed || animationStarted || !image.naturalWidth) return;
+        animationStarted = true;
+        ${introImageEffectDurationMs !== undefined ? `
+        image.setAttribute("data-intro-effect-duration-ms", "${introImageEffectDurationMs}");
+        if (window.matchMedia?.("(prefers-reduced-motion: no-preference)")?.matches) {
+          const now = window.performance.now();
+          const minVisibleDelay = ${introImageEffectDurationMs + MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_MIN_FULLY_VISIBLE_MS};
+          if (now < defaultCloseDeadline && now + minVisibleDelay > defaultCloseDeadline) {
+            window.clearTimeout(timer);
+            timer = window.setTimeout(closeIntro, minVisibleDelay);
+          }
+        }` : ""}
+        image.setAttribute("data-intro-image-effect", ${serializeInlineScriptValue(introImageEffect)});
       };
       image.addEventListener("load", startImageEffect, { once: true });
       if (image.complete) startImageEffect();` : ""}
@@ -4664,13 +4688,14 @@ export async function GET(
     normalizeText(payload.introImageUrl) || snapshotCard?.contactIntroImageUrl,
     publicOrigin,
   );
-  const introImageEffect = resolveContactCardIntroImageEffect({
+  const { effect: introImageEffect, durationMs: introImageEffectDurationMs } = resolveContactCardIntroImageEffect({
     imageUrl: introImageUrl,
     effect: payload.introImageEffect,
+    durationMs: payload.introImageEffectDurationMs,
     snapshots: [snapshotCard, websiteSnapshot?.card],
     origin: publicOrigin,
   });
-  const htmlVersion = `${payload.updatedAt ?? ""}|website:${websiteUrl}|contact-guide:v1|intro-image-effect:${introImageEffect}`;
+  const htmlVersion = `${payload.updatedAt ?? ""}|website:${websiteUrl}|contact-guide:v1|intro-image-effect:${introImageEffect}${introImageEffectDurationMs === undefined ? "" : `|intro-effect-ms:${introImageEffectDurationMs}`}`;
   const cachedHtml = introDebug
     ? ""
     : readCachedContactCardHtml(shareKey, requestOrigin, htmlVersion);
@@ -4764,6 +4789,7 @@ export async function GET(
     introImageUrl,
     introImageDurationSeconds,
     introImageEffect,
+    introImageEffectDurationMs,
     introMusicUrl,
     backgroundMusicUrl,
     targetUrl: payload.targetUrl,
@@ -4830,6 +4856,7 @@ export async function GET(
       introImageUrl: introImageUrl || undefined,
       introImageDurationSeconds,
       introImageEffect,
+      introImageEffectDurationMs,
       introMusicUrl: introMusicUrl || undefined,
       backgroundMusicUrl: backgroundMusicUrl || undefined,
       contactPageSectionOrder: payload.contactPageSectionOrder ?? snapshotCard?.contactPageSectionOrder,

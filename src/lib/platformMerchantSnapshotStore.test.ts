@@ -19,6 +19,7 @@ import {
   savePlatformMerchantSnapshot,
   type PlatformMerchantSnapshotStoreClient,
 } from "./platformMerchantSnapshotStore";
+import { createDefaultMerchantBusinessCardDraft } from "./merchantBusinessCards";
 
 type PageRow = {
   id: number;
@@ -308,6 +309,40 @@ function createMockSnapshotStore(
   return client;
 }
 
+async function assertCompatibilitySnapshotSaves() {
+  const previous = createPayload("revision-main");
+  const introCard = {
+    ...createDefaultMerchantBusinessCardDraft({}),
+    id: "stored-card", createdAt: "2026-04-01T00:00:00.000Z",
+    imageUrl: "https://example.com/card.webp", targetUrl: "",
+    contactIntroImageUrl: "https://example.com/intro.webp",
+    contactIntroImageEffect: "fade" as const, contactIntroImageEffectDurationMs: 1500,
+  };
+  previous.snapshot[0].businessCards = [introCard];
+  const client = createMockSnapshotStore([createStoredRow(1, PLATFORM_MERCHANT_SNAPSHOT_SLUG, previous)]);
+  const otherCard = { ...introCard, id: "new-card", contactIntroImageEffectDurationMs: 3000 };
+  const incoming = createPayload("revision-main");
+  incoming.snapshot[0].businessCards = [{ ...introCard, contactIntroImageEffectDurationMs: 3000 }, otherCard];
+  incoming.snapshot.push({ ...incoming.snapshot[0], id: "10000001", businessCards: [introCard] });
+
+  const first = await savePlatformMerchantSnapshot(client, incoming, { expectedRevision: previous.revision });
+  assert.equal(first.error, null);
+  for (const slug of [PLATFORM_MERCHANT_SNAPSHOT_SLUG, PLATFORM_MERCHANT_SNAPSHOT_BACKUP_SLUG,
+    PLATFORM_MERCHANT_SNAPSHOT_HISTORY_SLUG, PLATFORM_MERCHANT_SNAPSHOT_HISTORY_BACKUP_SLUG]) {
+    const stored = client.read(slug);
+    const ownSite = stored?.snapshot.find((site) => site.id === "10000000");
+    const otherSite = stored?.snapshot.find((site) => site.id === "10000001");
+    assert.equal(ownSite?.businessCards?.find((card) => card.id === introCard.id)?.contactIntroImageEffectDurationMs, 1500);
+    assert.equal(ownSite?.businessCards?.find((card) => card.id === otherCard.id)?.contactIntroImageEffectDurationMs, undefined);
+    assert.equal(otherSite?.businessCards?.[0]?.contactIntroImageEffectDurationMs, undefined);
+    assert.equal(otherSite?.chatBusinessCard?.contactIntroImageEffectDurationMs, undefined);
+  }
+  incoming.snapshot[0].businessCards = [{ ...introCard, contactIntroImageUrl: "https://example.com/replacement.webp" }];
+  const next = await savePlatformMerchantSnapshot(client, incoming, { expectedRevision: first.payload?.revision });
+  assert.equal(next.error, null);
+  assert.equal(next.payload?.snapshot.find((site) => site.id === "10000000")?.businessCards?.[0]?.contactIntroImageEffectDurationMs, undefined);
+}
+
 test("loadStoredPlatformMerchantSnapshot merges history from dedicated history snapshot rows", async () => {
   const client = createMockSnapshotStore([
     createStoredRow(1, PLATFORM_MERCHANT_SNAPSHOT_SLUG, createPayload("revision-main", 0)),
@@ -522,3 +557,5 @@ test("authoritative snapshot loading never falls back to a stale backup", async 
   assert.equal(primary.error, null);
   assert.equal(primary.payload?.revision, "revision-primary");
 });
+
+test("compatibility saves preserve only a stored duration for the same merchant, card and media", assertCompatibilitySnapshotSaves);

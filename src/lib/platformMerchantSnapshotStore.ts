@@ -15,6 +15,7 @@ import {
   PLATFORM_MERCHANT_SNAPSHOT_SLUG,
   buildPlatformMerchantSnapshotBlocks,
   createPlatformMerchantSnapshotRevision,
+  guardSnapshotCardIntroDurationsForWrite,
   mergePlatformMerchantConfigHistoryBySiteId,
   normalizePlatformMerchantSnapshotPayload,
   readPlatformMerchantSnapshotFromBlocks,
@@ -442,6 +443,7 @@ export async function savePlatformMerchantSnapshot(
     : payload;
   const payloadToPersist = normalizePlatformMerchantSnapshotPayload({
     ...payloadWithExisting,
+    snapshot: guardSnapshotCardIntroDurationsForWrite(payloadWithExisting.snapshot, existingPayload),
     revision: createPlatformMerchantSnapshotRevision(),
     merchantConfigHistoryBySiteId: mergePlatformMerchantConfigHistoryBySiteId(
       payloadWithExisting.merchantConfigHistoryBySiteId,

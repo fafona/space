@@ -1,8 +1,8 @@
 {
   "schemaVersion": 5,
   "kind": "reviewed-application-code-only-v1",
-  "baseline": "37854fc0ba8aebd923d6c189608304888fe40ae1",
-  "purpose": "Chat Enter to send, Ctrl Enter to insert a line break, and preserve the sender's own message text",
+  "baseline": "b938dcc3d9d4f77d967592b4e7bbd6192bbb5638",
+  "purpose": "Contact-card intro timing read and rollback compatibility without enabling new writes",
   "database": "unchanged",
   "dependencies": "unchanged",
   "environment": "inherit-protected",
@@ -10,27 +10,15 @@
   "backgroundTasks": "retain-certified-worker",
   "changes": [
     {
-      "file": "scripts/guest-chat-browser-acceptance.mjs",
+      "file": "scripts/business-card-opening-effects-browser-acceptance.mjs",
       "role": "verification",
       "before": [
         "100644",
-        "6a96ef944431d8ecff55a3f6268257e68f2c2cc3"
+        "e83766d3271df49a3b165d5ce30edd7de3e9225a"
       ],
       "after": [
         "100644",
-        "5f9d6d1894112be09088489a57c9f32ccc7fdc53"
-      ]
-    },
-    {
-      "file": "scripts/merchant-unified-conversation-owner-browser-acceptance.mjs",
-      "role": "verification",
-      "before": [
-        "100644",
-        "afeb75debb60614b50d7998e65bf85fe96958eef"
-      ],
-      "after": [
-        "100644",
-        "05b920ac1bc18ace785888aee96c72aba1fb309e"
+        "f16c0c7b380aab1f2a82edeabd82e85a218a388b"
       ]
     },
     {
@@ -38,11 +26,47 @@
       "role": "application",
       "before": [
         "100644",
-        "ff41745fee4356933cb98062260d02e4b87ac1f0"
+        "6904a540195240a5fd3a68797a6db53d711e4541"
       ],
       "after": [
         "100644",
-        "6904a540195240a5fd3a68797a6db53d711e4541"
+        "4c98c7df48f2d342d6354b0b0f3ead87a2eada8f"
+      ]
+    },
+    {
+      "file": "src/app/api/business-card-share/route-handler.ts",
+      "role": "application",
+      "before": [
+        "100644",
+        "aea4c6f2738e8e0b5706c6a0490ab72064536d26"
+      ],
+      "after": [
+        "100644",
+        "d8530378b01262f6d7ee0d3324876c76e5c257e2"
+      ]
+    },
+    {
+      "file": "src/app/api/business-card-share/route.test.ts",
+      "role": "verification",
+      "before": [
+        "100644",
+        "98428b38a6355d6ac07e4496e31429080e897762"
+      ],
+      "after": [
+        "100644",
+        "a0cc14e0971d8b77df0827ac0d0daed2fc981c1a"
+      ]
+    },
+    {
+      "file": "src/app/card/[card]/route.ts",
+      "role": "application",
+      "before": [
+        "100644",
+        "1ed1b0cdb672037beab107fbabf772e1666e2fa7"
+      ],
+      "after": [
+        "100644",
+        "70b6cf265a00d01059e89f83ed4fbd430b76c176"
       ]
     },
     {
@@ -50,11 +74,23 @@
       "role": "application",
       "before": [
         "100644",
-        "2bcdc2d8e4ed98a0521ca8b99b5c2069104b41bf"
+        "0fd4444d18d9f9275988d901cb7380adf9bd1e4b"
       ],
       "after": [
         "100644",
-        "0fd4444d18d9f9275988d901cb7380adf9bd1e4b"
+        "980884a19aba8931bec29f3e572eee06a3e01163"
+      ]
+    },
+    {
+      "file": "src/app/share/business-card/page.tsx",
+      "role": "application",
+      "before": [
+        "100644",
+        "83c81d65f59b1670b3e7c28304846dd36bb9eed9"
+      ],
+      "after": [
+        "100644",
+        "0ef23fdce45bf3129c89574c6105981cdd18afbd"
       ]
     },
     {
@@ -62,106 +98,315 @@
       "role": "application",
       "before": [
         "100644",
-        "1ad766514496ae4b240e9ba07ab9093f84340954"
-      ],
-      "after": [
-        "100644",
         "de246c79be491f2459472c437fb986fb62997076"
-      ]
-    },
-    {
-      "file": "src/components/enterprise/MerchantEmployeeConversationPanel.tsx",
-      "role": "application",
-      "before": [
-        "100644",
-        "d193360f3d0858791fa48127b16e6c59bacf21d8"
       ],
       "after": [
         "100644",
-        "d65dbc47188f5bdf959cb5c414ae60ba864d9674"
+        "a34b8092cc2c3ac865baeaa2ffbd5d6e8ef4d5d8"
       ]
     },
     {
-      "file": "src/components/service-center/ChatComposer.tsx",
+      "file": "src/components/admin/ChatBusinessCardDialog.tsx",
       "role": "application",
       "before": [
         "100644",
-        "d262ed88accf0eeef62210b8af9420568eda04c3"
+        "96692bc52a82d69c1a0b86633f794d5bdfd2247f"
       ],
       "after": [
         "100644",
-        "cec89d0804610c73f87e93f6ea83a06a0f215b2a"
+        "00a69699903a5e16b0e445af068bebed8dac6cfc"
       ]
     },
     {
-      "file": "src/components/service-center/GuestChatPanel.tsx",
+      "file": "src/components/admin/MerchantBusinessCardManager.tsx",
       "role": "application",
       "before": [
         "100644",
-        "ceca8b3633f1b52df75a113b0c9a13d1101024b7"
+        "9600bc3aeb8b8568ddcd54d764ad3ee024e2485e"
       ],
       "after": [
         "100644",
-        "d1a3a8fbb136a038f298e2376b36c8015e45e7e1"
+        "e57b97a42a62795929b5eefbab95156a368ec4e7"
       ]
     },
     {
-      "file": "src/components/service-center/GuestMessageContent.tsx",
+      "file": "src/components/business-card/BusinessCardMediaExperience.tsx",
       "role": "application",
       "before": [
         "100644",
-        "c9ce434e7da6b7efc1d4c1bfdad79a6f28f4dd13"
+        "1d3d58864c9bee7a8d4618f89c2177d0b460e568"
       ],
       "after": [
         "100644",
-        "2742bad2aa43ad7ba7b01125f5f29a2d4ab24766"
+        "b5cfacd66cce070c9aa74528843cceb1a4b9fe58"
       ]
     },
     {
-      "file": "src/components/support/ChatTranslation.tsx",
+      "file": "src/lib/domTranslations.ts",
       "role": "application",
       "before": [
         "100644",
-        "a640df759c9fcdcf3c5126fe1e21b12ed92bee97"
+        "4ebfb0f90a2a47aaf47f805ae4dbcb500f8cef97"
       ],
       "after": [
         "100644",
-        "e8e233d6a1626347fe329724cd2107af4df6af1c"
+        "2c45fdb41fb8f1fe98b7417eba2389f097f4e182"
       ]
     },
     {
-      "file": "src/components/support/SupportMessageContent.tsx",
-      "role": "application",
-      "before": [
-        "100644",
-        "1eeac52ae77c5d82bd979fd3cbff42451fc59767"
-      ],
-      "after": [
-        "100644",
-        "8d2f3c68035eb733877c673b7c138c66eb832cbb"
-      ]
-    },
-    {
-      "file": "src/lib/chatComposerKeyboard.test.ts",
+      "file": "src/lib/merchantBusinessCardIntroImageEffect.test.ts",
       "role": "verification",
-      "before": null,
+      "before": [
+        "100644",
+        "f3a011c04688976eae4f77232c2f5821f504a200"
+      ],
       "after": [
         "100644",
-        "95bdd43a865af3d566deedc455d9a7f1c9795df0"
+        "7bad3c4fa8f3b9e0f6690467915d3a0374ba64f2"
       ]
     },
     {
-      "file": "src/lib/chatComposerKeyboard.ts",
+      "file": "src/lib/merchantBusinessCardIntroImageEffect.ts",
       "role": "application",
-      "before": null,
+      "before": [
+        "100644",
+        "ef7f4a0679ba30862f403dc9426c4e86605a2c0b"
+      ],
       "after": [
         "100644",
-        "3844e540f28a06b29f986872f50bf34ddb4c34e7"
+        "ef0e52b2927c1e7f7123a7adf3060f59bdff55e7"
+      ]
+    },
+    {
+      "file": "src/lib/merchantBusinessCardIntroImageRendering.test.ts",
+      "role": "verification",
+      "before": [
+        "100644",
+        "4fa76cd588bc70342e69bb6528f63a168880c9c9"
+      ],
+      "after": [
+        "100644",
+        "8b02746cdd30f8d0bf23420da1579e85d2fa0577"
+      ]
+    },
+    {
+      "file": "src/lib/merchantBusinessCardShare.test.ts",
+      "role": "verification",
+      "before": [
+        "100644",
+        "6f922cedc9a400f0a0c6bada8c0b2bca2755e2cf"
+      ],
+      "after": [
+        "100644",
+        "f8778f0d80e30dec9b227799e4f48ceb079d8657"
+      ]
+    },
+    {
+      "file": "src/lib/merchantBusinessCardShare.ts",
+      "role": "application",
+      "before": [
+        "100644",
+        "45a9ae16f8474291440f1a4557778ffda093873d"
+      ],
+      "after": [
+        "100644",
+        "ba295b494c4498c339aa650aab6e638aa204e32d"
+      ]
+    },
+    {
+      "file": "src/lib/merchantBusinessCards.test.ts",
+      "role": "verification",
+      "before": [
+        "100644",
+        "1fd8cf7b4cf6a7569918d9753c0907b21ea8a7ef"
+      ],
+      "after": [
+        "100644",
+        "bdbf771a63ea79cb7725c8a7293f7c6eaf7b5051"
+      ]
+    },
+    {
+      "file": "src/lib/merchantBusinessCards.ts",
+      "role": "application",
+      "before": [
+        "100644",
+        "144f10058f21d55691d034eec0a5572fb33b0fcf"
+      ],
+      "after": [
+        "100644",
+        "e534481f59c23af237d059a76a59c649ac6c042b"
+      ]
+    },
+    {
+      "file": "src/lib/personalBusinessCardStore.test.ts",
+      "role": "verification",
+      "before": [
+        "100644",
+        "3096bc6dda416be03ba134b77e52e81365279724"
+      ],
+      "after": [
+        "100644",
+        "b897e36af8e54c3fe362491e56fd52aa2d2bfbaf"
+      ]
+    },
+    {
+      "file": "src/lib/personalBusinessCardStore.ts",
+      "role": "application",
+      "before": [
+        "100644",
+        "053f1a8906400d9d78515fb43650c9b21ef06c70"
+      ],
+      "after": [
+        "100644",
+        "f4cc66f67e5f332298f7701275c1dc21973c4ee2"
+      ]
+    },
+    {
+      "file": "src/lib/platformAdminBackupStrictRead.test.ts",
+      "role": "verification",
+      "before": [
+        "100644",
+        "3cf9d2251387c8e9a26e117d0ceeeb755385f1c7"
+      ],
+      "after": [
+        "100644",
+        "91c9c4b117d5167d031208a2332d4ace5d686cf9"
+      ]
+    },
+    {
+      "file": "src/lib/platformAdminBackupValidation.test.ts",
+      "role": "verification",
+      "before": [
+        "100644",
+        "5681b5170a5167b697bc197580df37cb3e24282e"
+      ],
+      "after": [
+        "100644",
+        "960d0d72e9d6e94c9506ecb42c3f66f14db8af53"
+      ]
+    },
+    {
+      "file": "src/lib/platformAdminBackupValidation.ts",
+      "role": "application",
+      "before": [
+        "100644",
+        "54741132c6320e2a7bba8cd635dcc9f634a7ff20"
+      ],
+      "after": [
+        "100644",
+        "2b3c4c35c4e8b643dc2f0d11c5e621823139e827"
+      ]
+    },
+    {
+      "file": "src/lib/platformAdminDataBackupRoute.ts",
+      "role": "application",
+      "before": [
+        "100644",
+        "b31e4a9bce683ae3092d2259bd52363eef387989"
+      ],
+      "after": [
+        "100644",
+        "1a8031a1ca1947ed4ae53b320e0ef9e271512261"
+      ]
+    },
+    {
+      "file": "src/lib/platformMerchantSnapshot.test.ts",
+      "role": "verification",
+      "before": [
+        "100644",
+        "ef0dbc2fd3a89c01af25c1f1371f7a19b00f3f9f"
+      ],
+      "after": [
+        "100644",
+        "13d386e23c524030b40d05ff91b8b3ad89e76cda"
+      ]
+    },
+    {
+      "file": "src/lib/platformMerchantSnapshot.ts",
+      "role": "application",
+      "before": [
+        "100644",
+        "9a37261d7a974cb1927b0d450fb7ab808382ea86"
+      ],
+      "after": [
+        "100644",
+        "f64a199081ccb59f8d8c52f711e9edb7fd8443b1"
+      ]
+    },
+    {
+      "file": "src/lib/platformMerchantSnapshotStore.strict.test.ts",
+      "role": "verification",
+      "before": [
+        "100644",
+        "7ede85811efb9f6abc4030052cc35b4946887ed7"
+      ],
+      "after": [
+        "100644",
+        "1ba2d5f68991eeb8bf6cc79001dbdabf72379b2e"
+      ]
+    },
+    {
+      "file": "src/lib/platformMerchantSnapshotStore.test.ts",
+      "role": "verification",
+      "before": [
+        "100644",
+        "a98c0729d8c80a8fe27a3602d29f11e59c6a8958"
+      ],
+      "after": [
+        "100644",
+        "c4eb7d70b36ad2f5cafc31e4c1ad18f4f0ed81a7"
+      ]
+    },
+    {
+      "file": "src/lib/platformMerchantSnapshotStore.ts",
+      "role": "application",
+      "before": [
+        "100644",
+        "710b2d585f9bbd2c5d2c82ddf7e04b67766a8e64"
+      ],
+      "after": [
+        "100644",
+        "538b5a108aaaaeff5c3a6175d957199f0bd09fce"
+      ]
+    },
+    {
+      "file": "src/lib/platformMerchantUserManageAtomic.server.test.ts",
+      "role": "verification",
+      "before": [
+        "100644",
+        "268946c920152d4c6e1ed2515bcaeb958bd67a4d"
+      ],
+      "after": [
+        "100644",
+        "4219467042bd9126d381e0b0fdeb0a48575c512a"
+      ]
+    },
+    {
+      "file": "src/lib/platformMerchantUserManageAtomic.server.ts",
+      "role": "application",
+      "before": [
+        "100644",
+        "de9a2364dceb667025420e3372dd4cba6390a1f1"
+      ],
+      "after": [
+        "100644",
+        "9ad41f7b48555aaa9260aca8b3d81c4aaa035912"
       ]
     }
   ],
   "focusedTests": [
-    "src/lib/chatComposerKeyboard.test.ts"
+    "src/lib/merchantBusinessCardIntroImageEffect.test.ts",
+    "src/lib/merchantBusinessCardIntroImageRendering.test.ts",
+    "src/lib/merchantBusinessCards.test.ts",
+    "src/lib/merchantBusinessCardShare.test.ts",
+    "src/lib/platformMerchantSnapshot.test.ts",
+    "src/lib/platformMerchantSnapshotStore.test.ts",
+    "src/lib/platformMerchantSnapshotStore.strict.test.ts",
+    "src/lib/platformMerchantUserManageAtomic.server.test.ts",
+    "src/lib/platformAdminBackupStrictRead.test.ts",
+    "src/lib/platformAdminBackupValidation.test.ts",
+    "src/lib/personalBusinessCardStore.test.ts",
+    "src/app/api/business-card-share/route.test.ts"
   ],
   "baseSchemaVersion": 1,
   "templateSchema": {

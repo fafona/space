@@ -106,9 +106,22 @@ test("intro image effect survives strict card backup round-trip and rejects unkn
   const path = "merchantSnapshot.snapshot.0.businessCards.0";
   setAt(f.entry.snapshot, `${path}.contactIntroImageUrl`, "https://example.com/intro.webp");
   setAt(f.entry.snapshot, `${path}.contactIntroImageEffect`, "slide");
+  setAt(f.entry.snapshot, `${path}.contactIntroImageEffectDurationMs`, 1500);
   assert.doesNotThrow(() => assertPlatformAdminBackupSnapshot(f.entry.snapshot));
   const restored = readPlatformAdminDataBackupBlocksValidated(buildPlatformAdminDataBackupBlocks({ backups: [f.entry] }));
   assert.equal(getAt(restored.backups[0].snapshot, `${path}.contactIntroImageEffect`), "slide");
+  assert.equal(getAt(restored.backups[0].snapshot, `${path}.contactIntroImageEffectDurationMs`), 1500);
+  for (const invalid of ["1500", 750, 3001, null]) {
+    setAt(f.entry.snapshot, `${path}.contactIntroImageEffectDurationMs`, invalid);
+    assert.throws(() => assertPlatformAdminBackupSnapshot(f.entry.snapshot), failure);
+  }
+  setAt(f.entry.snapshot, `${path}.contactIntroImageEffectDurationMs`, 3000);
+  setAt(f.entry.snapshot, `${path}.contactIntroImageEffect`, "none");
+  assert.throws(() => assertPlatformAdminBackupSnapshot(f.entry.snapshot), failure);
+  setAt(f.entry.snapshot, `${path}.contactIntroImageEffect`, "slide");
+  setAt(f.entry.snapshot, `${path}.contactIntroVideoUrl`, "https://example.com/intro.mp4");
+  assert.throws(() => assertPlatformAdminBackupSnapshot(f.entry.snapshot), failure);
+  setAt(f.entry.snapshot, `${path}.contactIntroVideoUrl`, "");
   setAt(f.entry.snapshot, `${path}.contactIntroImageEffect`, "arbitrary-css");
   assert.throws(() => assertPlatformAdminBackupSnapshot(f.entry.snapshot), failure);
 });

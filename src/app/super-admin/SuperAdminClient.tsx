@@ -581,6 +581,7 @@ function buildSupportMerchantCardLink(card: MerchantBusinessCardAsset | null) {
     introImageUrl: normalizeSupportDetailText(card.contactIntroImageUrl),
     introImageDurationSeconds: card.contactIntroImageDurationSeconds,
     introImageEffect: card.contactIntroImageEffect,
+    introImageEffectDurationMs: card.contactIntroImageEffectDurationMs,
     introMusicUrl: normalizeSupportDetailText(card.contactIntroMusicUrl),
     backgroundMusicUrl: normalizeSupportDetailText(card.contactBackgroundMusicUrl),
     targetUrl,

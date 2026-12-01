@@ -11,7 +11,11 @@ import { readPlatformSupportInboxFromBlocks } from "@/lib/platformSupportInbox";
 import { BUSINESS_CARD_QR_STYLES, BUSINESS_CARD_QR_CAPTION_MAX_LENGTH } from "@/lib/merchantBusinessCardQr";
 import { BUSINESS_CARD_QR_ICONS, BUSINESS_CARD_QR_FRAMES } from "@/lib/merchantBusinessCardQrDecorations";
 import { BUSINESS_CARD_QR_TEXT_FONTS } from "@/lib/merchantBusinessCardQrText";
-import { MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_OPTIONS } from "@/lib/merchantBusinessCardIntroImageEffect";
+import {
+  MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_DURATIONS_MS,
+  MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_OPTIONS,
+  normalizeMerchantBusinessCardIntroImageEffect,
+} from "@/lib/merchantBusinessCardIntroImageEffect";
 
 /**
  * Backup-only raw validation. Normalizers run AFTER these checks and are never
@@ -173,6 +177,7 @@ Object.assign(cardFields, {
     bottomText: object({ enabled: bool, text: qrCaption, font: oneOf(BUSINESS_CARD_QR_TEXT_FONTS.map(f => f.id)), fontSize: number(12, 64, true), color: qrColor, offsetX: number(-120, 120, true), offsetY: number(-300, 300, true) }) }),
   width: number(320, 1600, true), height: number(180, 1600, true), contactIntroImageDurationSeconds: number(1, 15, true),
   contactIntroImageEffect: oneOf(MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_OPTIONS.map(({ value }) => value)),
+  contactIntroImageEffectDurationMs: oneOf(MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_DURATIONS_MS),
   contactPageImageHeight: number(120, 1200, true),
   ...fields("contactPageImageX contactPageImageY backgroundImageX backgroundImageY", number(-5000, 5000, true)),
   ...fields("contactPageImageScale backgroundImageScale", number(0.25, 3)),
@@ -182,7 +187,16 @@ Object.assign(cardFields, {
     const row = record(value); if (!(typeof row.url === "string" && row.url.trim()) && !(typeof row.displayText === "string" && row.displayText.trim())) fail();
   }, "id"),
 });
-const businessCard: Check = (value) => { object(cardFields, ["id", "createdAt", "imageUrl"])(value); identity(record(value).imageUrl); };
+const businessCard: Check = (value) => {
+  object(cardFields, ["id", "createdAt", "imageUrl"])(value);
+  const card = record(value);
+  identity(card.imageUrl);
+  if (Object.hasOwn(card, "contactIntroImageEffectDurationMs")) {
+    identity(card.contactIntroImageUrl);
+    if (normalizeMerchantBusinessCardIntroImageEffect(card.contactIntroImageEffect) === "none" ||
+        (typeof card.contactIntroVideoUrl === "string" && card.contactIntroVideoUrl.trim())) fail();
+  }
+};
 const cards = list(businessCard, "id");
 
 const snapshotSiteFields: Fields = {

@@ -156,6 +156,9 @@ test("buildPlatformMerchantSnapshotPayloadFromState keeps merchant info and card
             mode: "link",
             name: "fafona",
             title: "Contact",
+            contactIntroImageUrl: "https://example.com/intro.webp",
+            contactIntroImageEffect: "slide",
+            contactIntroImageEffectDurationMs: 2500,
             width: 640,
             height: 360,
             showQr: true,
@@ -311,10 +314,12 @@ test("buildPlatformMerchantSnapshotPayloadFromState keeps merchant info and card
   assert.equal(payload.snapshot[0]?.businessCards?.[0]?.backgroundImageUrl, "data:image/png;base64,bbb");
   assert.equal(payload.snapshot[0]?.businessCards?.[0]?.backgroundImageSourceKnown, true);
   assert.equal(payload.snapshot[0]?.businessCards?.[0]?.contactPageImageUrl, "");
+  assert.equal(payload.snapshot[0]?.businessCards?.[0]?.contactIntroImageEffectDurationMs, 2500);
   assert.equal(payload.snapshot[0]?.chatBusinessCard?.imageUrl, "https://example.com/share-card.webp");
   assert.equal(payload.snapshot[0]?.chatBusinessCard?.backgroundImageUrl, "data:image/png;base64,bbb");
   assert.equal(payload.snapshot[0]?.chatBusinessCard?.contactPageImageUrl, "");
   assert.equal(payload.snapshot[0]?.chatBusinessCard?.contactPagePublicImageUrl, "https://example.com/contact-card.webp");
+  assert.equal(payload.snapshot[0]?.chatBusinessCard?.contactIntroImageEffectDurationMs, 2500);
   assert.equal(payload.merchantConfigHistoryBySiteId["10000000"]?.length, 1);
   assert.equal(payload.merchantConfigHistoryBySiteId["10000000"]?.[0]?.operator, "super-admin");
 });

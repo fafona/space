@@ -26,7 +26,7 @@ const { render, resolveEffect } = runInNewContext(ts.transpileModule(`${helpers}
   buildInlineI18nScript: () => "", buildLanguageSwitcherHtml: () => "",
 }) as {
   render: (input: Record<string, unknown>) => string;
-  resolveEffect: (input: Record<string, unknown>) => string;
+  resolveEffect: (input: Record<string, unknown>) => { effect: string; durationMs?: number };
 };
 
 const imageUrl = "https://example.com/intro.png";
@@ -36,7 +36,7 @@ const renderCard = (extra: Record<string, unknown>) => render({
   targetUrl: "https://example.com/", shareUrl: "https://example.com/card/test", introImageUrl: imageUrl, ...extra,
 });
 
-function imageRuntime(html: string, complete = false, naturalWidth = 0) {
+function imageRuntime(html: string, complete = false, naturalWidth = 0, allowMotion = true) {
   const script = Array.from(html.matchAll(/<script>([\s\S]*?)<\/script>/g), ([, body]) => body)
     .find((body) => body.includes('querySelector(".intro-image")'));
   assert.ok(script);
@@ -45,6 +45,8 @@ function imageRuntime(html: string, complete = false, naturalWidth = 0) {
   const events: string[] = [];
   let skip: () => void = () => { throw Error("missing skip callback"); };
   let timeout = { close: skip, ms: 0 };
+  const timerDelays: number[] = [];
+  let now = 0;
   const image = {
     complete, naturalWidth,
     addEventListener: (name: string, fn: () => void) => imageEvents.set(name, fn),
@@ -55,13 +57,15 @@ function imageRuntime(html: string, complete = false, naturalWidth = 0) {
     querySelector: (selector: string) => selector === ".intro-image" ? image : { addEventListener: (_: string, fn: typeof skip) => { skip = fn; } },
   };
   const window = {
-    setTimeout: (close: () => void, ms: number) => { timeout = { close, ms }; return 1; },
+    setTimeout: (close: () => void, ms: number) => { timeout = { close, ms }; return timerDelays.push(ms); },
     clearTimeout: () => { events.push("clear-timeout"); },
+    performance: { now: () => now },
+    matchMedia: (query: string) => ({ matches: allowMotion && query === "(prefers-reduced-motion: no-preference)" }),
     __faollaStopIntroMusic: () => { events.push("stop-music"); },
     dispatchEvent: (event: Event) => events.push(event.type),
   };
   runInNewContext(script, { document: { querySelector: () => overlay }, window, Event });
-  return { image, attributes, imageEvents, events, skip, timeout };
+  return { image, attributes, imageEvents, events, skip, timerDelays, get timeout() { return timeout; }, advance: (ms: number) => { now += ms; } };
 }
 
 test("public intro animates a loaded image only, including the already-cached image", () => {
@@ -94,6 +98,41 @@ test("exit paths keep their original order and never start late or failed motion
   }
 });
 
+test("an explicit effect preset holds a loaded image for the effect plus 500 ms, only when needed", () => {
+  const html = renderCard({ introImageEffect: "fade", introImageEffectDurationMs: 3000, introImageDurationSeconds: 1 });
+  assert.doesNotMatch(html, /<img[^>]+data-intro-effect-duration-ms/);
+  const current = imageRuntime(html);
+  current.advance(800);
+  assert.deepEqual(current.timerDelays, [1000]);
+  current.image.naturalWidth = 120;
+  current.imageEvents.get("load")?.();
+  assert.equal(current.attributes.get("data-intro-effect-duration-ms"), "3000");
+  assert.deepEqual(current.timerDelays, [1000, 3500]);
+  current.imageEvents.get("load")?.();
+  assert.deepEqual(current.timerDelays, [1000, 3500]);
+  current.skip();
+  current.timeout.close();
+  assert.deepEqual(current.events, ["clear-timeout", "clear-timeout", "stop-music", "is-hidden", "faolla:intro-complete"]);
+
+  const cached = imageRuntime(html, true, 120);
+  assert.deepEqual(cached.timerDelays, [1000, 3500]);
+  cached.imageEvents.get("load")?.();
+  assert.deepEqual(cached.timerDelays, [1000, 3500]);
+  assert.deepEqual(imageRuntime(html, true, 120, false).timerDelays, [1000]);
+  assert.deepEqual(imageRuntime(renderCard({ introImageEffect: "fade", introImageEffectDurationMs: 3000, introImageDurationSeconds: 9 }), true, 120).timerDelays, [9000]);
+  const late = imageRuntime(html);
+  late.advance(1100);
+  late.image.naturalWidth = 120;
+  late.imageEvents.get("load")?.();
+  assert.deepEqual(late.timerDelays, [1000]);
+
+  for (const effect of [undefined, "none", "fade"]) {
+    const invalid = imageRuntime(renderCard({ introImageEffect: effect, introImageEffectDurationMs: 1999, introImageDurationSeconds: 1 }), true, 120);
+    assert.equal(invalid.attributes.has("data-intro-effect-duration-ms"), false);
+    assert.deepEqual(invalid.timerDelays, [1000]);
+  }
+});
+
 test("a still intro is not covered by the card's preview or detail image", () => {
   const extra = {
     previewImageUrl: "https://example.com/preview.png",
@@ -112,15 +151,20 @@ test("legacy payloads only borrow a snapshot effect for the actual intro image",
   const input = {
     imageUrl, origin: "https://example.com",
     snapshots: [
-      { contactIntroImageUrl: "https://example.com/different.png", contactIntroImageEffect: "rise" },
-      { contactIntroImageUrl: imageUrl, contactIntroImageEffect: "wipe" },
+      { contactIntroImageUrl: "https://example.com/different.png", contactIntroImageEffect: "rise", contactIntroImageEffectDurationMs: 500 },
+      { contactIntroImageUrl: imageUrl, contactIntroImageEffect: "wipe", contactIntroImageEffectDurationMs: 1500 },
     ],
   };
-  assert.equal(resolveEffect(input), "wipe");
-  assert.equal(resolveEffect({ ...input, snapshots: input.snapshots.slice(0, 1) }), "none");
-  assert.equal(resolveEffect({ ...input, effect: "slide" }), "slide");
-  assert.equal(resolveEffect({ ...input, effect: "none" }), "none");
-  assert.equal(resolveEffect({ ...input, imageUrl: "", effect: "slide" }), "none");
+  const resolved = (overrides = {}) => {
+    const { effect, durationMs } = resolveEffect({ ...input, ...overrides });
+    return [effect, durationMs];
+  };
+  assert.deepEqual(resolved(), ["wipe", 1500]);
+  assert.deepEqual(resolved({ snapshots: input.snapshots.slice(0, 1) }), ["none", undefined]);
+  assert.deepEqual(resolved({ effect: "slide" }), ["slide", undefined]);
+  assert.deepEqual(resolved({ effect: "slide", durationMs: 3000 }), ["slide", 3000]);
+  assert.deepEqual(resolved({ effect: "none", durationMs: 3000 }), ["none", undefined]);
+  assert.deepEqual(resolved({ imageUrl: "", effect: "slide", durationMs: 3000 }), ["none", undefined]);
 });
 
 test("both renderers preserve static legacy images and video precedence", () => {

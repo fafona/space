@@ -3,12 +3,141 @@ import assert from "node:assert/strict";
 import {
   findShareOwnerMerchantIdInSnapshotPayload,
   isStorageObjectMissingError,
+  loadStoredShareManifestForMutation,
   resolveBusinessCardShareContactActionManifestFields,
+  resolveBusinessCardShareIntroImageManifestFields,
   resolveBusinessCardSharePollManifestFields,
 } from "@/app/api/business-card-share/route-handler";
 import { createDefaultMerchantPermissionConfig } from "@/data/platformControlStore";
 import { normalizeMerchantBusinessCardSharePayload } from "@/lib/merchantBusinessCardShare";
 import { createDefaultMerchantBusinessCardDraft } from "@/lib/merchantBusinessCards";
+
+test("closed share manifest writer preserves only a matching stored duration from the owned key", () => {
+  const origin = "https://faolla.com";
+  const introImageUrl = `${origin}/storage/v1/object/public/page-assets/intro.webp`;
+  const still = { targetUrl: "https://fafona.faolla.com", introImageUrl, introImageEffect: "zoom", introImageDurationSeconds: 4 };
+  const normalize = (patch: Record<string, unknown> = {}) =>
+    normalizeMerchantBusinessCardSharePayload({ ...still, ...patch }, origin);
+  const stored = normalize({ introImageEffectDurationMs: 2000 });
+  const fields = (patch: Record<string, unknown>, previous = stored) =>
+    resolveBusinessCardShareIntroImageManifestFields(normalize(patch), previous);
+  const oldFields = { introImageUrl, introImageDurationSeconds: 4, introImageEffect: "zoom" };
+  assert.deepEqual(fields({}, null), oldFields);
+  assert.deepEqual(fields({ introImageEffectDurationMs: "1500" }, null), oldFields);
+  assert.deepEqual(fields({ introImageEffectDurationMs: 1500 }, normalize()), oldFields);
+  assert.deepEqual(fields({ introImageEffectDurationMs: 1500 }, normalize({ introImageEffectDurationMs: 750 })), oldFields);
+  const preserved = { ...oldFields, introImageEffectDurationMs: 2000 };
+  assert.deepEqual(fields({}), preserved);
+  assert.deepEqual(fields({ introImageEffectDurationMs: 1500 }), preserved);
+  assert.deepEqual(fields({ introImageDurationSeconds: 6 }), { ...preserved, introImageDurationSeconds: 6 });
+  assert.deepEqual(fields({ introImageEffectDurationMs: 1500, introImageEffect: "fade" }), { ...oldFields, introImageEffect: "fade" });
+  const replacementUrl = `${origin}/storage/v1/object/public/page-assets/replaced.webp`;
+  assert.deepEqual(fields({ introImageEffectDurationMs: 1500, introImageUrl: replacementUrl }), { ...oldFields, introImageUrl: replacementUrl });
+  assert.deepEqual(fields({ introImageEffectDurationMs: 1500, introImageEffect: "none" }), { ...oldFields, introImageEffect: "none" });
+  assert.deepEqual(fields({ introImageEffectDurationMs: 1500, introVideoUrl: `${origin}/storage/v1/object/public/page-assets/intro.mp4` }), {});
+});
+
+const mutationStorageInput = {
+  supabaseUrl: "https://private-storage.invalid/api/",
+  serviceRoleKey: "test-storage-service-key",
+  shareKey: "verified-card",
+  preferredOrigin: "https://faolla.com",
+};
+const storedShareBase = {
+  targetUrl: "https://fafona.faolla.com",
+  imageUrl: "https://faolla.com/storage/v1/object/public/page-assets/front.webp",
+  introImageUrl: "https://faolla.com/storage/v1/object/public/page-assets/intro.webp",
+  introImageEffect: "zoom",
+  ownerMerchantId: "12345678",
+  updatedAt: "2026-07-18T00:00:00.000Z",
+};
+
+function mutationStorageFixture(overrides: Record<string, () => Response | Promise<Response>>) {
+  const reads: string[] = [];
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const url = new URL(String(input));
+    assert.equal(url.origin, "https://private-storage.invalid");
+    const match = /^\/api\/storage\/v1\/object\/(page-assets|assets|uploads|public)\/merchant-shares\/verified-card\.json$/.exec(url.pathname);
+    assert.ok(match);
+    assert.equal(init?.cache, "no-store");
+    assert.equal(init?.credentials, "omit");
+    assert.equal(init?.redirect, "error");
+    assert.equal(init?.method, "GET");
+    assert.ok(url.searchParams.get("_ts"));
+    const headers = new Headers(init?.headers);
+    assert.equal(headers.get("apikey"), mutationStorageInput.serviceRoleKey);
+    assert.equal(headers.get("authorization"), `Bearer ${mutationStorageInput.serviceRoleKey}`);
+    const bucket = match[1];
+    reads.push(bucket);
+    return overrides[bucket]?.() ?? Response.json({ code: "NoSuchKey" }, { status: 404 });
+  };
+  return { fetchImpl, reads };
+}
+
+test("manifest mutation reads private authority and distinguishes true absence from unavailable", async () => {
+  const missing = mutationStorageFixture({
+    assets: () => Response.json({ statusCode: "404", message: "Bucket not found" }, { status: 400 }),
+    uploads: () => Response.json({ statusCode: "404", message: "Object not found" }, { status: 404 }),
+  });
+  assert.deepEqual(await loadStoredShareManifestForMutation(mutationStorageInput, missing), { state: "absent" });
+  assert.deepEqual(missing.reads, ["page-assets", "assets", "uploads", "public"]);
+  const cases: Array<() => Response | Promise<Response>> = [
+    () => new Response("proxy could not resolve the route", { status: 404 }),
+    () => Response.json({ code: "NoSuchKey" }, { status: 403 }),
+    () => Response.json({}, { status: 500 }),
+    () => new Response("broken json"),
+    () => Response.json({ ...storedShareBase, introImageEffectDurationMs: 1350 }),
+    () => new Response(" ".repeat(128 * 1024 + 1)),
+    () => Promise.reject(new Error("network unavailable")),
+  ];
+  for (const fail of cases) {
+    const fixture = mutationStorageFixture({
+      "page-assets": () => Response.json({ ...storedShareBase, introImageEffectDurationMs: 2000 }),
+      assets: fail,
+    });
+    assert.deepEqual(await loadStoredShareManifestForMutation(mutationStorageInput, fixture), { state: "unavailable" });
+  }
+});
+
+test("manifest mutation chooses the newest proven copy and refuses equivocation or uncertain order", async () => {
+  const newest = { ...storedShareBase, introImageEffectDurationMs: 2000 };
+  const old = { ...storedShareBase, updatedAt: "2026-07-17T00:00:00.000Z" };
+  const fixture = mutationStorageFixture({
+    "page-assets": () => Response.json(old),
+    assets: () => Response.json(newest),
+    uploads: () => Response.json(newest),
+  });
+  const loaded = await loadStoredShareManifestForMutation(mutationStorageInput, fixture);
+  assert.equal(loaded.state, "present");
+  if (loaded.state !== "present") throw new Error("expected present manifest");
+  assert.equal(loaded.manifest.introImageEffectDurationMs, 2000);
+  const cleared = mutationStorageFixture({
+    "page-assets": () => Response.json({ ...old, introImageEffectDurationMs: 2000 }),
+    assets: () => Response.json(storedShareBase),
+  });
+  const latestCleared = await loadStoredShareManifestForMutation(mutationStorageInput, cleared);
+  assert.equal(latestCleared.state, "present");
+  if (latestCleared.state !== "present") throw new Error("expected present manifest");
+  assert.equal(latestCleared.manifest.introImageEffectDurationMs, undefined);
+  for (const conflicting of [
+    storedShareBase,
+    { ...old, updatedAt: undefined },
+    { ...old, ownerMerchantId: "87654321" },
+  ]) {
+    const uncertain = mutationStorageFixture({
+      "page-assets": () => Response.json(newest),
+      public: () => Response.json(conflicting),
+    });
+    assert.deepEqual(await loadStoredShareManifestForMutation(mutationStorageInput, uncertain), { state: "unavailable" });
+  }
+});
+
+test("an unresolved manifest copy reaches the mutation deadline, not the absent branch", async () => {
+  const fixture = mutationStorageFixture({ assets: () => new Promise<Response>(() => {}) });
+  assert.deepEqual(await loadStoredShareManifestForMutation(mutationStorageInput, { ...fixture, timeoutMs: 10 }), {
+    state: "unavailable",
+  });
+});
 
 test("share updates preserve poll fields when an older client omits them", () => {
   assert.deepEqual(

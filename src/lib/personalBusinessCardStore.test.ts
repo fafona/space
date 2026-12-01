@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createDefaultMerchantBusinessCardDraft } from "./merchantBusinessCards";
+import { createDefaultMerchantBusinessCardDraft, type MerchantBusinessCardAsset } from "./merchantBusinessCards";
 import {
   loadStoredPersonalBusinessCards,
+  saveStoredPersonalBusinessCards,
   type PersonalBusinessCardStoreClient,
 } from "./personalBusinessCardStore";
 
@@ -100,4 +101,105 @@ test("personal business card storage supports schemas without merchant_id", asyn
 
   assert.equal(stored?.accountId, "10000001");
   assert.deepEqual(stored?.cards, []);
+});
+
+test("closed personal card writes keep only the same account/card/intro's stored duration, also in history", async () => {
+  const accountId = "10000001";
+  const primarySlug = `__personal_business_cards__:${accountId}`;
+  const historySlug = `__personal_business_cards_history__:${accountId}`;
+  const historyBackupSlug = `__personal_business_cards_history_backup__:${accountId}`;
+  const otherSlug = "__personal_business_cards__:10000002";
+  const createCard = (id: string, patch: Partial<MerchantBusinessCardAsset> = {}): MerchantBusinessCardAsset => ({
+    ...createDefaultMerchantBusinessCardDraft({ merchantName: "Personal card" }),
+    id,
+    createdAt: "2026-07-18T00:00:00.000Z",
+    imageUrl: "https://faolla.com/card.png",
+    targetUrl: "https://faolla.com/u/10000001",
+    shareKey: `test-${id}`,
+    contactIntroImageUrl: "https://faolla.com/intro.webp",
+    contactIntroImageEffect: "zoom",
+    ...patch,
+  });
+  const retained = ["same", "other-effect", "other-image", "replacement", "new-link", "video", "static", "ambiguous"];
+  const primaryCards = retained.map((id) => createCard(id, { contactIntroImageEffectDurationMs: 2000 }));
+  primaryCards.push(createCard("ambiguous", { contactIntroImageEffectDurationMs: 2500 }));
+  const rows: Array<Record<string, unknown>> = [
+    { id: "local", slug: primarySlug, merchant_id: null, blocks: { cards: primaryCards } },
+    { id: "other", slug: otherSlug, merchant_id: null, blocks: {
+      cards: [createCard("other-account", { contactIntroImageEffectDurationMs: 3000 })],
+    } },
+  ];
+  const query = () => {
+    const filters = new Map<string, unknown>();
+    const builder = {
+      eq(field: string, value: unknown) {
+        filters.set(field, value);
+        return builder;
+      },
+      is(field: string, value: null) {
+        return builder.eq(field, value);
+      },
+      limit(count: number) {
+        const matches = rows.filter((row) => [...filters].every(([field, value]) => row[field] === value)).slice(0, count);
+        return Object.assign(Promise.resolve({ data: matches, error: null }), {
+          maybeSingle: async () => ({ data: matches[0] ?? null, error: null }),
+        });
+      },
+    };
+    return builder;
+  };
+  const client: PersonalBusinessCardStoreClient = {
+    from: (table) => {
+      assert.equal(table, "pages");
+      return {
+        select: query,
+        update: (body) => ({
+          async eq(field, id) {
+            const row = rows.find((item) => item[field] === id);
+            assert.equal(row?.slug, primarySlug);
+            Object.assign(row!, structuredClone(body));
+            return { error: null };
+          },
+        }),
+        async insert(body) {
+          assert.ok(body.slug === historySlug || body.slug === historyBackupSlug);
+          rows.push(structuredClone(body));
+          return { error: null };
+        },
+      };
+    },
+  };
+  const requested = (id: string, patch: Partial<MerchantBusinessCardAsset> = {}) =>
+    createCard(id, { contactIntroImageEffectDurationMs: 1500, ...patch });
+  const result = await saveStoredPersonalBusinessCards(client, {
+    accountId,
+    cards: [
+      requested("same", { name: "Unrelated edit" }),
+      requested("new"),
+      requested("other-account"),
+      requested("other-effect", { contactIntroImageEffect: "fade" }),
+      requested("other-image", { contactIntroImageUrl: "https://faolla.com/intro-new.webp" }),
+      requested("replacement", { createdAt: "2026-07-19T00:00:00.000Z" }),
+      requested("new-link", { shareKey: "replacement-link" }),
+      requested("video", { contactIntroVideoUrl: "https://faolla.com/intro.mp4" }),
+      requested("static", { contactIntroImageEffect: "none" }),
+      requested("ambiguous"),
+    ],
+  });
+  assert.equal(result.error, null);
+  assert.equal(result.cards?.[0]?.name, "Unrelated edit");
+  assert.deepEqual(
+    result.cards?.filter((card) => Object.hasOwn(card, "contactIntroImageEffectDurationMs"))
+      .map((card) => [card.id, card.contactIntroImageEffectDurationMs]),
+    [["same", 2000]],
+  );
+  const bySlug = (slug: string) => rows.find((row) => row.slug === slug)?.blocks;
+  assert.deepEqual(bySlug(primarySlug), { type: "personal_business_cards", version: 1, cards: result.cards });
+  for (const slug of [historySlug, historyBackupSlug]) {
+    const blocks = bySlug(slug) as { entries: Array<{ after: unknown }> };
+    assert.deepEqual(blocks.entries[0]?.after, result.cards);
+  }
+  assert.deepEqual(bySlug(otherSlug), {
+    cards: [createCard("other-account", { contactIntroImageEffectDurationMs: 3000 })],
+  });
 });
