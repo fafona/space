@@ -5,19 +5,31 @@ import {
   handleMerchantChatBusinessCardPost,
   type MerchantChatBusinessCardDependencies,
 } from "./route-handler";
+import { createDefaultMerchantBusinessCardDraft } from "@/lib/merchantBusinessCards";
 import { buildPlatformMerchantSnapshotSite, type PlatformMerchantSnapshotPayload } from "@/lib/platformMerchantSnapshot";
 
 const ownerId = "10000000";
 const peerId = "10000001";
 const origin = "https://faolla.example.invalid";
 
-function request(method: "GET" | "POST", merchantId = ownerId, sourceOrigin = origin) {
+function request(
+  method: "GET" | "POST", merchantId = ownerId, sourceOrigin = origin,
+  payload: Record<string, unknown> = { businessCards: [] },
+) {
   return new Request(`${origin}/api/merchant-chat-business-card?merchantId=${merchantId}`, {
     method,
     headers: method === "POST" ? { origin: sourceOrigin, "content-type": "application/json" } : {},
-    ...(method === "POST" ? { body: JSON.stringify({ merchantId, businessCards: [] }) } : {}),
+    ...(method === "POST" ? { body: JSON.stringify({ ...payload, merchantId }) } : {}),
   });
 }
+
+const introCard = {
+  ...createDefaultMerchantBusinessCardDraft({}), mode: "image" as const, id: "test-card", targetUrl: "",
+  createdAt: "2026-09-08T00:00:00.000Z", imageUrl: "https://example.invalid/card.webp",
+  contactIntroImageUrl: "https://example.invalid/intro.webp", contactIntroImageEffect: "lens-focus" as const,
+  contactIntroImageEffectDurationMs: 5000,
+};
+const introEdit = { version: 2, cardId: introCard.id, createdAt: introCard.createdAt, shareKey: "" };
 
 function harness(input: { owner?: string | null; superAdmin?: boolean; legacyOwner?: string; staff?: boolean; linked?: boolean } = {}) {
   const calls = { client: 0, superAdmin: 0, session: 0, tokens: 0, auth: 0, staffGuard: 0, merchantLookup: 0, peers: 0, load: 0, save: 0 };
@@ -79,6 +91,88 @@ test("POST allows the authenticated owner and preserves the original expected re
   assert.equal(response.status, 200);
   assert.equal((await response.json()).ok, true);
   assert.equal(h.calls.load, 1); assert.equal(h.calls.save, 1); assert.equal(h.calls.peers, 0);
+});
+
+test("POST forwards the intent only for one exact submitted owner card, outside snapshot JSON", async () => {
+  const h = harness({ owner: ownerId });
+  const priorSave = h.dependencies.saveSnapshot;
+  h.dependencies.saveSnapshot = async (client, payload, options) => {
+    assert.deepEqual(options?.introImageEffectEdit, { merchantId: ownerId, intent: introEdit });
+    assert.doesNotMatch(JSON.stringify(payload), /introImageEffectEdit/);
+    assert.equal(payload.snapshot[0].businessCards?.[0]?.contactIntroImageEffectDurationMs, 5000);
+    return priorSave(client, payload, options);
+  };
+  const response = await handleMerchantChatBusinessCardPost(request("POST", ownerId, origin, {
+    businessCards: [introCard], introImageEffectEdit: introEdit,
+  }), h.dependencies);
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).introImageEffectEditApplied, { ...introEdit, effect: "lens-focus", durationMs: 5000 });
+  assert.equal(h.calls.save, 1);
+});
+
+test("POST confirms a marked clear only from the authoritative saved card", async () => {
+  const h = harness({ owner: ownerId });
+  const response = await handleMerchantChatBusinessCardPost(request("POST", ownerId, origin, {
+    businessCards: [{ ...introCard, contactIntroImageEffect: "none", contactIntroImageEffectDurationMs: undefined }],
+    introImageEffectEdit: introEdit,
+  }), h.dependencies);
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).introImageEffectEditApplied, { ...introEdit, effect: "none", durationMs: null });
+});
+
+test("POST never claims a marked edit after an unverified, downgraded or unrelated save result", async () => {
+  const corruptResults: Array<(payload: PlatformMerchantSnapshotPayload) => PlatformMerchantSnapshotPayload | undefined> = [
+    () => undefined,
+    (payload) => ({ ...payload, snapshot: [{ ...payload.snapshot[0], id: peerId }] }),
+    (payload) => ({ ...payload, snapshot: [{ ...payload.snapshot[0], businessCards: [introCard, introCard] }] }),
+    (payload) => ({ ...payload, snapshot: [{ ...payload.snapshot[0], businessCards: [{ ...introCard, shareKey: "another-card" }] }] }),
+    (payload) => ({ ...payload, snapshot: [{ ...payload.snapshot[0], businessCards: [{ ...introCard, contactIntroImageEffectDurationMs: 3000 }] }] }),
+    (payload) => ({ ...payload, snapshot: [{ ...payload.snapshot[0], businessCards: [{ ...introCard, contactIntroImageUrl: "https://example.invalid/another.webp" }] }] }),
+  ];
+  for (const corruptResult of corruptResults) {
+    const h = harness({ owner: ownerId });
+    h.dependencies.saveSnapshot = async (_client, payload) => ({ error: null, payload: corruptResult(payload) });
+    const response = await handleMerchantChatBusinessCardPost(request("POST", ownerId, origin, {
+      businessCards: [introCard], introImageEffectEdit: introEdit,
+    }), h.dependencies);
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { error: "merchant_chat_business_card_intro_edit_unconfirmed" });
+  }
+});
+
+test("POST refuses a malformed, ambiguous or nonmatching owner edit before reading or writing snapshots", async () => {
+  const bodies = [
+    { introImageEffectEdit: introEdit },
+    { businessCards: [introCard], introImageEffectEdit: { ...introEdit, merchantId: peerId } },
+    { businessCards: [introCard], introImageEffectEdit: { ...introEdit, shareKey: "wrong" } },
+    { businessCards: [introCard], introImageEffectEdit: { ...introEdit, createdAt: "2026-09-09T00:00:00.000Z" } },
+    { businessCards: [introCard, { id: introCard.id }], introImageEffectEdit: introEdit },
+    { businessCards: [{ ...introCard, createdAt: undefined }], introImageEffectEdit: introEdit },
+  ];
+  for (const body of bodies) {
+    const h = harness({ owner: ownerId });
+    const response = await handleMerchantChatBusinessCardPost(request("POST", ownerId, origin, body), h.dependencies);
+    assert.equal(response.status, 400);
+    assert.equal(h.calls.load, 0);
+    assert.equal(h.calls.save, 0);
+  }
+});
+
+test("POST does not issue intro edit scope to a super admin or authorize a peer via an exact marker", async () => {
+  const req = () => request("POST", ownerId, origin, { businessCards: [introCard], introImageEffectEdit: introEdit });
+  const admin = harness({ superAdmin: true });
+  const priorSave = admin.dependencies.saveSnapshot;
+  admin.dependencies.saveSnapshot = async (client, payload, options) => {
+    assert.equal(options?.introImageEffectEdit, undefined);
+    return priorSave(client, payload, options);
+  };
+  const adminResponse = await handleMerchantChatBusinessCardPost(req(), admin.dependencies);
+  assert.equal(adminResponse.status, 200);
+  assert.equal((await adminResponse.json()).introImageEffectEditApplied, undefined);
+  const peer = harness({ owner: peerId, linked: true });
+  assert.equal((await handleMerchantChatBusinessCardPost(req(), peer.dependencies)).status, 401);
+  assert.equal(peer.calls.load, 0);
+  assert.equal(peer.calls.save, 0);
 });
 
 test("POST allows the existing super-admin authorization without needing a peer relation", async () => {

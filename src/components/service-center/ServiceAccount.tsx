@@ -1,12 +1,16 @@
 "use client";
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { buildServiceLoginHref } from "@/lib/merchantServiceLogin";
 import { normalizePersonalFavorites, readFavoriteSiteId, type PersonalFavoriteSite } from "@/lib/personalFavorites";
 import { readPersonalGuestProfile, savePersonalGuestProfile, type PersonalGuestProfile } from "@/lib/personalGuestSession";
 import { readPersonalAccountServiceConfigFromMetadata, buildPersonalAccountPermissionConfig } from "@/lib/personalAccountServiceConfig";
 import type { PersonalClaimedCoupon } from "@/lib/personalCoupons";
-import type { MerchantBusinessCardAsset } from "@/lib/merchantBusinessCards";
+import type { BusinessCardChangeMeta, MerchantBusinessCardAsset } from "@/lib/merchantBusinessCards";
+import {
+  matchesMerchantBusinessCardIntroImageEditIntent,
+  matchesMerchantBusinessCardIntroImageEditReceipt,
+} from "@/lib/merchantBusinessCardIntroImageEffect";
 import { serviceButton, serviceCard, serviceRequest, SERVICE_IDENTITY_CHANGED, type ServicePanelProps } from "./serviceCenterClient";
 import ServiceProfileForm from "./ServiceProfileForm";
 
@@ -15,6 +19,7 @@ const Settings = dynamic(() => import("./ServiceAccountSettings"));
 const PersonalQr = dynamic(() => import("./ServicePersonalQr"));
 const SessionActions = dynamic(() => import("./ServiceAccountSessionActions"));
 type ProfilePayload = { profile: Partial<PersonalGuestProfile>; businessCards: MerchantBusinessCardAsset[];
+  accountId?: string; introImageEffectEditApplied?: unknown;
   personalServiceConfig?: ReturnType<typeof readPersonalAccountServiceConfigFromMetadata>; user?: Parameters<typeof readPersonalAccountServiceConfigFromMetadata>[0] };
 
 function Qr({ value }: { value: string }) {
@@ -51,6 +56,9 @@ export default function ServiceAccount({ active, identity, refreshIdentity, onLo
   const [message, setMessage] = useState("");
   const [loadedFor, setLoadedFor] = useState("");
   const [refresh, setRefresh] = useState(0);
+  const activeCardAccountId = identity?.authenticated ? identity.accountId : "";
+  const activeCardAccountIdRef = useRef(activeCardAccountId);
+  useEffect(() => { activeCardAccountIdRef.current = activeCardAccountId; }, [activeCardAccountId]);
   const permissions = useMemo(() => buildPersonalAccountPermissionConfig(config), [config]);
   useEffect(() => { setLoadedFor(""); setTab("home"); setPendingCancel(null); setCards([]); setCoupons([]); setError(""); setMessage(""); setProfile(readPersonalGuestProfile()); }, [identity?.accountId]);
   useEffect(() => {
@@ -97,6 +105,34 @@ export default function ServiceAccount({ active, identity, refreshIdentity, onLo
       setMessage("资料已保存。"); await refreshIdentity();
     } catch (error) { setError(error instanceof Error ? error.message : "保存失败。"); }
     finally { setBusy(false); }
+  };
+  const saveBusinessCards = async (next: MerchantBusinessCardAsset[], meta?: BusinessCardChangeMeta) => {
+    const introImageEffectEdit = meta?.type === "create" || meta?.type === "update"
+      ? meta.introImageEffectEdit : undefined;
+    const unconfirmed = () => new Error("暂未确认名片特效已保存，请刷新页面后重试。");
+    try {
+      const editedCard = introImageEffectEdit
+        ? next.find(card => matchesMerchantBusinessCardIntroImageEditIntent(introImageEffectEdit, card)) : undefined;
+      if (introImageEffectEdit && (!editedCard || !activeCardAccountId || activeCardAccountIdRef.current !== activeCardAccountId)) {
+        throw unconfirmed();
+      }
+      const result = await serviceRequest<ProfilePayload>("/api/personal-profile", {
+        method: "POST",
+        body: JSON.stringify({ businessCards: next, ...(introImageEffectEdit ? { introImageEffectEdit } : {}) }),
+      });
+      if (introImageEffectEdit && editedCard &&
+          (activeCardAccountIdRef.current !== activeCardAccountId || result?.accountId !== activeCardAccountId ||
+            !matchesMerchantBusinessCardIntroImageEditReceipt(result.introImageEffectEditApplied, introImageEffectEdit,
+              editedCard.contactIntroImageEffect, editedCard.contactIntroImageEffectDurationMs))) {
+        throw unconfirmed();
+      }
+      setCards(result.businessCards);
+    } catch (error) {
+      if (!introImageEffectEdit || activeCardAccountIdRef.current === activeCardAccountId) {
+        setError(error instanceof Error ? error.message : "名片保存失败。");
+      }
+      throw error;
+    }
   };
   if (!identity) return <div><p role="status">暂未读取到账号状态。</p><button type="button" className={serviceButton} onClick={() => void refreshIdentity()}>重新读取</button></div>;
   const activeTab = tabs.find(item => item.id === tab);
@@ -158,7 +194,7 @@ export default function ServiceAccount({ active, identity, refreshIdentity, onLo
       folderViewMode="page" cards={cards} targetUrlOverride={`https://faolla.com/u/${identity.accountId}`} profile={{ merchantName: profile.displayName, contactName: profile.displayName, contactPhone: profile.phone, contactEmail: profile.email, contactAddress: profile.address, location: { country: profile.country, province: profile.province, city: profile.city } }}
       cardLimit={permissions.businessCardLimit} allowLinkMode={permissions.allowBusinessCardLinkMode} allowIntroVideo={permissions.allowBusinessCardIntroVideo}
       backgroundImageLimitKb={permissions.businessCardBackgroundImageLimitKb} contactPageImageLimitKb={permissions.businessCardContactImageLimitKb} exportImageLimitKb={permissions.businessCardExportImageLimitKb} introVideoLimitMb={permissions.businessCardIntroVideoLimitMb}
-      onCardsChange={async next => { try { const result = await serviceRequest<ProfilePayload>("/api/personal-profile", { method: "POST", body: JSON.stringify({ businessCards: next }) }); setCards(result.businessCards); } catch (error) { setError(error instanceof Error ? error.message : "名片保存失败。"); throw error; } }} /> : null}
+      onCardsChange={saveBusinessCards} /> : null}
     {tab === "cards" && !identity.authenticated ? <p className={serviceCard}>请登录后使用名片夹。</p> : null}
     {tab === "qr" ? <PersonalQr active={active} identity={identity} onBack={() => select("home")} /> : null}
     {tab === "tools" ? <section className={serviceCard}><h4 className="mb-3 text-sm font-semibold">常用小工具</h4><a className={serviceButton + " inline-flex"} href="/me/tools/shuangkoujifen" target="_blank" rel="noreferrer">双扣计分</a></section> : null}

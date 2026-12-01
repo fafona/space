@@ -202,6 +202,7 @@ function createMockSnapshotStore(
   options: {
     beforeUpdate?: (row: PageRow | null) => void | Promise<void>;
     onUpdate?: (row: PageRow | null) => void;
+    skipUpdate?: (row: PageRow | null) => boolean;
     selectErrorBySlug?: Record<string, string>;
   } = {},
 ) {
@@ -285,7 +286,7 @@ function createMockSnapshotStore(
       options.onUpdate?.(matchedRow);
       return Promise.resolve(options.beforeUpdate?.(matchedRow))
         .then(() => {
-          rows = rows.map((row) =>
+          if (!options.skipUpdate?.(matchedRow)) rows = rows.map((row) =>
             this.filters.every((filter) => filter(row))
               ? {
                   ...row,
@@ -627,3 +628,56 @@ test("authoritative snapshot loading never falls back to a stale backup", async 
 });
 
 test("snapshot saves preserve exact existing timing on omission and accept explicit valid durations", assertSnapshotDurationSaves);
+
+test("legacy snapshot path restricts advanced writes to the exact edit and never exports the scope", async () => {
+  const previous = createPayload("before-merchant-edit");
+  const original = { ...createDefaultMerchantBusinessCardDraft({}), id: "authorized-card", shareKey: "active-link",
+    createdAt: "2026-04-01T00:00:00.000Z", imageUrl: "https://example.com/card.webp", targetUrl: "",
+    contactIntroImageUrl: "https://example.com/intro.webp", contactIntroImageEffect: "fade" as const,
+    showInChat: true, contactIntroImageEffectDurationMs: 2000 };
+  previous.snapshot[0].businessCards = [original];
+  const mock = createMockSnapshotStore([createStoredRow(1, PLATFORM_MERCHANT_SNAPSHOT_SLUG, previous)]);
+  const incoming = createPayload(previous.revision);
+  const edited = { ...original, contactIntroImageEffect: "lens-focus" as const, contactIntroImageEffectDurationMs: 5000 };
+  const other = { ...edited, id: "other-card", shareKey: "other-link", showInChat: false };
+  incoming.snapshot[0].businessCards = [edited, other];
+  const introImageEffectEdit = { merchantId: "10000000", intent: {
+    version: 2 as const, cardId: edited.id, createdAt: edited.createdAt, shareKey: edited.shareKey,
+  } };
+  const shadow = guardSnapshotCardIntroDurationsForWrite(incoming.snapshot, previous, { preserveOnly: true, introImageEffectEdit });
+  assert.equal(shadow[0].businessCards?.[0]?.contactIntroImageEffect, "fade");
+  assert.equal(shadow[0].businessCards?.[0]?.contactIntroImageEffectDurationMs, 2000);
+  assert.equal(shadow[0].businessCards?.[1]?.contactIntroImageEffect, "none");
+
+  const recreated = createPayload(previous.revision);
+  recreated.snapshot[0].businessCards = [{ ...edited, createdAt: "2026-04-02T00:00:00.000Z" }];
+  for (const [payload, options] of [
+    [incoming, { introImageEffectEdit }],
+    [incoming, { expectedRevision: previous.revision, introImageEffectEdit, requireAllWrites: true }],
+    [recreated,
+      { expectedRevision: previous.revision, introImageEffectEdit: { ...introImageEffectEdit,
+        intent: { ...introImageEffectEdit.intent, createdAt: "2026-04-02T00:00:00.000Z" } } }],
+  ] as const) {
+    const invalid = await savePlatformMerchantSnapshot(mock, payload, options);
+    assert.equal(invalid.code, "conflict");
+    assert.equal(mock.read(PLATFORM_MERCHANT_SNAPSHOT_SLUG)?.revision, previous.revision);
+  }
+
+  const failedPrimary = createMockSnapshotStore([createStoredRow(1, PLATFORM_MERCHANT_SNAPSHOT_SLUG, previous)], {
+    skipUpdate: (row) => row?.slug === PLATFORM_MERCHANT_SNAPSHOT_SLUG,
+  });
+  assert.deepEqual(await savePlatformMerchantSnapshot(failedPrimary, incoming, { expectedRevision: previous.revision, introImageEffectEdit }),
+    { error: "platform_merchant_snapshot_intro_edit_unconfirmed" });
+  assert.equal(failedPrimary.read(PLATFORM_MERCHANT_SNAPSHOT_SLUG)?.revision, previous.revision);
+
+  const saved = await savePlatformMerchantSnapshot(mock, incoming, { expectedRevision: previous.revision, introImageEffectEdit });
+  assert.equal(saved.error, null);
+  for (const slug of [PLATFORM_MERCHANT_SNAPSHOT_SLUG, PLATFORM_MERCHANT_SNAPSHOT_BACKUP_SLUG,
+    PLATFORM_MERCHANT_SNAPSHOT_HISTORY_SLUG, PLATFORM_MERCHANT_SNAPSHOT_HISTORY_BACKUP_SLUG]) {
+    const stored = mock.read(slug);
+    assert.deepEqual(stored?.snapshot[0].businessCards?.map((card) => [card.contactIntroImageEffect, card.contactIntroImageEffectDurationMs]),
+      [["lens-focus", 5000], ["none", undefined]]);
+    assert.equal(stored?.snapshot[0].chatBusinessCard?.contactIntroImageEffectDurationMs, 5000);
+    assert.doesNotMatch(JSON.stringify(stored), /introImageEffectEdit|explicitExpandedEdit/);
+  }
+});

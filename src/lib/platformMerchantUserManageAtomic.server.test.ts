@@ -6,6 +6,7 @@ import { createDefaultMerchantPermissionConfig, createDefaultMerchantContactVisi
   createDefaultMerchantSortConfig } from "@/data/platformControlStore";
 import {
   buildPlatformMerchantSnapshotBlocks, normalizePlatformMerchantSnapshotPayload,
+  readPlatformMerchantSnapshotFromBlocks,
   PLATFORM_MERCHANT_SNAPSHOT_SLUG as PRIMARY, PLATFORM_MERCHANT_SNAPSHOT_HISTORY_SLUG as HISTORY,
   PLATFORM_MERCHANT_SNAPSHOT_HISTORY_BACKUP_SLUG as HISTORY_BACKUP,
   type PlatformMerchantSnapshotPayload,
@@ -121,6 +122,58 @@ test("atomic snapshot save accepts a valid new duration and preserves trusted ex
   const saved = await savePlatformMerchantSnapshot(client, next, { expectedRevision: stored.revision });
   assert.equal(saved.error, null);
   assert.deepEqual(saved.payload?.snapshot[0]?.businessCards?.map((row) => row.contactIntroImageEffectDurationMs), [2000, 3000]);
+}));
+
+test("atomic card edit writes only the exact card, with complete CAS and no stored marker", () => atomic(async () => {
+  const stored = fixture();
+  const storedCard = { ...createDefaultMerchantBusinessCardDraft({}), id: "existing-card", shareKey: "existing-key",
+    createdAt: "2026-09-08T00:00:00.000Z", imageUrl: "https://example.com/card.webp", targetUrl: "",
+    contactIntroImageUrl: "https://example.com/intro.webp", contactIntroImageEffect: "lens-focus" as const,
+    contactIntroImageEffectDurationMs: 5000 };
+  const newCard = { ...storedCard, id: "new-card", shareKey: "new-key", showInChat: true };
+  const { contactIntroImageEffectDurationMs: originalDuration, ...withoutDuration } = storedCard;
+  const oldCard = { ...withoutDuration, contactIntroImageEffect: "none" as const };
+  stored.snapshot[0].businessCards = [storedCard];
+  const h = mock(viewFor(stored));
+  const incoming = fixture();
+  incoming.snapshot[0].businessCards = [oldCard, newCard, { ...newCard, id: "untargeted", shareKey: "untargeted-key", showInChat: false }];
+  const intent = { version: 2 as const, cardId: newCard.id, shareKey: newCard.shareKey, createdAt: newCard.createdAt };
+  const edit = { merchantId: "10000000", intent };
+  const relinked = fixture();
+  relinked.snapshot[0].businessCards = [{ ...storedCard, shareKey: "replacement-key" }];
+  for (const [snapshot, scope, revision] of [
+    [incoming, { ...edit, merchantId: "10000001" }, stored.revision],
+    [incoming, { ...edit, intent: { ...intent, shareKey: "wrong" } }, stored.revision],
+    [relinked, { ...edit, intent: { ...intent, cardId: storedCard.id, shareKey: "replacement-key" } }, stored.revision],
+    [incoming, edit, "stale-revision"],
+  ] as const) {
+    const invalid = await savePlatformMerchantSnapshot(h.client, snapshot, { expectedRevision: revision, introImageEffectEdit: scope });
+    assert.equal(invalid.code, "conflict");
+  }
+  assert.equal(h.calls.filter(({ name }) => name === "faolla_commit_platform_snapshot_rows_v1").length, 0);
+
+  const saved = await savePlatformMerchantSnapshot(h.client, incoming, { expectedRevision: stored.revision, introImageEffectEdit: edit });
+  assert.equal(saved.error, null);
+  assert.equal(h.calls.filter(({ name }) => name === "faolla_commit_platform_snapshot_rows_v1").length, 1);
+  assert.doesNotMatch(JSON.stringify(h.current()), /introImageEffectEdit|explicitExpandedEdit/);
+  for (const { row, slug } of h.current().rows) {
+    if (slug === ARCHIVE || slug === ARCHIVE_BACKUP) continue;
+    const site = readPlatformMerchantSnapshotFromBlocks(row?.blocks)?.snapshot[0];
+    assert.deepEqual(site?.businessCards?.map((card) => [card.contactIntroImageEffect, card.contactIntroImageEffectDurationMs]),
+      [["lens-focus", originalDuration], ["lens-focus", 5000], ["none", undefined]]);
+    assert.equal(site?.chatBusinessCard?.id, newCard.id);
+    assert.equal(site?.chatBusinessCard?.contactIntroImageEffectDurationMs, 5000);
+  }
+
+  const clear = fixture();
+  clear.snapshot[0].businessCards = [oldCard, newCard];
+  const oldIntent = { ...intent, cardId: storedCard.id, shareKey: storedCard.shareKey };
+  const cleared = await savePlatformMerchantSnapshot(h.client, clear, { expectedRevision: saved.payload!.revision,
+    introImageEffectEdit: { merchantId: edit.merchantId, intent: oldIntent } });
+  assert.equal(cleared.error, null);
+  assert.equal(cleared.payload?.snapshot[0].businessCards?.[0]?.contactIntroImageEffect, "none");
+  assert.equal(cleared.payload?.snapshot[0].businessCards?.[0]?.contactIntroImageEffectDurationMs, undefined);
+  assert.equal(cleared.payload?.snapshot[0].businessCards?.[1]?.contactIntroImageEffectDurationMs, 5000);
 }));
 
 test("backup-only histories participate in validation, merge, and delta detection", async () => {

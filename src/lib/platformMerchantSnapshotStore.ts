@@ -16,10 +16,12 @@ import {
   buildPlatformMerchantSnapshotBlocks,
   createPlatformMerchantSnapshotRevision,
   guardSnapshotCardIntroDurationsForWrite,
+  isSnapshotCardIntroImageEditApplicable,
   mergePlatformMerchantConfigHistoryBySiteId,
   normalizePlatformMerchantSnapshotPayload,
   readPlatformMerchantSnapshotFromBlocks,
   type PlatformMerchantSnapshotPayload,
+  type ScopedSnapshotCardIntroImageEdit,
 } from "@/lib/platformMerchantSnapshot";
 import { mergePublishedMerchantSnapshots } from "@/lib/platformPublished";
 import { readPlatformAdminBackupBlocksStrict } from "@/lib/platformAdminBackupStrictRead";
@@ -380,15 +382,20 @@ export async function savePlatformMerchantSnapshot(
   options: {
     expectedRevision?: string | null;
     requireAllWrites?: boolean;
+    introImageEffectEdit?: ScopedSnapshotCardIntroImageEdit;
   } = {},
 ): Promise<PlatformMerchantSnapshotSaveResult> {
+  const introImageEffectEdit = options.introImageEffectEdit ? structuredClone(options.introImageEffectEdit) : undefined;
+  if (introImageEffectEdit && (options.requireAllWrites || options.expectedRevision === undefined)) {
+    return { error: "platform_merchant_snapshot_conflict", code: "conflict" };
+  }
   // The mode gate takes precedence over strict/legacy paths; an atomic error must never scatter writes.
   if (getPlatformSnapshotWriteMode() === "atomic") {
     platformMerchantSnapshotCache = null;
     setPlatformMerchantConfigArchiveAtomicCache(null);
     try {
       const result = await savePlatformMerchantUserManageAtomic(
-        supabase as unknown as PlatformSnapshotAtomicClient, payload, options.expectedRevision,
+        supabase as unknown as PlatformSnapshotAtomicClient, payload, options.expectedRevision, introImageEffectEdit,
       );
       if (result.error) return result;
       platformMerchantSnapshotCache = { expiresAt: Date.now() + PLATFORM_MERCHANT_SNAPSHOT_CACHE_TTL_MS, value: result.payload };
@@ -430,7 +437,8 @@ export async function savePlatformMerchantSnapshot(
   );
   const expectedRevision = String(options.expectedRevision ?? "").trim();
   const currentRevision = String(existingPayload?.revision ?? "").trim();
-  if (options.expectedRevision !== undefined && expectedRevision !== currentRevision) {
+  if ((options.expectedRevision !== undefined && expectedRevision !== currentRevision) ||
+      (introImageEffectEdit && !isSnapshotCardIntroImageEditApplicable(payload.snapshot, existingPayload?.snapshot ?? [], introImageEffectEdit))) {
     return {
       error: "platform_merchant_snapshot_conflict",
       code: "conflict",
@@ -443,7 +451,7 @@ export async function savePlatformMerchantSnapshot(
     : payload;
   const payloadToPersist = normalizePlatformMerchantSnapshotPayload({
     ...payloadWithExisting,
-    snapshot: guardSnapshotCardIntroDurationsForWrite(payloadWithExisting.snapshot, existingPayload),
+    snapshot: guardSnapshotCardIntroDurationsForWrite(payloadWithExisting.snapshot, existingPayload, { introImageEffectEdit }),
     revision: createPlatformMerchantSnapshotRevision(),
     merchantConfigHistoryBySiteId: mergePlatformMerchantConfigHistoryBySiteId(
       payloadWithExisting.merchantConfigHistoryBySiteId,
@@ -551,13 +559,24 @@ export async function savePlatformMerchantSnapshot(
   }
   await waitForAuxiliarySnapshotSaves(auxiliarySaves);
 
+  let confirmedPayload = payloadToPersist;
+  if (introImageEffectEdit) {
+    // Unlike the atomic commit receipt, a legacy update may report success when
+    // it matched no row. Only a fresh primary read can confirm an explicit edit.
+    const primary = await loadStoredPlatformMerchantSnapshotEntryBySlug(supabase, PLATFORM_MERCHANT_SNAPSHOT_SLUG);
+    if (primary.error || primary.payload?.revision !== payloadToPersist.revision) {
+      platformMerchantSnapshotCache = null;
+      return { error: "platform_merchant_snapshot_intro_edit_unconfirmed" };
+    }
+    confirmedPayload = { ...payloadToPersist, snapshot: primary.payload.snapshot };
+  }
   platformMerchantSnapshotCache = {
     expiresAt: Date.now() + PLATFORM_MERCHANT_SNAPSHOT_CACHE_TTL_MS,
-    value: payloadToPersist,
+    value: confirmedPayload,
   };
   return {
     error: null,
-    payload: payloadToPersist,
+    payload: confirmedPayload,
   };
 }
 

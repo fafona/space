@@ -1,5 +1,10 @@
 import { normalizeMerchantBusinessCards, type MerchantBusinessCardAsset } from "@/lib/merchantBusinessCards";
-import { resolveMerchantBusinessCardIntroImageFieldsForWrite } from "@/lib/merchantBusinessCardIntroImageEffect";
+import {
+  MERCHANT_BUSINESS_CARD_INTRO_EXPANDED_WRITES_ENABLED,
+  matchesMerchantBusinessCardIntroImageEditIntent,
+  resolveMerchantBusinessCardIntroImageFieldsForWrite,
+  type MerchantBusinessCardIntroImageEditIntent,
+} from "@/lib/merchantBusinessCardIntroImageEffect";
 import { saveMerchantSnapshotHistory } from "@/lib/merchantSnapshotHistoryStore";
 
 const PERSONAL_BUSINESS_CARD_SLUG_PREFIX = "__personal_business_cards__:";
@@ -33,6 +38,11 @@ export type StoredPersonalBusinessCards = {
   accountId: string;
   cards: MerchantBusinessCardAsset[];
   updatedAt: string | null;
+};
+
+export type PersonalBusinessCardIntroImageEditAcknowledgment = MerchantBusinessCardIntroImageEditIntent & {
+  effect: MerchantBusinessCardAsset["contactIntroImageEffect"];
+  durationMs: number | null;
 };
 
 function normalizeText(value: unknown) {
@@ -97,7 +107,8 @@ function readCardsFromBlocks(value: unknown) {
 function resolvePersonalBusinessCardIntroFieldsForWrite(
   cards: MerchantBusinessCardAsset[],
   storedCards: MerchantBusinessCardAsset[] | null,
-): MerchantBusinessCardAsset[] {
+  introImageEffectEdit: MerchantBusinessCardIntroImageEditIntent | null | undefined,
+) {
   const storedById = new Map<string, MerchantBusinessCardAsset | null>();
   const incomingCountById = new Map<string, number>();
   for (const card of storedCards ?? []) {
@@ -112,49 +123,65 @@ function resolvePersonalBusinessCardIntroFieldsForWrite(
     effect: card.contactIntroImageEffect,
     durationMs: card.contactIntroImageEffectDurationMs,
   });
-  return cards.map((card) => {
+  let applied: PersonalBusinessCardIntroImageEditAcknowledgment | undefined;
+  const resolvedCards = cards.map((card) => {
     const stored = storedById.get(card.id);
+    const uniqueIncomingCard = incomingCountById.get(card.id) === 1;
     // Both sides must identify the same single card within the verified
     // account. Never inherit when an id is ambiguous or a link is replaced.
-    const previous = stored && incomingCountById.get(card.id) === 1 &&
+    const previous = stored && uniqueIncomingCard &&
       stored.createdAt === card.createdAt && stored.shareKey === card.shareKey
       ? toIntro(stored)
       : null;
-    const { effect, durationMs } = resolveMerchantBusinessCardIntroImageFieldsForWrite(toIntro(card), previous);
+    // The verified account may create a new card; an ambiguous or changed
+    // stored identity must not grant the new edit semantics to its replacement.
+    const explicitExpandedEdit = uniqueIncomingCard && (!storedById.has(card.id) || previous !== null) &&
+      Boolean(introImageEffectEdit && matchesMerchantBusinessCardIntroImageEditIntent(introImageEffectEdit, card));
+    const { effect, durationMs } = resolveMerchantBusinessCardIntroImageFieldsForWrite(toIntro(card), previous, { explicitExpandedEdit });
     const resolvedEffect = effect ?? "none";
+    if (introImageEffectEdit && explicitExpandedEdit && MERCHANT_BUSINESS_CARD_INTRO_EXPANDED_WRITES_ENABLED &&
+        resolvedEffect === card.contactIntroImageEffect && durationMs === card.contactIntroImageEffectDurationMs) {
+      applied = { ...introImageEffectEdit, effect: resolvedEffect, durationMs: durationMs ?? null };
+    }
     if (resolvedEffect === card.contactIntroImageEffect && durationMs === card.contactIntroImageEffectDurationMs) return card;
     const resolved = { ...card, contactIntroImageEffect: resolvedEffect };
     if (durationMs === undefined) delete resolved.contactIntroImageEffectDurationMs;
     else resolved.contactIntroImageEffectDurationMs = durationMs;
     return resolved;
   });
+  return { resolvedCards, applied: applied as PersonalBusinessCardIntroImageEditAcknowledgment | undefined };
 }
 
-export async function loadStoredPersonalBusinessCards(
+async function readStoredPersonalBusinessCards(
   supabase: PersonalBusinessCardStoreClient,
   accountId: string,
-): Promise<StoredPersonalBusinessCards | null> {
+  requireUnique: boolean,
+): Promise<{ stored: StoredPersonalBusinessCards; rowId: string | number | null; supportsMerchantId: boolean } | null> {
   const normalizedAccountId = normalizeAccountId(accountId);
   if (!normalizedAccountId) return null;
   const slug = buildPersonalBusinessCardSlug(normalizedAccountId);
+  const columns = requireUnique ? "id,blocks,updated_at" : "blocks,updated_at";
+  const limit = requireUnique ? 2 : 1;
 
   const initialQuery = await supabase
     .from("pages")
-    .select("blocks,updated_at")
+    .select(columns)
     .is("merchant_id", null)
     .eq("slug", slug)
-    .limit(1)
+    .limit(limit)
     .maybeSingle();
 
-  let data = initialQuery.data as { blocks?: unknown; updated_at?: unknown } | null;
+  let data = initialQuery.data as { id?: unknown; blocks?: unknown; updated_at?: unknown } | null;
   let error = initialQuery.error;
+  let supportsMerchantId = true;
 
   if (error) {
     const message = toErrorMessage(error);
     if (isMissingMerchantIdColumn(message)) {
-      const bySlug = await supabase.from("pages").select("blocks,updated_at").eq("slug", slug).limit(1).maybeSingle();
-      data = bySlug.data as { blocks?: unknown; updated_at?: unknown } | null;
+      const bySlug = await supabase.from("pages").select(columns).eq("slug", slug).limit(limit).maybeSingle();
+      data = bySlug.data as typeof data;
       error = bySlug.error;
+      supportsMerchantId = false;
     } else if (isMissingSlugColumn(message)) {
       throw buildPersonalBusinessCardLoadError(error);
     } else {
@@ -163,12 +190,28 @@ export async function loadStoredPersonalBusinessCards(
   }
 
   if (error) throw buildPersonalBusinessCardLoadError(error);
+  const rowId = data?.id;
+  const validRowId = (typeof rowId === "string" && rowId.trim() !== "") || (typeof rowId === "number" && Number.isSafeInteger(rowId));
+  if (requireUnique && data && !validRowId) {
+    throw new Error("personal_business_cards_load_failed:invalid_row_identity");
+  }
   const cards = readCardsFromBlocks(data?.blocks);
   return {
-    accountId: normalizedAccountId,
-    cards,
-    updatedAt: typeof data?.updated_at === "string" ? data.updated_at.trim() : null,
+    stored: {
+      accountId: normalizedAccountId,
+      cards,
+      updatedAt: typeof data?.updated_at === "string" ? data.updated_at.trim() : null,
+    },
+    rowId: validRowId ? rowId as string | number : null,
+    supportsMerchantId,
   };
+}
+
+export async function loadStoredPersonalBusinessCards(
+  supabase: PersonalBusinessCardStoreClient,
+  accountId: string,
+): Promise<StoredPersonalBusinessCards | null> {
+  return (await readStoredPersonalBusinessCards(supabase, accountId, false))?.stored ?? null;
 }
 
 export async function saveStoredPersonalBusinessCards(
@@ -177,15 +220,21 @@ export async function saveStoredPersonalBusinessCards(
     accountId: string;
     cards: MerchantBusinessCardAsset[];
     updatedAt?: string | null;
+    introImageEffectEdit?: MerchantBusinessCardIntroImageEditIntent | null;
   },
-): Promise<{ error: string | null; cards?: MerchantBusinessCardAsset[] }> {
+): Promise<{ error: string | null; code?: "conflict"; cards?: MerchantBusinessCardAsset[]; introImageEffectEditApplied?: PersonalBusinessCardIntroImageEditAcknowledgment }> {
   const normalizedAccountId = normalizeAccountId(input.accountId);
   if (!normalizedAccountId) return { error: "invalid_account_id" };
   const slug = buildPersonalBusinessCardSlug(normalizedAccountId);
   const incomingCards = normalizeMerchantBusinessCards(input.cards);
   const updatedAt = normalizeText(input.updatedAt) || new Date().toISOString();
-  const beforeCards = (await loadStoredPersonalBusinessCards(supabase, normalizedAccountId))?.cards ?? null;
-  const normalizedCards = resolvePersonalBusinessCardIntroFieldsForWrite(incomingCards, beforeCards);
+  // For a versioned edit, prove a unique account row before history writes and
+  // bind the later update to that very row rather than looking up a second id.
+  const marked = Boolean(input.introImageEffectEdit);
+  const previous = await readStoredPersonalBusinessCards(supabase, normalizedAccountId, marked);
+  const beforeCards = previous?.stored.cards ?? null;
+  const { resolvedCards: normalizedCards, applied } = resolvePersonalBusinessCardIntroFieldsForWrite(incomingCards, beforeCards, input.introImageEffectEdit);
+  if (marked && !applied) return { error: "personal_business_cards_intro_edit_conflict", code: "conflict" };
   const blocks = {
     type: "personal_business_cards",
     version: 1,
@@ -244,7 +293,11 @@ export async function saveStoredPersonalBusinessCards(
     return { error: scopedMessage };
   };
 
-  const existing = await queryExisting();
+  const existing = marked && previous ? {
+    record: previous.rowId === null ? null : { id: previous.rowId },
+    supportsSlug: true,
+    supportsMerchantId: previous.supportsMerchantId,
+  } : await queryExisting();
   if ("error" in existing && existing.error) {
     return { error: existing.error };
   }
@@ -269,8 +322,19 @@ export async function saveStoredPersonalBusinessCards(
   };
 
   const first = await updatePayload(basePayload);
-  if (!first.error) return { error: null, cards: normalizedCards };
-  if (!isMissingUpdatedAtColumn(first.error)) return { error: first.error };
-  const fallback = await updatePayload({ blocks });
-  return fallback.error ? { error: fallback.error } : { error: null, cards: normalizedCards };
+  if (first.error) {
+    if (!isMissingUpdatedAtColumn(first.error)) return { error: first.error };
+    const fallback = await updatePayload({ blocks });
+    if (fallback.error) return { error: fallback.error };
+  }
+  if (!applied) return { error: null, cards: normalizedCards };
+
+  const confirmed = await readStoredPersonalBusinessCards(supabase, normalizedAccountId, true);
+  const matched = confirmed?.stored.cards.filter((card) => card.id === applied.cardId) ?? [];
+  if (!confirmed || confirmed.rowId === null || (previous?.rowId != null && previous.rowId !== confirmed.rowId) ||
+      matched.length !== 1 || !matchesMerchantBusinessCardIntroImageEditIntent(applied, matched[0]) ||
+      matched[0].contactIntroImageEffect !== applied.effect || (matched[0].contactIntroImageEffectDurationMs ?? null) !== applied.durationMs) {
+    return { error: "personal_business_cards_intro_edit_unconfirmed" };
+  }
+  return { error: null, cards: confirmed.stored.cards, introImageEffectEditApplied: applied };
 }
