@@ -7,7 +7,8 @@ import {join} from 'node:path';
 import {applicationReleaseInstallGitPlan} from './application-release-install.mjs';
 import {CARD_RECOVERY_TOOL_FILES} from './application-release-card-recovery-source.mjs';
 import {assertCardStandbyInstallInvocation,assertCardStandbyInstallDelta,assertCardStandbyInstallPlan,
- executeCardStandbySourceInstall,renderCardStandbyBootstrapLauncher,installCardStandbyRecoverySource} from './application-release-card-standby-install.mjs';
+ executeCardStandbySourceInstall,hasCardStandbyOriginalLockTimestamp,renderCardStandbyBootstrapLauncher,
+ installCardStandbyRecoverySource} from './application-release-card-standby-install.mjs';
 
 const target='5'.repeat(40),original='ab73da04131a0f8075ca5e8d1382176f954f4f93';
 const cwd='/var/lib/faolla-online-code/'+original;
@@ -58,10 +59,25 @@ test('reuse exactly the original sparse application worktree plan; audit before 
  assert.deepEqual(events,['checked','occupied']);
 });
 
+test('known lock birth uses the recorded nearest millisecond, with exact nanosecond ctime equality',()=>{
+ const second=BigInt(Date.parse('2026-12-01T08:40:13Z'))*1000000n;
+ const matches=(part,ctime=part)=>hasCardStandbyOriginalLockTimestamp({birthtimeNs:second+part,ctimeNs:second+ctime});
+ assert.equal((second+632700000n)/1000000n,BigInt(Date.parse('2026-12-01T08:40:13.632Z')));
+ // At this epoch Node's ordinary Stats uses Float64 milliseconds before rounding.
+ for(const part of [632499878n,632500000n,632700000n,632999999n,633000000n,633499877n])assert.equal(matches(part),true);
+ for(const part of [632499877n,633499878n,633500000n,634000000n,1632700000n])assert.equal(matches(part),false);
+ assert.equal(matches(632700000n,632700001n),false);
+ assert.equal(matches(632700000n,633000000n),false);
+ assert.equal(hasCardStandbyOriginalLockTimestamp({birthtimeNs:0n,ctimeNs:0n}),false);
+ assert.equal(hasCardStandbyOriginalLockTimestamp({birthtimeNs:Number(second)+632700000,ctimeNs:Number(second)+632700000}),false);
+});
+
 test('generated launcher parses, deterministically uses original reviewed Git blob and safely refuses outside exact host cwd',()=>{
  const launcher=renderCardStandbyBootstrapLauncher();assert.equal(launcher,renderCardStandbyBootstrapLauncher());
  assert.match(launcher,/pinnedOriginalReviewer/);assert.match(launcher,/collectRemoteReleaseReview\(target\)/);
  assert.match(launcher,/git\('show',target\+': '\+bootFile\)|git\('show',target\+':'\+bootFile\)/);
+ assert.ok(launcher.includes(hasCardStandbyOriginalLockTimestamp.toString()));
+ assert.match(launcher,/need\(hasCardStandbyOriginalLockTimestamp\(lock\)&&/);
  assert.match(launcher,/O_EXCL/);assert.doesNotMatch(launcher,/applicationReleaseInstallGitPlan|eval\(|pm2\s+(?:stop|save)|rmSync\(/);
  const parsed=spawnSync(process.execPath,['--check','--input-type=module'],{input:launcher,encoding:'utf8',timeout:5000});
  assert.equal(parsed.status,0,parsed.stderr);

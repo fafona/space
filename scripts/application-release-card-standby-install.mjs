@@ -125,9 +125,17 @@ async function withDeployLock(work){
  }finally{fs.closeSync(fd);}
 }
 
+export function hasCardStandbyOriginalLockTimestamp({birthtimeNs,ctimeNs}){
+ // The incident's fixed timestamp was captured via Stats.birthtime, which rounds
+ // to the nearest millisecond. Keep the independent ctime match exact to the nanosecond.
+ if(typeof birthtimeNs!=='bigint'||birthtimeNs<=0n||birthtimeNs!==ctimeNs)return false;
+ const ms=Number(birthtimeNs/1000000000n)*1000+Number(birthtimeNs%1000000000n)/1000000;
+ return Math.round(ms)===Date.parse(knownLockBirth);
+}
+
 function protectedSnapshot(target){
  const lock=owned(operation,{directory:true,privateMode:true}),slot=owned(tail,{directory:true,privateMode:true});
- need(new Date(Number(lock.birthtimeNs/1000000n)).toISOString()===knownLockBirth&&lock.birthtimeNs===lock.ctimeNs&&
+ need(hasCardStandbyOriginalLockTimestamp(lock)&&
   fs.readdirSync(operation).length===0&&same(fs.readdirSync(tail).sort(),tailNames)&&
   [...never,release+'/'+application,publication+'/'+application,release+'/'+target,publication+'/'+target].every(missing),'original_shape');
  const paths=[headFile,release+'/active.json',release+'/'+baseline+'/state.json',retention+'/000082/certificate.json',
@@ -223,7 +231,8 @@ export function renderCardStandbyBootstrapLauncher(){
  const arrows=Object.entries(helpers).map(([k,v])=>'const '+k+'='+v.toString()+';');
  const sections=["import * as fs from 'node:fs'; import {spawnSync} from 'node:child_process'; import {createHash} from 'node:crypto'; import {isDeepStrictEqual as same} from 'node:util';",
   ...declarations,...arrows,...[assertCardStandbyInstallInvocation,assertCardStandbyInstallDelta,missing,owned,checkedFile,
-   syncDirectory,writeOnce,exactProcArgv,initialInvocation,withDeployLock,protectedSnapshot,originalImportBytes,pinnedOriginalReviewer,proveSourceBranch,stageBootstrap].map(fn=>fn.toString()),
+   syncDirectory,writeOnce,exactProcArgv,initialInvocation,withDeployLock,hasCardStandbyOriginalLockTimestamp,protectedSnapshot,
+   originalImportBytes,pinnedOriginalReviewer,proveSourceBranch,stageBootstrap].map(fn=>fn.toString()),
   "const keep=setInterval(()=>{},1000); try{console.log(JSON.stringify(await stageBootstrap()));}catch{console.error(JSON.stringify({kind:'card-standby-bootstrap-refused',publicationAuthority:false}));process.exitCode=1;}finally{clearInterval(keep);}"];
  return sections.join('\n')+'\n';
 }
