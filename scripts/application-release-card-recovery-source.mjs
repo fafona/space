@@ -13,6 +13,9 @@ export const CARD_RECOVERY_TARGET='ab73da04131a0f8075ca5e8d1382176f954f4f93';
 export const CARD_RECOVERY_BASELINE='b938dcc3d9d4f77d967592b4e7bbd6192bbb5638';
 export const CARD_RECOVERY_APPLICATION_TREE='930761566831cfbe38fadb410a0f99dabe77a448';
 export const CARD_RECOVERY_MANIFEST_BLOB='b16133f9105cdc0f3aeca707d56fe8d759d7d11b';
+export const CARD_RECOVERY_RETIRED_TOOL='27b81d3599b7e862ab4210d684d757e86159c966';
+const RETIRED_TOOL_TREE='411300ba6a447ab5df74db96a45913ce2257e4ef';
+const RETIRED_TOOL_INVENTORY='1f4a39c047637a58b29ad37659806433a8c63a83483d54fa33b6927bfd766db2';
 export const CARD_RECOVERY_ORIGINAL_PR=Object.freeze({number:308,head:'1d7f85f0516cb7081bafd461874508bb240980c0',branch:'codex/card-duration-bridge-20261201'});
 const APP='/www/wwwroot/merchant-space',TOOLS='/var/lib/faolla-online-code';
 const GITHUB='https://api.github.com/repos/'+RELEASE_REPOSITORY;
@@ -26,6 +29,15 @@ const STANDBY_ENTRY='scripts/application-release-card-standby-recovery.mjs';
 const BRIDGE_ENTRY='scripts/application-release-card-bridge-publish.mjs';
 const TRAFFIC_ENTRY='scripts/online-traffic-release.mjs';
 const NEED_FILES=['scripts/application-release-card-recovery-source.mjs','scripts/application-release-card-recovery-source.test.mjs',STANDBY_ENTRY];
+const SUCCESSOR_FILES=[
+ 'scripts/application-release-authority.mjs',
+ 'scripts/application-release-host-reboot.mjs',
+ BRIDGE_ENTRY,
+ ...NEED_FILES,
+ 'scripts/application-release-card-standby-recovery-policy.mjs',
+ 'scripts/application-release-card-standby-recovery.test.mjs',
+ 'scripts/online-release-retention-writer.mjs',
+];
 // Every additional file must be explicitly reviewed and named here. In
 // particular, the app manifest, any workflow, lockfile, app or SQL is forbidden.
 export const CARD_RECOVERY_TOOL_FILES=Object.freeze([
@@ -73,13 +85,25 @@ export function assertCardRecoverySourceDelta(applicationRows,toolRows){
  return Object.freeze({...inputs,changedToolFiles:Object.freeze(changed)});
 }
 
+export function assertCardBridgeToolSuccessor({toolRevision,parents,retiredTree,retiredInventory,retiredRows,toolRows}){
+ need(REVISION.test(toolRevision??'')&&toolRevision!==CARD_RECOVERY_RETIRED_TOOL&&
+  parents===toolRevision+' '+CARD_RECOVERY_RETIRED_TOOL&&retiredTree===RETIRED_TOOL_TREE&&
+  retiredInventory===RETIRED_TOOL_INVENTORY,'retired_tool_identity');
+ const before=new Map(retiredRows.map(row=>[row.file,row])),after=new Map(toolRows.map(row=>[row.file,row]));
+ need(before.size===retiredRows.length&&after.size===toolRows.length,'duplicate_tree_path');
+ const changed=[...new Set([...before.keys(),...after.keys()])].filter(file=>!isDeepStrictEqual(before.get(file),after.get(file))).sort();
+ need(isDeepStrictEqual(changed,[...SUCCESSOR_FILES].sort())&&
+  changed.every(file=>before.get(file)?.mode==='100644'&&after.get(file)?.mode==='100644'),'successor_scope');
+ return true;
+}
+
 export function assertCardRecoveryInvocation({argv,procArgv=argv,directory,cwd,platform,uid,executable}){
  const toolRevision=directory?.split('/').at(-1);
  need(platform==='linux'&&uid===0&&executable==='/usr/bin/node'&&REVISION.test(toolRevision??'')&&
-  ![CARD_RECOVERY_TARGET,CARD_RECOVERY_BASELINE,CARD_RECOVERY_ORIGINAL_PR.head].includes(toolRevision)&&directory===TOOLS+'/'+toolRevision&&
+  ![CARD_RECOVERY_TARGET,CARD_RECOVERY_BASELINE,CARD_RECOVERY_ORIGINAL_PR.head,CARD_RECOVERY_RETIRED_TOOL].includes(toolRevision)&&directory===TOOLS+'/'+toolRevision&&
   cwd===directory&&Array.isArray(argv)&&isDeepStrictEqual(argv,procArgv)&&argv[0]==='/usr/bin/node','invocation');
  const entry=argv[1],action=argv[2];
- const standby=entry===directory+'/'+STANDBY_ENTRY&&argv.length===3&&['start','run','audit'].includes(action);
+ const standby=entry===directory+'/'+STANDBY_ENTRY&&argv.length===3&&action==='audit';
  const bridge=entry===directory+'/'+BRIDGE_ENTRY&&argv.length===3&&['card-bridge-start','card-bridge-run','card-bridge-recover','card-bridge-audit'].includes(action);
  const reboot=entry===directory+'/scripts/application-release-host-reboot.mjs'&&argv.length===3&&action==='card-bridge-preflight';
  const controller=entry===directory+'/'+TRAFFIC_ENTRY&&argv[3]===CARD_RECOVERY_TARGET&&(
@@ -162,17 +186,35 @@ export async function collectOriginalCardRecoveryReview(toolRevision,{fetcher=fe
 }
 
 export function assertCardRecoveryReviewFresh(source,nowMs=Date.now()){
- const {toolRevision,review,originalReviewProvenance}=source;
+ const {toolRevision,review,originalReviewProvenance,retirement}=source;
  need(source.target===CARD_RECOVERY_TARGET&&source.baseline===CARD_RECOVERY_BASELINE,'application_identity');
  assertReviewFresh(review,toolRevision,nowMs);
- need(originalReviewProvenance==='live'||originalReviewProvenance==='retirement-closure','original_review_provenance');
- assertOriginalCardRecoveryReviewPair(source,toolRevision,{nowMs,requireFresh:originalReviewProvenance==='live'});
+ need(originalReviewProvenance==='retirement-closure'&&retirement?.toolRevision===CARD_RECOVERY_RETIRED_TOOL&&
+  /^[a-f0-9]{64}$/.test(retirement.headSha256??'')&&/^[a-f0-9]{64}$/.test(retirement.closureSha256??''),'original_review_provenance');
+ assertOriginalCardRecoveryReviewPair(source,CARD_RECOVERY_RETIRED_TOOL,{nowMs});
  return source;
 }
 
 export function assertInspectedCardRecoverySource(source){
  need(issuedSources.has(source),'source_not_issued');
  return assertCardRecoveryReviewFresh(source);
+}
+
+// Do not start a deadline until the synchronous history scan and historical
+// proof validation have both finished. These callbacks issue no authority.
+export async function collectCardBridgeReviewSerially({toolRevision,readClosure,reviewCurrent,nowMs=Date.now()}){
+ const {headSha256,closureSha256,originalMainReview,originalPrReview}=await readClosure();
+ const original=assertOriginalCardRecoveryReviewPair({originalMainReview,originalPrReview},CARD_RECOVERY_RETIRED_TOOL,{nowMs});
+ need(/^[a-f0-9]{64}$/.test(headSha256??'')&&/^[a-f0-9]{64}$/.test(closureSha256??''),'retirement_binding');
+ let review;
+ try{review=await reviewCurrent(toolRevision);}
+ catch(error){
+  if(error?.name==='TimeoutError'||error?.name==='AbortError'||error?.cause?.code==='UND_ERR_CONNECT_TIMEOUT')
+   need(false,'current_review_timeout');
+  if(error instanceof TypeError)need(false,'current_review_transport');
+  throw error;
+ }
+ return {review,...original,retirement:{toolRevision:CARD_RECOVERY_RETIRED_TOOL,headSha256,closureSha256}};
 }
 
 export async function inspectReviewedCardRecoverySource(){
@@ -190,6 +232,10 @@ export async function inspectReviewedCardRecoverySource(){
  need(git('rev-list','--parents','-n1',CARD_RECOVERY_TARGET)===CARD_RECOVERY_TARGET+' '+CARD_RECOVERY_BASELINE&&
   git('rev-parse',CARD_RECOVERY_TARGET+'^{tree}')===CARD_RECOVERY_APPLICATION_TREE,'application_tree');
  const tool=inspectPinnedExecutionSource({revision:toolRevision,directory}),application=inspectPinnedExecutionSource({revision:CARD_RECOVERY_TARGET,directory:TOOLS+'/'+CARD_RECOVERY_TARGET});
+ const retiredTool=inspectPinnedExecutionSource({revision:CARD_RECOVERY_RETIRED_TOOL,directory:TOOLS+'/'+CARD_RECOVERY_RETIRED_TOOL});
+ assertCardBridgeToolSuccessor({toolRevision,parents:git('rev-list','--parents','-n1',toolRevision),
+  retiredTree:git('rev-parse',CARD_RECOVERY_RETIRED_TOOL+'^{tree}'),retiredInventory:retiredTool.inventorySha256,
+  retiredRows:retiredTool.rows,toolRows:tool.rows});
  need(isDeepStrictEqual(parseSourceTree(sourceGit(APP,['ls-tree','-r','-z',CARD_RECOVERY_TARGET])),application.rows),'application_tree');
  const inputs=assertCardRecoverySourceDelta(application.rows,tool.rows);
  // The failed retirement used the original online-retention inventory shape
@@ -197,23 +243,15 @@ export async function inspectReviewedCardRecoverySource(){
  const historicalRows=readOnlineToolInventory(createOnlineReleaseToolPlan(CARD_RECOVERY_TARGET));
  need(isDeepStrictEqual(historicalRows.map(({mode,oid,name})=>({mode,oid,file:name})),application.rows),'historical_inventory');
  const historicalInventorySha256=createHash('sha256').update(JSON.stringify(historicalRows)).digest('hex');
- const liveOriginal=['start','run'].includes(invocation.action);
  // Do not re-spend the live historical review budget in each publication
  // subprocess. Only the exact successful retirement closure can supply it;
  // no cache path, caller input, env switch or fallback can replace this proof.
- let mainResponse;
- const fetcher=(url,options)=>url===GITHUB+'/branches/main'
-  ?(mainResponse??=fetch(url,options)).then(value=>value.clone()):fetch(url,options);
- const current=collectRemoteReleaseReview(toolRevision,{fetcher});
- const originalFromClosure=async()=>{
-  const {readCardRetirementClosure}=await import('./application-release-card-standby-recovery-policy.mjs');
-  const {originalMainReview,originalPrReview}=await readCardRetirementClosure(toolRevision,{bridgeRecovery:invocation.action==='card-bridge-recover'});
-  return assertOriginalCardRecoveryReviewPair({originalMainReview,originalPrReview},toolRevision);
- };
- const [review,original]=await Promise.all([current,liveOriginal?collectOriginalCardRecoveryReview(toolRevision,{fetcher}):originalFromClosure()]);
+ const {readCardRetirementClosure}=await import('./application-release-card-standby-recovery-policy.mjs');
+ const reviewed=await collectCardBridgeReviewSerially({toolRevision,reviewCurrent:collectRemoteReleaseReview,
+  readClosure:()=>readCardRetirementClosure(toolRevision,{bridgeRecovery:invocation.action==='card-bridge-recover'})});
  need(git('rev-parse','origin/main')===toolRevision,'main_changed');
- const source=assertCardRecoveryReviewFresh(seal({...invocation,tool,application,inputs,historicalInventorySha256,review,...original,
-  originalReviewProvenance:liveOriginal?'live':'retirement-closure'}));
+ const source=assertCardRecoveryReviewFresh(seal({...invocation,tool,application,inputs,historicalInventorySha256,...reviewed,
+  originalReviewProvenance:'retirement-closure'}));
  issuedSources.add(source);
  return source;
 }
