@@ -3,6 +3,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { buildChatAttachmentText, CHAT_ATTACHMENT_ACCEPT, guestChatAttachmentPath, parseChatAttachmentText } from "@/lib/chatAttachments";
 import { normalizePublicAssetUrl } from "@/lib/publicAssetUrl";
+import { handleChatComposerKeyDown } from "@/lib/chatComposerKeyboard";
 
 export const chatAttachmentButton = "grid h-11 w-11 shrink-0 cursor-pointer place-items-center rounded-full text-slate-600 hover:bg-slate-200 focus-within:outline-2 focus-within:outline-teal-700";
 export function ChatAttachmentIcon() {
@@ -30,7 +31,8 @@ export default function ChatComposer({ value, onChange, onSend, disabled = false
     element.style.height = "0px";
     element.style.height = `${Math.min(112, Math.max(44, element.scrollHeight))}px`;
   }, [displayed]);
-  return <form data-chat-composer className="relative shrink-0 border-t border-slate-200 bg-[#edf5f2] p-2" onKeyDown={event=>{if(event.key==="Escape"&&(toolsOpen||emojiOpen)){event.preventDefault();event.stopPropagation();setToolsOpen(false);setEmojiOpen(false);}}} onSubmit={event => { event.preventDefault();setToolsOpen(false);setEmojiOpen(false); void onSend(); }}>
+  const send=()=>{if(disabled||busy||!value.trim())return;setToolsOpen(false);setEmojiOpen(false);void onSend();};
+  return <form data-chat-composer className="relative shrink-0 border-t border-slate-200 bg-[#edf5f2] p-2" onKeyDown={event=>{if(event.key==="Escape"&&(toolsOpen||emojiOpen)){event.preventDefault();event.stopPropagation();setToolsOpen(false);setEmojiOpen(false);}}} onSubmit={event => { event.preventDefault();send(); }}>
     {pendingAttachment&&onSelectFile?<div data-chat-attachment-preview className="absolute bottom-full left-2 right-2 mb-1 flex h-14 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 shadow-sm">
       {pendingAttachment.image&&guestChatAttachmentPath(pendingAttachment.url)?<img alt="待发送图片" src={normalizePublicAssetUrl(guestChatAttachmentPath(pendingAttachment.url))} className="h-10 w-10 rounded-lg object-cover"/>:null}
       <span data-no-translate="1" className="min-w-0 flex-1 truncate text-xs">{pendingAttachment.name}</span><button type="button" aria-label="移除待发送附件" className="h-10 w-10 rounded-full text-slate-500 hover:bg-slate-100" disabled={busy} onClick={()=>onChange(pendingAttachment.caption)}>×</button>
@@ -51,7 +53,8 @@ export default function ChatComposer({ value, onChange, onSend, disabled = false
         much shorter than the host page when the phone keyboard is open. */}
     <textarea ref={input} aria-label="输入消息" rows={1} maxLength={pendingAttachment?4500:5000} disabled={disabled||busy} placeholder={placeholder}
       className="block max-h-[min(112px,25dvh)] min-h-11 min-w-0 flex-1 resize-none rounded-[22px] border-0 bg-transparent px-2 py-2.5 text-base leading-6 text-slate-900 outline-none sm:text-sm"
-      value={displayed} onChange={event => changeText(event.target.value)} />
+      value={displayed} onChange={event => changeText(event.target.value)} enterKeyHint="send"
+      onKeyDown={event=>handleChatComposerKeyDown(event,{value:displayed,onChange:changeText,onSend:send,disabled:disabled||busy})} />
     <button type="submit" aria-label={busy ? "处理中…" : "发送"} title={busy ? "处理中…" : "发送"}
       disabled={disabled || busy || !value.trim()}
       className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-teal-700 text-white hover:bg-teal-800 disabled:bg-slate-300">

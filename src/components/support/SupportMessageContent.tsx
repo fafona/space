@@ -77,7 +77,7 @@ export default function SupportMessageContent({
 
   if (!attachmentPreview) {
     return (
-      <TranslatedChatText value={value}
+      <TranslatedChatText value={value} isSelf={isSelf}
         className="faolla-support-message-text inline whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-[15px] leading-[1.35]"
       >
         {renderSupportMessageText}

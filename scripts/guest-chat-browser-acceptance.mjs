@@ -6,14 +6,17 @@ const origin='https://guest-chat-browser.invalid',siteId='99990001';
 const script=(await build({stdin:{loader:'tsx',resolveDir:process.cwd(),contents:`
  import React from'react';import{createRoot}from'react-dom/client';import Guest from'./src/components/service-center/GuestChatPanel';import Inbox from'./src/components/enterprise/MerchantEmployeeConversationPanel';
  import{I18nProvider,useI18n}from'./src/components/I18nProvider';import{writeManualLocale}from'./src/lib/i18n';
+ import SupportMessageContent from'./src/components/support/SupportMessageContent';import{ChatTranslationProvider}from'./src/components/support/ChatTranslation';
+ import GuestMessageContent from'./src/components/service-center/GuestMessageContent';import{buildChatAttachmentText}from'./src/lib/chatAttachments';
  writeManualLocale(new URLSearchParams(location.search).get('uiLocale')||'zh-CN');
  function LocaleControls(){const{setLocale}=useI18n();return <div><button onClick={()=>setLocale('es-ES')}>Spanish</button><button onClick={()=>setLocale('en-US')}>English</button><button onClick={()=>setLocale('zh-CN')}>Chinese</button></div>}
  const merchant=location.pathname==='/merchant',viewOnly=location.search.includes('viewOnly');const apiClient=(path,init)=>fetch(path,{...init,headers:{...init?.headers,'x-synthetic-employee':'actor'}});
- createRoot(document.getElementById('root')).render(<I18nProvider><LocaleControls/>{merchant?<Inbox siteId="${siteId}" apiClient={apiClient} permissions={viewOnly?['conversations.view']:['conversations.view','conversations.send','conversations.search','conversations.start']}/>:<Guest siteId="${siteId}" siteName="Synthetic merchant" active/>}</I18nProvider>);
+ function DirectionFixture(){const path='/storage/v1/object/public/page-assets/guest-chat/${siteId}/'+'a'.repeat(64)+'/'+'b'.repeat(64)+'.txt';return <ChatTranslationProvider scope="direction-fixture"><div data-direction-incoming><SupportMessageContent value="Support incoming"/><SupportMessageContent value="Shared source"/><GuestMessageContent siteId="${siteId}" text={buildChatAttachmentText('demo.txt',path,false,'Caption incoming')}/></div><div data-direction-self><SupportMessageContent value="Support own" isSelf/><SupportMessageContent value="Shared source" isSelf/><GuestMessageContent siteId="${siteId}" text={buildChatAttachmentText('demo.txt',path,false,'Caption own')} isSelf/></div></ChatTranslationProvider>}
+ createRoot(document.getElementById('root')).render(<I18nProvider><LocaleControls/>{location.search.includes('direction=1')?<DirectionFixture/>:merchant?<Inbox siteId="${siteId}" apiClient={apiClient} permissions={viewOnly?['conversations.view']:['conversations.view','conversations.send','conversations.search','conversations.start']}/>:<Guest siteId="${siteId}" siteName="Synthetic merchant" active/>}</I18nProvider>);
  `},bundle:true,platform:'browser',format:'iife',write:false,jsx:'automatic',logLevel:'silent',define:{'process.env':'{}'},plugins:[{name:'guest-browser-fixtures',setup(b){b.onResolve({filter:/^next\/dynamic$/},()=>({path:'dynamic',namespace:'fixture'}));b.onLoad({filter:/.*/,namespace:'fixture'},()=>({loader:'tsx',resolveDir:process.cwd(),contents:`import React from'react';export default function dynamic(load){return function Deferred(p){const[C,setC]=React.useState(null);React.useEffect(()=>{let live=true;load().then(m=>{if(live)setC(()=>m.default)});return()=>{live=false}},[]);return C?<C {...p}/>:null;}}`}));}}]})).outputFiles[0].text;
 const css=(await postcss([tailwind()]).process('@import "tailwindcss" source(none);\n@source "./src/components/service-center";\n@source "./src/components/support";\n@source "./src/components/enterprise/MerchantEmployeeConversationPanel.tsx";',{from:path.resolve('guest-chat-browser.css')})).css;
 async function fixture(browser,width,{listPageSize=50,translate=false}={}){
- const sessions=new Map(),threads=new Map(),writes=[],requests=[],errors=[],unexpected=[];let sequence=0,dropAck=false,failSend=false,failList=false,failUpload=false,heldUpload=false,releaseUpload=null,notifyUpload=null,heldThreadId='',releaseHeld=null,notifyHeld=null;
+ const sessions=new Map(),threads=new Map(),writes=[],requests=[],translations=[],errors=[],unexpected=[];let sequence=0,dropAck=false,failSend=false,failList=false,failUpload=false,heldUpload=false,releaseUpload=null,notifyUpload=null,heldThreadId='',releaseHeld=null,notifyHeld=null;
  const account={merchantId:'12345678',merchantName:'Registered customer',savedAt:'2026-11-16T10:00:00Z',updatedAt:'2026-11-16T10:00:00Z',lastMessage:null};
  const accountMessages=[],accountReadState={};
  const contexts=[];
@@ -23,7 +26,7 @@ async function fixture(browser,width,{listPageSize=50,translate=false}={}){
   const context=await browser.newContext({viewport:{width,height:780},isMobile:width<768,hasTouch:width<768,serviceWorkers:'block'});contexts.push(context);
   const page=await context.newPage();page.setDefaultTimeout(10000);page.on('pageerror',e=>errors.push(e.message));
   await context.route('**/*',async r=>{const request=r.request(),url=new URL(request.url());
-   if(url.hostname==='translate.googleapis.com')return r.fulfill({json:[[[translate?'Translated '+url.searchParams.get('q'):url.searchParams.get('q')]]]});
+   if(url.hostname==='translate.googleapis.com'){translations.push({merchant,text:url.searchParams.get('q')});return r.fulfill({json:[[[translate?'Translated '+url.searchParams.get('q'):url.searchParams.get('q')]]]});}
    if(url.origin!==origin){unexpected.push(url.href);return r.abort();}
    if(request.isNavigationRequest())return r.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+css+'</style><body style="margin:0"><div id="root" style="height:90dvh;max-height:760px;padding:8px;box-sizing:border-box"></div><script>'+script.replaceAll('</script>','<\\/script>')+'</script>'});
    requests.push({path:url.pathname,method:request.method(),body:request.method()==='POST'&&!url.pathname.endsWith('/attachments')?request.postDataJSON():null});
@@ -67,7 +70,7 @@ async function fixture(browser,width,{listPageSize=50,translate=false}={}){
   });
   await page.goto(origin+(merchant?'/merchant':'/visitor')+query);return page;
  }
- return{page,writes,requests,threads,sessions,incomingAccount(text){const message={id:'account-incoming-'+accountMessages.length,senderMerchantId:'12345678',text,createdAt:'2026-11-16T12:06:00Z'};accountMessages.push(message);account.lastMessage=message;},holdThread(id){heldThreadId=id;return new Promise(resolve=>{notifyHeld=resolve;});},holdUpload(){heldUpload=true;return new Promise(resolve=>{notifyUpload=resolve;});},releaseUpload(){heldUpload=false;releaseUpload?.();},release(){heldThreadId='';releaseHeld?.();releaseHeld=null;notifyHeld=null;},set dropAck(value){dropAck=value;},set failSend(value){failSend=value;},set failUpload(value){failUpload=value;},set failList(value){failList=value;},async close(){releaseHeld?.();releaseUpload?.();for(const c of contexts)await c.close();assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);}};
+ return{page,writes,requests,translations,threads,sessions,incomingAccount(text){const message={id:'account-incoming-'+accountMessages.length,senderMerchantId:'12345678',text,createdAt:'2026-11-16T12:06:00Z'};accountMessages.push(message);account.lastMessage=message;},holdThread(id){heldThreadId=id;return new Promise(resolve=>{notifyHeld=resolve;});},holdUpload(){heldUpload=true;return new Promise(resolve=>{notifyUpload=resolve;});},releaseUpload(){heldUpload=false;releaseUpload?.();},release(){heldThreadId='';releaseHeld?.();releaseHeld=null;notifyHeld=null;},set dropAck(value){dropAck=value;},set failSend(value){failSend=value;},set failUpload(value){failUpload=value;},set failList(value){failList=value;},async close(){releaseHeld?.();releaseUpload?.();for(const c of contexts)await c.close();assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);}};
 }
 test('one mixed inbox receives visitor text, preserves account drafts and replies to the correct identity without tabs',{timeout:90000},async()=>{
  const browser=await chromium.launch({headless:true});try{for(const width of [390,1440]){
@@ -172,8 +175,46 @@ test('native guest labels and icon follow locale immediately; translation defaul
   await merchant.getByRole('button',{name:'Spanish',exact:true}).click();await merchant.getByLabel('会话对象列表').getByText('Invitado 12345678',{exact:true}).waitFor();assert.equal(await merchant.locator('[data-guest-avatar]').first().innerText(),'');assert.equal(await merchant.locator('[data-guest-avatar] svg').count(),2);
   await merchant.getByRole('button',{name:'English',exact:true}).click();await merchant.getByLabel('会话对象列表').getByText('Guest 12345678',{exact:true}).waitFor();
   await toggle.click();await merchant.getByLabel('聊天记录').getByText('Translated Synthetic source',{exact:true}).waitFor();
-  await merchant.getByLabel('输入消息').fill('Original outbound');await merchant.getByRole('button',{name:'发送',exact:true}).click();await merchant.getByLabel('聊天记录').getByText('Translated Original outbound',{exact:true}).waitFor();assert.equal([...f.threads.values()][0].messages.at(-1).text,'Original outbound');
+  await merchant.getByLabel('输入消息').fill('Original outbound');await merchant.getByRole('button',{name:'发送',exact:true}).click();await merchant.getByLabel('聊天记录').getByText('Original outbound',{exact:true}).waitFor();assert.equal(await merchant.getByLabel('聊天记录').getByText('Translated Original outbound',{exact:true}).count(),0);assert.equal([...f.threads.values()][0].messages.at(-1).text,'Original outbound');
   assert.ok(!JSON.stringify(await merchant.evaluate(()=>({...localStorage}))).includes('Synthetic source'),'private translation is never in localStorage');
+  assert.ok(!f.translations.some(call=>call.merchant&&call.text==='Original outbound'),'outgoing merchant text is never submitted to translation');
+  assert.ok(!f.translations.some(call=>!call.merchant&&call.text==='Synthetic source'),'outgoing visitor text is never submitted to translation');
+  await guest.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));await guest.getByLabel('聊天记录').getByText('Translated Original outbound',{exact:true}).waitFor();
+  await merchant.getByLabel('输入消息').fill('Synthetic source');await merchant.getByLabel('输入消息').press('Enter');await merchant.getByLabel('聊天记录').getByText('Synthetic source',{exact:true}).waitFor();
+  assert.equal(await merchant.getByLabel('聊天记录').getByText('Translated Synthetic source',{exact:true}).count(),1,'an incoming translation cache cannot replace the same outgoing text');
+ }finally{await f.close();await browser.close();}
+});
+
+test('desktop and mobile visitor/employee composers send with Enter, Ctrl+Enter inserts at caret, IME never sends',{timeout:90000},async()=>{
+ const browser=await chromium.launch({headless:true});try{for(const width of [390,1440]){
+  const f=await fixture(browser,width);try{
+   const guest=await f.page(),input=guest.getByLabel('输入消息');await input.fill('firstsecond');await input.evaluate(el=>el.setSelectionRange(5,5));
+   await input.press('Control+Enter');assert.equal(await input.inputValue(),'first\nsecond');assert.equal(f.writes.filter(w=>w.body?.action==='send').length,0);
+   for(const init of [{isComposing:true},{keyCode:229}])await input.dispatchEvent('keydown',{key:'Enter',code:'Enter',bubbles:true,...init});
+   assert.equal(f.writes.filter(w=>w.body?.action==='send').length,0,'IME confirmation is not a send');
+   await input.press('Enter');await guest.getByLabel('聊天记录').getByText('first\nsecond',{exact:true}).waitFor();assert.equal(f.writes.filter(w=>w.body?.action==='send').length,1);
+   const merchant=await f.page(true);await merchant.getByLabel('会话对象列表').locator('[data-conversation-id^="guest:"]').click();
+   const reply=merchant.getByLabel('输入消息');await reply.fill('reply');await reply.press('Control+Enter');assert.equal(await reply.inputValue(),'reply\n');assert.equal(f.writes.filter(w=>w.body?.action==='send').length,1);
+   await reply.press('Enter');await merchant.getByLabel('聊天记录').getByText('reply',{exact:true}).waitFor();assert.equal(f.writes.filter(w=>w.body?.action==='send').length,2);
+   if(width<768)await merchant.getByRole('button',{name:'返回会话列表',exact:true}).click();
+   await merchant.getByLabel('会话对象列表').getByRole('button').filter({hasText:'Registered customer'}).click();
+   const account=merchant.getByLabel('消息内容');await account.fill('account reply');await account.press('Control+Enter');assert.equal(await account.inputValue(),'account reply\n');
+   for(const init of [{isComposing:true},{keyCode:229}])await account.dispatchEvent('keydown',{key:'Enter',code:'Enter',bubbles:true,...init});
+   assert.equal(f.writes.filter(w=>w.account&&w.body?.action==='send').length,0);await account.press('Enter');await merchant.getByText('account reply',{exact:true}).waitFor();assert.equal(f.writes.filter(w=>w.account&&w.body?.action==='send').length,1);
+  }finally{await f.close();}
+ }}finally{await browser.close();}
+});
+
+test('account text and guest attachment captions exclude self from translation, including identical cached incoming text',{timeout:30000},async()=>{
+ const browser=await chromium.launch({headless:true}),f=await fixture(browser,1440,{translate:true});try{
+  const page=await f.page(false,'?direction=1'),incoming=page.locator('[data-direction-incoming]'),self=page.locator('[data-direction-self]');
+  for(const text of ['Support incoming','Shared source','Caption incoming'])await incoming.getByText('Translated '+text,{exact:true}).waitFor();
+  for(const text of ['Support own','Shared source','Caption own'])await self.getByText(text,{exact:true}).waitFor();
+  assert.equal(await self.locator('[data-chat-translated]').count(),0);assert.equal(await self.locator('[translate="no"]').count(),3);
+  assert.ok(!f.translations.some(call=>['Support own','Caption own'].includes(call.text)));
+  assert.equal(f.translations.filter(call=>call.text==='Shared source').length,1,'only the received shared-text bubble subscribes');
+  await page.getByRole('button',{name:'English',exact:true}).click();await incoming.getByText('Translated Support incoming',{exact:true}).waitFor();
+  assert.equal(await self.locator('[data-chat-translated]').count(),0);assert.ok(!f.translations.some(call=>['Support own','Caption own'].includes(call.text)));assert.equal(f.writes.length,0);
  }finally{await f.close();await browser.close();}
 });
 

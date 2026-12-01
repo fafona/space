@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import type { MerchantBusinessApiClient } from "@/lib/merchantBusinessApiClient";
+import { handleChatComposerKeyDown } from "@/lib/chatComposerKeyboard";
 import { getMerchantConversationFrontendAccess } from "@/lib/merchantConversationFrontendAccess";
 import GuestChatPanel from "@/components/service-center/GuestChatPanel";
 import { useMerchantGuestInbox } from "@/components/service-center/useMerchantGuestInbox";
@@ -635,7 +636,7 @@ export default function MerchantEmployeeConversationPanel({
                             : "border border-slate-200 bg-white text-slate-800"
                         }`}
                       >
-                        <div className="whitespace-pre-wrap break-words"><TranslatedChatText value={message.text}/></div>
+                        <div className="whitespace-pre-wrap break-words"><TranslatedChatText value={message.text} isSelf={mine}/></div>
                         <div className={`mt-1 text-[10px] ${mine ? "text-slate-300" : "text-slate-400"}`}>
                           {formatDateTime(message.createdAt)}
                         </div>
@@ -658,12 +659,8 @@ export default function MerchantEmployeeConversationPanel({
                       placeholder="输入文字消息"
                       value={draft}
                       onChange={(event) => setDraft(event.target.value)}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter" && !event.shiftKey) {
-                          event.preventDefault();
-                          void sendMessage();
-                        }
-                      }}
+                      enterKeyHint="send"
+                      onKeyDown={event=>handleChatComposerKeyDown(event,{value:draft,onChange:setDraft,onSend:sendMessage,disabled:busy||!access.send})}
                     />
                     <button
                       type="button"
