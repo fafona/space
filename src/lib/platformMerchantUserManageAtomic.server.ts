@@ -13,6 +13,7 @@ import {
   PLATFORM_MERCHANT_SNAPSHOT_HISTORY_BACKUP_SLUG,
   buildPlatformMerchantSnapshotBlocks,
   createPlatformMerchantSnapshotRevision,
+  guardSnapshotCardIntroDurationsForWrite,
   mergePlatformMerchantConfigHistoryBySiteId,
   normalizePlatformMerchantSnapshotPayload,
   type PlatformMerchantSnapshotPayload,
@@ -114,7 +115,10 @@ export async function savePlatformMerchantUserManageAtomic(
   const next = normalizePlatformMerchantSnapshotPayload({
     ...incoming,
     revision: createPlatformMerchantSnapshotRevision(),
-    snapshot: [...current, ...(existing?.snapshot.filter((site) => !ids.has(site.id)) ?? [])],
+    snapshot: guardSnapshotCardIntroDurationsForWrite(
+      [...current, ...(existing?.snapshot.filter((site) => !ids.has(site.id)) ?? [])],
+      existing,
+    ),
     defaultSortRule: incoming.defaultSortRule || existing?.defaultSortRule,
     merchantConfigHistoryBySiteId: mergePlatformMerchantConfigHistoryBySiteId(
       incoming.merchantConfigHistoryBySiteId, existing?.merchantConfigHistoryBySiteId,

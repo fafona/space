@@ -5,6 +5,7 @@ import { normalizeBusinessCardQrText, type BusinessCardQrText } from "@/lib/merc
 import { normalizeBusinessCardQrDecoration, type BusinessCardQrDecoration } from "@/lib/merchantBusinessCardQrSettings";
 import {
   normalizeMerchantBusinessCardIntroImageEffect,
+  normalizeMerchantBusinessCardIntroImageEffectDurationMs,
   type MerchantBusinessCardIntroImageEffect,
 } from "@/lib/merchantBusinessCardIntroImageEffect";
 
@@ -186,6 +187,7 @@ export type MerchantBusinessCardDraft = {
   contactIntroImageUrl: string;
   contactIntroImageDurationSeconds: number;
   contactIntroImageEffect: MerchantBusinessCardIntroImageEffect;
+  contactIntroImageEffectDurationMs?: number;
   contactIntroMusicUrl: string;
   contactPageImageUrl: string;
   contactPageImageHeight: number;
@@ -782,6 +784,12 @@ export function normalizeMerchantBusinessCardDraft(value: unknown): MerchantBusi
   const contactIntroImageUrl = contactIntroVideoUrl
     ? ""
     : normalizePublicAssetUrl(normalizeText((source as { contactIntroImageUrl?: unknown }).contactIntroImageUrl));
+  const contactIntroImageEffect = contactIntroImageUrl
+    ? normalizeMerchantBusinessCardIntroImageEffect(source.contactIntroImageEffect)
+    : "none";
+  const contactIntroImageEffectDurationMs = contactIntroImageEffect === "none"
+    ? undefined
+    : normalizeMerchantBusinessCardIntroImageEffectDurationMs(source.contactIntroImageEffectDurationMs);
   const textLayoutSource =
     source.textLayout && typeof source.textLayout === "object"
       ? (source.textLayout as Partial<MerchantBusinessCardTextLayout>)
@@ -831,9 +839,8 @@ export function normalizeMerchantBusinessCardDraft(value: unknown): MerchantBusi
       fallback.contactIntroVideoMuted,
     ),
     contactIntroImageUrl,
-    contactIntroImageEffect: contactIntroImageUrl
-      ? normalizeMerchantBusinessCardIntroImageEffect(source.contactIntroImageEffect)
-      : "none",
+    contactIntroImageEffect,
+    ...(contactIntroImageEffectDurationMs === undefined ? {} : { contactIntroImageEffectDurationMs }),
     contactIntroImageDurationSeconds: clampInt(
       (source as { contactIntroImageDurationSeconds?: unknown }).contactIntroImageDurationSeconds,
       fallback.contactIntroImageDurationSeconds,
@@ -1231,6 +1238,7 @@ export function mergeMerchantBusinessCardAssets(
   const fallbackIntroVideoUrl = normalizeText(fallback.contactIntroVideoUrl);
   const fallbackIntroImageUrl = fallbackIntroVideoUrl ? "" : normalizeText(fallback.contactIntroImageUrl);
   const introImageUrl = preferredHasIntroMedia ? preferredIntroImageUrl : fallbackIntroImageUrl;
+  const introImageSource = preferredHasIntroMedia ? preferred : fallback;
   const merged = {
     ...fallback,
     ...preferred,
@@ -1269,10 +1277,9 @@ export function mergeMerchantBusinessCardAssets(
     contactIntroVideoMuted: preferred.contactIntroVideoMuted,
     contactIntroImageUrl: introImageUrl,
     contactIntroImageEffect: introImageUrl
-      ? normalizeMerchantBusinessCardIntroImageEffect(
-          (preferredHasIntroMedia ? preferred : fallback).contactIntroImageEffect,
-        )
+      ? normalizeMerchantBusinessCardIntroImageEffect(introImageSource.contactIntroImageEffect)
       : "none",
+    contactIntroImageEffectDurationMs: introImageSource.contactIntroImageEffectDurationMs,
     contactIntroImageDurationSeconds: preferredHasIntroMedia
       ? preferred.contactIntroImageDurationSeconds
       : fallback.contactIntroImageDurationSeconds,

@@ -45,9 +45,14 @@ import {
   type MerchantBusinessCardProfileInput,
 } from "@/lib/merchantBusinessCards";
 import {
+  MERCHANT_BUSINESS_CARD_INTRO_EFFECT_WRITES_ENABLED,
   MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_CSS,
+  MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_DEFAULT_DURATION_MS,
+  MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_DURATIONS_MS,
   MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_OPTIONS,
   normalizeMerchantBusinessCardIntroImageEffect,
+  normalizeMerchantBusinessCardIntroImageEffectDurationMs,
+  resolveMerchantBusinessCardIntroImageEffectDurationForWrite,
   type MerchantBusinessCardIntroImageEffect,
 } from "@/lib/merchantBusinessCardIntroImageEffect";
 import { ColorOrGradientPicker, ColorSwatchPalette } from "@/components/admin/ColorOrGradientPicker";
@@ -97,6 +102,27 @@ type MerchantBusinessCardManagerProps = {
 
 type MerchantBusinessCardEditableContactFieldKey = MerchantBusinessCardContactDisplayKey;
 type MerchantBusinessCardContactDisplayTargetKey = "businessCard" | "contactCard";
+
+function withDraftIntroImageEffectDurationForWrite(
+  next: MerchantBusinessCardDraft,
+  previous?: MerchantBusinessCardDraft | null,
+): MerchantBusinessCardDraft {
+  const media = (draft: MerchantBusinessCardDraft) => ({
+    imageUrl: normalizePublicAssetUrl(normalizeText(draft.contactIntroImageUrl)),
+    videoUrl: normalizePublicAssetUrl(normalizeText(draft.contactIntroVideoUrl)),
+    effect: draft.contactIntroImageEffect,
+    durationMs: draft.contactIntroImageEffectDurationMs,
+  });
+  return {
+    ...next,
+    // Keep an explicit undefined in memory so merging into an older card
+    // asset cannot accidentally reintroduce a removed duration.
+    contactIntroImageEffectDurationMs: resolveMerchantBusinessCardIntroImageEffectDurationForWrite(
+      media(next),
+      previous ? media(previous) : undefined,
+    ),
+  };
+}
 type MerchantBusinessCardBackgroundPatch = Partial<
   Pick<MerchantBusinessCardAsset, "imageUrl" | "shareImageUrl" | "contactPagePublicImageUrl" | "shareKey">
 >;
@@ -443,6 +469,7 @@ function resolveCardShortLink(card: MerchantBusinessCardAsset | null | undefined
     introImageUrl: normalizeText(card.contactIntroImageUrl),
     introImageDurationSeconds: card.contactIntroImageDurationSeconds,
     introImageEffect: card.contactIntroImageEffect,
+    introImageEffectDurationMs: card.contactIntroImageEffectDurationMs,
     introMusicUrl: normalizeText(card.contactIntroMusicUrl),
     backgroundMusicUrl: normalizeText(card.contactBackgroundMusicUrl),
     targetUrl: normalizeText(card.targetUrl),
@@ -1354,6 +1381,7 @@ const BUSINESS_CARD_FRONT_RENDER_IGNORED_FIELDS = [
   "contactIntroImageUrl",
   "contactIntroImageDurationSeconds",
   "contactIntroImageEffect",
+  "contactIntroImageEffectDurationMs",
   "contactIntroMusicUrl",
   "contactBackgroundMusicUrl",
   "contactPageImageUrl",
@@ -1621,8 +1649,15 @@ function MediaAudioPreview({
   );
 }
 
-function IntroImageEffectPreview({ src, effect }: { src: string; effect: MerchantBusinessCardIntroImageEffect }) {
+function IntroImageEffectPreview({ src, effect, durationMs }: {
+  src: string;
+  effect: MerchantBusinessCardIntroImageEffect;
+  durationMs?: number;
+}) {
   const [playback, setPlayback] = useState(0);
+  const effectDurationMs = effect === "none"
+    ? undefined
+    : normalizeMerchantBusinessCardIntroImageEffectDurationMs(durationMs);
   const animateLoadedImage = (image: HTMLImageElement | null) => {
     if (!image?.complete || image.naturalWidth === 0) return;
     if (image.naturalHeight > image.naturalWidth) image.dataset.introImagePortrait = "true";
@@ -1635,11 +1670,12 @@ function IntroImageEffectPreview({ src, effect }: { src: string; effect: Merchan
       <div className="overflow-hidden bg-black">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          key={`${effect}-${playback}`}
+          key={`${effect}-${effectDurationMs ?? "original"}-${playback}`}
           ref={animateLoadedImage}
           src={src}
           alt="开场图片预览"
           className="faolla-card-intro-img block aspect-video w-full object-contain data-[intro-image-portrait=true]:aspect-[3/4]"
+          data-intro-effect-duration-ms={effectDurationMs}
           onLoad={(event) => animateLoadedImage(event.currentTarget)}
         />
       </div>
@@ -1678,6 +1714,7 @@ function ContactCardSurface({
   introImageUrl,
   introImageDurationSeconds = MERCHANT_BUSINESS_CARD_INTRO_IMAGE_DEFAULT_DURATION_SECONDS,
   introImageEffect = "none",
+  introImageEffectDurationMs,
   introMusicUrl,
   backgroundMusicUrl,
   imageUrl,
@@ -1710,6 +1747,7 @@ function ContactCardSurface({
   introImageUrl?: string;
   introImageDurationSeconds?: number;
   introImageEffect?: MerchantBusinessCardIntroImageEffect;
+  introImageEffectDurationMs?: number;
   introMusicUrl?: string;
   backgroundMusicUrl?: string;
   imageUrl?: string;
@@ -1853,9 +1891,14 @@ function ContactCardSurface({
       ) : null}
       {hasIntroImage ? (
         <div className="mx-auto mb-5 w-full max-w-[320px] overflow-hidden rounded-[28px] border border-slate-200 bg-black shadow-[0_16px_42px_rgba(15,23,42,.08)]">
-          <IntroImageEffectPreview key={normalizedIntroImageUrl} src={normalizedIntroImageUrl} effect={introImageEffect} />
+          <IntroImageEffectPreview
+            key={normalizedIntroImageUrl}
+            src={normalizedIntroImageUrl}
+            effect={introImageEffect}
+            durationMs={introImageEffectDurationMs}
+          />
           <div className="bg-slate-950 px-3 py-2 text-center text-[11px] text-white/70">
-            展示 {Math.round(introImageDurationSeconds)} 秒，可跳过
+            展示时长设置为 {Math.round(introImageDurationSeconds)} 秒，可跳过
           </div>
         </div>
       ) : null}
@@ -2320,6 +2363,7 @@ export default function MerchantBusinessCardManager({
       introImageUrl: normalizeText(draft.contactIntroImageUrl),
       introImageDurationSeconds: draft.contactIntroImageDurationSeconds,
       introImageEffect: draft.contactIntroImageEffect,
+      introImageEffectDurationMs: draft.contactIntroImageEffectDurationMs,
       introMusicUrl: normalizeText(draft.contactIntroMusicUrl),
       backgroundMusicUrl: normalizeText(draft.contactBackgroundMusicUrl),
       contactPageSectionOrder: draft.contactPageSectionOrder,
@@ -2352,6 +2396,7 @@ export default function MerchantBusinessCardManager({
     draft.contactIntroImageUrl,
     draft.contactIntroImageDurationSeconds,
     draft.contactIntroImageEffect,
+    draft.contactIntroImageEffectDurationMs,
     draft.contactIntroMusicUrl,
     draft.contactBackgroundMusicUrl,
     draft.contactPageSectionOrder,
@@ -2522,7 +2567,7 @@ export default function MerchantBusinessCardManager({
       setTip(`名片夹已达到上限（${normalizedCardLimit} 张），请先删除旧名片或到超级后台调整数量限制`);
       return;
     }
-    const nextDraft = buildEditableBusinessCardDraftFromAsset(card);
+    const nextDraft = withDraftIntroImageEffectDurationForWrite(buildEditableBusinessCardDraftFromAsset(card));
     draftRevisionRef.current += 1;
     setDraft(nextDraft);
     setContactPhoneEditorValues(resolveDraftPhoneValues(nextDraft.contacts));
@@ -2860,6 +2905,7 @@ export default function MerchantBusinessCardManager({
         contactIntroVideoPosterUrl: posterUrl,
         contactIntroImageUrl: "",
         contactIntroImageEffect: "none",
+        contactIntroImageEffectDurationMs: undefined,
       }));
       setContactIntroImageFileName("");
       setContactIntroImageFileDetail("");
@@ -2929,12 +2975,12 @@ export default function MerchantBusinessCardManager({
       );
       const normalizedUploadedUrl = normalizePublicAssetUrl(normalizeText(uploadedUrl));
       if (!normalizedUploadedUrl) throw new Error("开场图片上传失败，请重试");
-      applyDraft((current) => ({
+      applyDraft((current) => withDraftIntroImageEffectDurationForWrite({
         ...current,
         contactIntroVideoUrl: "",
         contactIntroVideoPosterUrl: "",
         contactIntroImageUrl: normalizedUploadedUrl,
-      }));
+      }, current));
       setContactIntroVideoFileName("");
       setContactIntroVideoFileDetail("");
       setContactIntroImageFileName(fileName || "已上传开场图片");
@@ -2961,6 +3007,7 @@ export default function MerchantBusinessCardManager({
       ...current,
       contactIntroImageUrl: "",
       contactIntroImageEffect: "none",
+      contactIntroImageEffectDurationMs: undefined,
       contactIntroMusicUrl: current.contactIntroVideoUrl ? current.contactIntroMusicUrl : "",
     }));
   };
@@ -3235,6 +3282,7 @@ export default function MerchantBusinessCardManager({
       introImageUrl: normalizeText(card.contactIntroImageUrl),
       introImageDurationSeconds: card.contactIntroImageDurationSeconds,
       introImageEffect: card.contactIntroImageEffect,
+      introImageEffectDurationMs: card.contactIntroImageEffectDurationMs,
       introMusicUrl: normalizeText(card.contactIntroMusicUrl),
       backgroundMusicUrl: normalizeText(card.contactBackgroundMusicUrl),
       contactPageSectionOrder: card.contactPageSectionOrder,
@@ -3436,6 +3484,9 @@ export default function MerchantBusinessCardManager({
     ? previewAsset.contactIntroImageDurationSeconds
     : draft.contactIntroImageDurationSeconds;
   const previewIntroImageEffect = previewAsset ? previewAsset.contactIntroImageEffect : draft.contactIntroImageEffect;
+  const previewIntroImageEffectDurationMs = previewAsset
+    ? previewAsset.contactIntroImageEffectDurationMs
+    : draft.contactIntroImageEffectDurationMs;
   const previewIntroMusicUrl = normalizePublicAssetUrl(
     normalizeText(previewAsset ? previewAsset.contactIntroMusicUrl : draft.contactIntroMusicUrl),
   );
@@ -4093,7 +4144,7 @@ export default function MerchantBusinessCardManager({
                           </div>
                           <div className="mt-1 text-[11px] text-slate-400">上限 200 KB，超过时自动压缩。</div>
                           <label className="mt-3 block text-xs text-slate-600">
-                            展示时长
+                            开场图片展示时长
                             <div className="mt-1 flex items-center gap-3 rounded border bg-white px-3 py-2">
                               <input
                                 type="range"
@@ -4126,7 +4177,12 @@ export default function MerchantBusinessCardManager({
                               disabled={isContactMediaProcessing || !normalizeText(draft.contactIntroImageUrl)}
                               onChange={(event) => {
                                 const effect = normalizeMerchantBusinessCardIntroImageEffect(event.target.value);
-                                applyDraft((current) => ({ ...current, contactIntroImageEffect: effect }));
+                                applyDraft((current) => withDraftIntroImageEffectDurationForWrite({
+                                  ...current,
+                                  contactIntroImageEffect: effect,
+                                  contactIntroImageEffectDurationMs: current.contactIntroImageEffectDurationMs ??
+                                    MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_DEFAULT_DURATION_MS,
+                                }, editingCard));
                               }}
                             >
                               {MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_OPTIONS.map((option) => (
@@ -4134,12 +4190,35 @@ export default function MerchantBusinessCardManager({
                               ))}
                             </select>
                           </label>
+                          {MERCHANT_BUSINESS_CARD_INTRO_EFFECT_WRITES_ENABLED && draft.contactIntroImageEffect !== "none" ? (
+                            <label className="mt-3 block text-xs text-slate-600">
+                              特效时长
+                              <select
+                                className="mt-1 block w-full rounded border bg-white px-3 py-2 text-sm text-slate-800 disabled:opacity-50"
+                                value={draft.contactIntroImageEffectDurationMs ?? ""}
+                                disabled={isContactMediaProcessing || !normalizeText(draft.contactIntroImageUrl)}
+                                onChange={(event) => {
+                                  const durationMs = normalizeMerchantBusinessCardIntroImageEffectDurationMs(event.target.value);
+                                  applyDraft((current) => ({ ...current, contactIntroImageEffectDurationMs: durationMs }));
+                                }}
+                              >
+                                <option value="">原速度（约 0.5 秒）</option>
+                                {MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_DURATIONS_MS.map((durationMs) => (
+                                  <option key={durationMs} value={durationMs}>{durationMs / 1000} 秒</option>
+                                ))}
+                              </select>
+                              <span className="mt-1 block text-[11px] text-slate-500">
+                                只调整动画速度。若展示时间太短，会等特效播完并短暂停留；访客仍可跳过。
+                              </span>
+                            </label>
+                          ) : null}
                           {normalizeText(draft.contactIntroImageUrl) ? (
                             <div className="mx-auto mt-3 w-full max-w-[320px] overflow-hidden rounded-xl border bg-black">
                               <IntroImageEffectPreview
                                 key={draft.contactIntroImageUrl}
                                 src={normalizePublicAssetUrl(draft.contactIntroImageUrl)}
                                 effect={draft.contactIntroImageEffect}
+                                durationMs={draft.contactIntroImageEffectDurationMs}
                               />
                             </div>
                           ) : null}
@@ -5092,6 +5171,7 @@ export default function MerchantBusinessCardManager({
                           introImageUrl={normalizePublicAssetUrl(normalizeText(draft.contactIntroImageUrl)) || undefined}
                           introImageDurationSeconds={draft.contactIntroImageDurationSeconds}
                           introImageEffect={draft.contactIntroImageEffect}
+                          introImageEffectDurationMs={draft.contactIntroImageEffectDurationMs}
                           introMusicUrl={normalizePublicAssetUrl(normalizeText(draft.contactIntroMusicUrl)) || undefined}
                           backgroundMusicUrl={
                             normalizePublicAssetUrl(normalizeText(draft.contactBackgroundMusicUrl)) || undefined
@@ -5200,6 +5280,7 @@ export default function MerchantBusinessCardManager({
                         introImageUrl={previewIntroImageUrl || undefined}
                         introImageDurationSeconds={previewIntroImageDurationSeconds}
                         introImageEffect={previewIntroImageEffect}
+                        introImageEffectDurationMs={previewIntroImageEffectDurationMs}
                         introMusicUrl={previewIntroMusicUrl || undefined}
                         backgroundMusicUrl={previewBackgroundMusicUrl || undefined}
                         imageUrl={previewContactImageUrl}
@@ -5786,6 +5867,7 @@ export default function MerchantBusinessCardManager({
     introImageUrl?: string;
     introImageDurationSeconds?: number;
     introImageEffect?: MerchantBusinessCardIntroImageEffect;
+    introImageEffectDurationMs?: number;
     introMusicUrl?: string;
     backgroundMusicUrl?: string;
     contactPageSectionOrder?: MerchantBusinessCardDraft["contactPageSectionOrder"];
@@ -5845,6 +5927,7 @@ export default function MerchantBusinessCardManager({
       introImageUrl,
       introImageDurationSeconds: input.introImageDurationSeconds,
       introImageEffect: input.introImageEffect,
+      introImageEffectDurationMs: input.introImageEffectDurationMs,
       introMusicUrl,
       backgroundMusicUrl,
       contactPageSectionOrder: input.contactPageSectionOrder,
@@ -5914,6 +5997,7 @@ export default function MerchantBusinessCardManager({
             introImageUrl: introImageUrl || undefined,
             introImageDurationSeconds: input.introImageDurationSeconds,
             introImageEffect: input.introImageEffect,
+            introImageEffectDurationMs: input.introImageEffectDurationMs,
             introMusicUrl: introMusicUrl || undefined,
             backgroundMusicUrl: backgroundMusicUrl || undefined,
             contactPageSectionOrder: input.contactPageSectionOrder,
@@ -6100,6 +6184,7 @@ export default function MerchantBusinessCardManager({
           introImageUrl: normalizeText(asset.contactIntroImageUrl),
           introImageDurationSeconds: asset.contactIntroImageDurationSeconds,
           introImageEffect: asset.contactIntroImageEffect,
+          introImageEffectDurationMs: asset.contactIntroImageEffectDurationMs,
           introMusicUrl: normalizeText(asset.contactIntroMusicUrl),
           backgroundMusicUrl: normalizeText(asset.contactBackgroundMusicUrl),
           contactPageSectionOrder: asset.contactPageSectionOrder,
@@ -6167,13 +6252,13 @@ export default function MerchantBusinessCardManager({
       throw new Error("business_card_limit_reached");
     }
 
-    const nextDraftBase = normalizeMerchantBusinessCardDraft(draft);
+    const existingCard = editingCardId ? currentCards.find((card) => card.id === editingCardId) ?? null : null;
+    const nextDraftBase = withDraftIntroImageEffectDurationForWrite(normalizeMerchantBusinessCardDraft(draft), existingCard);
     const normalizedContactPageImageLinkUrl = normalizeMerchantBusinessCardShareTargetUrl(nextDraftBase.contactPageImageLinkUrl);
     const nextDraft =
       normalizedContactPageImageLinkUrl && normalizedContactPageImageLinkUrl !== nextDraftBase.contactPageImageLinkUrl
         ? { ...nextDraftBase, contactPageImageLinkUrl: normalizedContactPageImageLinkUrl }
         : nextDraftBase;
-    const existingCard = editingCardId ? currentCards.find((card) => card.id === editingCardId) ?? null : null;
     if (existingCard) {
       beginBusinessCardBackgroundSync(existingCard.id);
     }
@@ -6236,6 +6321,7 @@ export default function MerchantBusinessCardManager({
             introImageUrl: normalizeText(nextDraft.contactIntroImageUrl),
             introImageDurationSeconds: nextDraft.contactIntroImageDurationSeconds,
             introImageEffect: nextDraft.contactIntroImageEffect,
+            introImageEffectDurationMs: nextDraft.contactIntroImageEffectDurationMs,
             introMusicUrl: normalizeText(nextDraft.contactIntroMusicUrl),
             backgroundMusicUrl: normalizeText(nextDraft.contactBackgroundMusicUrl),
             contactPageSectionOrder: nextDraft.contactPageSectionOrder,
@@ -6308,7 +6394,7 @@ export default function MerchantBusinessCardManager({
     const existingCard = currentCards.find((card) => card.id === editingCardId) ?? null;
     if (!existingCard) return null;
 
-    const nextDraftBase = normalizeMerchantBusinessCardDraft(draft);
+    const nextDraftBase = withDraftIntroImageEffectDurationForWrite(normalizeMerchantBusinessCardDraft(draft), existingCard);
     const savedDraftRevision = draftRevisionRef.current;
     const normalizedContactPageImageLinkUrl = normalizeMerchantBusinessCardShareTargetUrl(nextDraftBase.contactPageImageLinkUrl);
     const nextDraft =
@@ -6354,6 +6440,7 @@ export default function MerchantBusinessCardManager({
             introImageUrl: normalizeText(nextDraft.contactIntroImageUrl),
             introImageDurationSeconds: nextDraft.contactIntroImageDurationSeconds,
             introImageEffect: nextDraft.contactIntroImageEffect,
+            introImageEffectDurationMs: nextDraft.contactIntroImageEffectDurationMs,
             introMusicUrl: normalizeText(nextDraft.contactIntroMusicUrl),
             backgroundMusicUrl: normalizeText(nextDraft.contactBackgroundMusicUrl),
             contactPageSectionOrder: nextDraft.contactPageSectionOrder,
@@ -6479,6 +6566,7 @@ export default function MerchantBusinessCardManager({
         introImageUrl: normalizeText(card.contactIntroImageUrl),
         introImageDurationSeconds: card.contactIntroImageDurationSeconds,
         introImageEffect: card.contactIntroImageEffect,
+        introImageEffectDurationMs: card.contactIntroImageEffectDurationMs,
         introMusicUrl: normalizeText(card.contactIntroMusicUrl),
         backgroundMusicUrl: normalizeText(card.contactBackgroundMusicUrl),
         contactPageSectionOrder: card.contactPageSectionOrder,

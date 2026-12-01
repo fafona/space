@@ -42,6 +42,7 @@ import { getPlatformSnapshotWriteMode, PLATFORM_SNAPSHOT_ATOMIC_CONFIGURATION_IN
 import { handlePlatformAdminBackupRestoreAtomic } from "@/lib/platformAdminBackupRestoreAtomic.server";
 import type { PlatformSnapshotAtomicClient } from "@/lib/platformSnapshotAtomic.server";
 import { platformSnapshotRestoreReceiptActorKey } from "@/lib/platformSnapshotRestoreReceipt.server";
+import { guardSnapshotCardIntroDurationsForWrite } from "@/lib/platformMerchantSnapshot";
 
 function noStoreJson(body: unknown, init?: ResponseInit) {
   const payload = body && typeof body === "object" && !Array.isArray(body) && (body as { ok?: unknown }).ok === true
@@ -190,7 +191,10 @@ export function createPlatformAdminDataBackupHandlers(dependencies: PlatformAdmi
       summary: trimText(body?.summary),
       scheduleDateKey: source === "auto" ? currentMadridDateKey : null,
       snapshot: {
-        platformState,
+        platformState: {
+          ...platformState,
+          sites: guardSnapshotCardIntroDurationsForWrite(platformState.sites, merchantSnapshot),
+        },
         merchantSnapshot,
         merchantConfigArchive,
         supportInbox,

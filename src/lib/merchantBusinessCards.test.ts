@@ -188,6 +188,7 @@ test("normalizeMerchantBusinessCardDraft preserves intro image and audio setting
     contactIntroImageUrl: "https://faolla.com/storage/v1/object/public/page-assets/intro.webp",
     contactIntroImageDurationSeconds: 30,
     contactIntroImageEffect: "rise",
+    contactIntroImageEffectDurationMs: 2500,
     contactIntroMusicUrl: "https://faolla.com/storage/v1/object/public/page-assets/intro.mp3",
     contactBackgroundMusicUrl: "https://faolla.com/storage/v1/object/public/page-assets/background.mp3",
   });
@@ -195,6 +196,7 @@ test("normalizeMerchantBusinessCardDraft preserves intro image and audio setting
   assert.equal(draft.contactIntroImageUrl, "https://faolla.com/storage/v1/object/public/page-assets/intro.webp");
   assert.equal(draft.contactIntroImageDurationSeconds, 15);
   assert.equal(draft.contactIntroImageEffect, "rise");
+  assert.equal(draft.contactIntroImageEffectDurationMs, 2500);
   assert.equal(draft.contactIntroMusicUrl, "https://faolla.com/storage/v1/object/public/page-assets/intro.mp3");
   assert.equal(draft.contactBackgroundMusicUrl, "https://faolla.com/storage/v1/object/public/page-assets/background.mp3");
 });
@@ -209,6 +211,24 @@ test("intro image effects default safely for older cards and unsupported values"
   assert.equal(normalizeMerchantBusinessCardDraft({ contactIntroImageEffect: "wipe" }).contactIntroImageEffect, "none");
 });
 
+test("intro effect timing is omitted unless a supported preset belongs to an animated still", () => {
+  const contactIntroImageUrl = "https://faolla.com/storage/v1/object/public/page-assets/intro.webp";
+  const still = { contactIntroImageUrl, contactIntroImageEffect: "zoom" };
+  for (const duration of [500, 1000, 1500, 2000, 2500, 3000]) {
+    assert.equal(normalizeMerchantBusinessCardDraft({ ...still, contactIntroImageEffectDurationMs: duration }).contactIntroImageEffectDurationMs, duration);
+  }
+  for (const duration of [undefined, 0, 750, 3001, Infinity, "3e3", true, [2000]]) {
+    assert.equal(Object.hasOwn(normalizeMerchantBusinessCardDraft({ ...still, contactIntroImageEffectDurationMs: duration }), "contactIntroImageEffectDurationMs"), false);
+  }
+  for (const patch of [
+    { contactIntroImageEffect: "none" },
+    { contactIntroImageUrl: "" },
+    { contactIntroVideoUrl: "https://faolla.com/storage/v1/object/public/page-assets/intro.mp4" },
+  ]) {
+    assert.equal(Object.hasOwn(normalizeMerchantBusinessCardDraft({ ...still, contactIntroImageEffectDurationMs: 2000, ...patch }), "contactIntroImageEffectDurationMs"), false);
+  }
+});
+
 test("merging cards keeps the selected intro image and its own effect together", () => {
   const card = (properties: Record<string, unknown>) => normalizeMerchantBusinessCards([{
     id: "card-one",
@@ -219,13 +239,18 @@ test("merging cards keeps the selected intro image and its own effect together",
   }])[0];
   const firstImage = "https://faolla.com/storage/v1/object/public/page-assets/first.webp";
   const secondImage = "https://faolla.com/storage/v1/object/public/page-assets/second.webp";
-  const fallback = card({ contactIntroImageUrl: secondImage, contactIntroImageEffect: "zoom" });
+  const fallback = card({ contactIntroImageUrl: secondImage, contactIntroImageEffect: "zoom", contactIntroImageEffectDurationMs: 3000 });
   const preferredImage = mergeMerchantBusinessCardAssets(
     card({ contactIntroImageUrl: firstImage, contactIntroImageEffect: "none" }),
     fallback,
     { prefer: "primary" },
   );
   const fallbackImage = mergeMerchantBusinessCardAssets(card({}), fallback, { prefer: "primary" });
+  const preferredOtherEffect = mergeMerchantBusinessCardAssets(
+    card({ contactIntroImageUrl: firstImage, contactIntroImageEffect: "slide" }),
+    fallback,
+    { prefer: "primary" },
+  );
   const preferredVideo = mergeMerchantBusinessCardAssets(
     card({ contactIntroVideoUrl: "https://faolla.com/storage/v1/object/public/page-assets/intro.mp4" }),
     fallback,
@@ -234,6 +259,10 @@ test("merging cards keeps the selected intro image and its own effect together",
   assert.deepEqual([preferredImage.contactIntroImageUrl, preferredImage.contactIntroImageEffect], [firstImage, "none"]);
   assert.deepEqual([fallbackImage.contactIntroImageUrl, fallbackImage.contactIntroImageEffect], [secondImage, "zoom"]);
   assert.deepEqual([preferredVideo.contactIntroImageUrl, preferredVideo.contactIntroImageEffect], ["", "none"]);
+  assert.equal(preferredImage.contactIntroImageEffectDurationMs, undefined);
+  assert.equal(preferredOtherEffect.contactIntroImageEffectDurationMs, undefined);
+  assert.equal(fallbackImage.contactIntroImageEffectDurationMs, 3000);
+  assert.equal(preferredVideo.contactIntroImageEffectDurationMs, undefined);
 });
 
 test("normalizeMerchantBusinessCardDraft rewrites internal storage media urls", () => {

@@ -1,4 +1,5 @@
 import { normalizeMerchantBusinessCards, type MerchantBusinessCardAsset } from "@/lib/merchantBusinessCards";
+import { resolveMerchantBusinessCardIntroImageEffectDurationForWrite } from "@/lib/merchantBusinessCardIntroImageEffect";
 import { saveMerchantSnapshotHistory } from "@/lib/merchantSnapshotHistoryStore";
 
 const PERSONAL_BUSINESS_CARD_SLUG_PREFIX = "__personal_business_cards__:";
@@ -93,6 +94,41 @@ function readCardsFromBlocks(value: unknown) {
   return normalizeMerchantBusinessCards(record.cards);
 }
 
+function resolvePersonalBusinessCardDurationsForWrite(
+  cards: MerchantBusinessCardAsset[],
+  storedCards: MerchantBusinessCardAsset[] | null,
+): MerchantBusinessCardAsset[] {
+  const storedById = new Map<string, MerchantBusinessCardAsset | null>();
+  const incomingCountById = new Map<string, number>();
+  for (const card of storedCards ?? []) {
+    storedById.set(card.id, storedById.has(card.id) ? null : card);
+  }
+  for (const card of cards) {
+    incomingCountById.set(card.id, (incomingCountById.get(card.id) ?? 0) + 1);
+  }
+  const toIntro = (card: MerchantBusinessCardAsset) => ({
+    imageUrl: card.contactIntroImageUrl,
+    videoUrl: card.contactIntroVideoUrl,
+    effect: card.contactIntroImageEffect,
+    durationMs: card.contactIntroImageEffectDurationMs,
+  });
+  return cards.map((card) => {
+    const stored = storedById.get(card.id);
+    // Both sides must identify the same single card within the verified
+    // account. Never inherit when an id is ambiguous or a link is replaced.
+    const previous = stored && incomingCountById.get(card.id) === 1 &&
+      stored.createdAt === card.createdAt && stored.shareKey === card.shareKey
+      ? toIntro(stored)
+      : null;
+    const durationMs = resolveMerchantBusinessCardIntroImageEffectDurationForWrite(toIntro(card), previous);
+    if (card.contactIntroImageEffectDurationMs === durationMs) return card;
+    const resolved = { ...card };
+    if (durationMs === undefined) delete resolved.contactIntroImageEffectDurationMs;
+    else resolved.contactIntroImageEffectDurationMs = durationMs;
+    return resolved;
+  });
+}
+
 export async function loadStoredPersonalBusinessCards(
   supabase: PersonalBusinessCardStoreClient,
   accountId: string,
@@ -145,8 +181,10 @@ export async function saveStoredPersonalBusinessCards(
   const normalizedAccountId = normalizeAccountId(input.accountId);
   if (!normalizedAccountId) return { error: "invalid_account_id" };
   const slug = buildPersonalBusinessCardSlug(normalizedAccountId);
-  const normalizedCards = normalizeMerchantBusinessCards(input.cards);
+  const incomingCards = normalizeMerchantBusinessCards(input.cards);
   const updatedAt = normalizeText(input.updatedAt) || new Date().toISOString();
+  const beforeCards = (await loadStoredPersonalBusinessCards(supabase, normalizedAccountId))?.cards ?? null;
+  const normalizedCards = resolvePersonalBusinessCardDurationsForWrite(incomingCards, beforeCards);
   const blocks = {
     type: "personal_business_cards",
     version: 1,
@@ -156,7 +194,6 @@ export async function saveStoredPersonalBusinessCards(
     blocks,
     updated_at: updatedAt,
   };
-  const beforeCards = (await loadStoredPersonalBusinessCards(supabase, normalizedAccountId))?.cards ?? null;
   const history = await saveMerchantSnapshotHistory(supabase, {
     siteId: normalizedAccountId,
     slug: buildPersonalBusinessCardHistorySlug(normalizedAccountId),

@@ -1,6 +1,10 @@
 import type { Block, MerchantListPublishedSite } from "@/data/homeBlocks";
 import { normalizeMerchantBusinessCards, resolveMerchantBusinessCardForChatDisplay, type MerchantBusinessCardAsset } from "@/lib/merchantBusinessCards";
 import {
+  MERCHANT_BUSINESS_CARD_INTRO_EFFECT_WRITES_ENABLED,
+  resolveMerchantBusinessCardIntroImageEffectDurationForWrite,
+} from "@/lib/merchantBusinessCardIntroImageEffect";
+import {
   MERCHANT_INDUSTRY_OPTIONS,
   MERCHANT_SORT_RULES,
   createDefaultMerchantContactVisibility,
@@ -30,6 +34,46 @@ export type PlatformMerchantSnapshotPayload = {
   defaultSortRule: MerchantSortRule;
   merchantConfigHistoryBySiteId: Record<string, MerchantConfigHistoryEntry[]>;
 };
+
+type SnapshotCardFields = Pick<MerchantListPublishedSite, "id" | "businessCards" | "chatBusinessCard">;
+
+/** Match only persisted card identity and media inside the same merchant. */
+export function guardSnapshotCardIntroDurationsForWrite<T extends SnapshotCardFields>(
+  incoming: T[],
+  existing: PlatformMerchantSnapshotPayload | null | undefined,
+): T[] {
+  if (MERCHANT_BUSINESS_CARD_INTRO_EFFECT_WRITES_ENABLED) return incoming;
+  const previousSites = new Map((existing?.snapshot ?? []).map((site) => [site.id, site]));
+
+  const media = (card: MerchantBusinessCardAsset) => ({
+    imageUrl: card.contactIntroImageUrl,
+    videoUrl: card.contactIntroVideoUrl,
+    effect: card.contactIntroImageEffect,
+    durationMs: card.contactIntroImageEffectDurationMs,
+  });
+  return incoming.map((site) => {
+    const previous = previousSites.get(site.id);
+    const previousCards = new Map(previous?.businessCards?.map((card) => [card.id, card]));
+    const protect = (card: MerchantBusinessCardAsset, stored: MerchantBusinessCardAsset | null | undefined) => {
+      const duration = resolveMerchantBusinessCardIntroImageEffectDurationForWrite(media(card), stored && media(stored));
+      if (duration === card.contactIntroImageEffectDurationMs) return card;
+      const next = { ...card };
+      if (duration === undefined) delete next.contactIntroImageEffectDurationMs;
+      else next.contactIntroImageEffectDurationMs = duration;
+      return next;
+    };
+    const businessCards = site.businessCards?.map((card) => protect(card, previousCards.get(card.id)));
+    const chatCard = site.chatBusinessCard;
+    return {
+      ...site,
+      ...(businessCards ? { businessCards } : {}),
+      ...(chatCard ? {
+        chatBusinessCard: protect(chatCard, previousCards.get(chatCard.id) ??
+          (previous?.chatBusinessCard?.id === chatCard.id ? previous.chatBusinessCard : null)),
+      } : {}),
+    };
+  });
+}
 
 function normalizeText(value: unknown) {
   return typeof value === "string" ? value.trim() : "";

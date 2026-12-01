@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { isDeepStrictEqual } from "node:util";
+import { createDefaultMerchantBusinessCardDraft } from "./merchantBusinessCards";
 import { createDefaultMerchantPermissionConfig, createDefaultMerchantContactVisibility,
   createDefaultMerchantSortConfig } from "@/data/platformControlStore";
 import {
@@ -101,6 +102,25 @@ test("normal central save commits exactly six physical rows once, retaining dire
   const saved = await readPlatformMerchantUserManageAtomic(mockStore.client);
   assert.deepEqual(result.payload, saved.snapshot); assert.equal(saved.archive.audits.length, 1);
   assert.equal(saved.archive.audits[0].id, "new-history"); assert.equal(saved.archive.backups[0].sourceHistoryEntryId, "new-history");
+}));
+
+test("atomic snapshot save strips new duration and preserves trusted existing duration", () => atomic(async () => {
+  const stored = fixture();
+  const card = { ...createDefaultMerchantBusinessCardDraft({}), id: "synthetic-card",
+    createdAt: "2026-09-08T00:00:00.000Z", imageUrl: "https://example.com/card.webp",
+    targetUrl: "", contactIntroImageEffect: "fade" as const,
+    contactIntroImageUrl: "https://example.com/intro.webp", contactIntroImageEffectDurationMs: 2000 };
+  stored.snapshot[0].businessCards = [card];
+  const client = mock(viewFor(stored)).client;
+  const next = fixture();
+  next.snapshot[0].businessCards = [
+    { ...card, contactIntroImageEffectDurationMs: undefined },
+    { ...card, id: "synthetic-new-card" },
+  ].map(({ contactIntroImageEffectDurationMs, ...body }) => contactIntroImageEffectDurationMs === undefined
+    ? body : { ...body, contactIntroImageEffectDurationMs });
+  const saved = await savePlatformMerchantSnapshot(client, next, { expectedRevision: stored.revision });
+  assert.equal(saved.error, null);
+  assert.deepEqual(saved.payload?.snapshot[0]?.businessCards?.map((row) => row.contactIntroImageEffectDurationMs), [2000, undefined]);
 }));
 
 test("backup-only histories participate in validation, merge, and delta detection", async () => {

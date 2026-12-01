@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_CSS,
+  MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_MIN_FULLY_VISIBLE_MS,
   normalizeMerchantBusinessCardIntroImageEffect,
+  normalizeMerchantBusinessCardIntroImageEffectDurationMs,
   type MerchantBusinessCardIntroImageEffect,
 } from "@/lib/merchantBusinessCardIntroImageEffect";
 import { normalizePublicAssetUrl } from "@/lib/publicAssetUrl";
@@ -15,6 +17,7 @@ type BusinessCardMediaExperienceProps = {
   introImageUrl?: string;
   introImageDurationSeconds?: number;
   introImageEffect?: MerchantBusinessCardIntroImageEffect;
+  introImageEffectDurationMs?: number;
   introMusicUrl?: string;
   backgroundMusicUrl?: string;
 };
@@ -38,6 +41,7 @@ export default function BusinessCardMediaExperience({
   introImageUrl,
   introImageDurationSeconds,
   introImageEffect,
+  introImageEffectDurationMs,
   introMusicUrl,
   backgroundMusicUrl,
 }: BusinessCardMediaExperienceProps) {
@@ -49,6 +53,9 @@ export default function BusinessCardMediaExperience({
   const normalizedIntroImageEffect = normalizedIntroImageUrl
     ? normalizeMerchantBusinessCardIntroImageEffect(introImageEffect)
     : "none";
+  const normalizedIntroImageEffectDurationMs = normalizedIntroImageEffect === "none"
+    ? undefined
+    : normalizeMerchantBusinessCardIntroImageEffectDurationMs(introImageEffectDurationMs);
   const normalizedIntroMusicUrl = normalizePublicAssetUrl(String(introMusicUrl ?? "").trim());
   const normalizedBackgroundMusicUrl = normalizePublicAssetUrl(String(backgroundMusicUrl ?? "").trim());
   const hasIntro = Boolean(normalizedIntroVideoUrl || normalizedIntroImageUrl);
@@ -56,15 +63,13 @@ export default function BusinessCardMediaExperience({
   const [needsIntroSound, setNeedsIntroSound] = useState(false);
   const [backgroundPlaying, setBackgroundPlaying] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const introImageRef = useRef<HTMLImageElement | null>(null);
+  const introImageCloseTimerRef = useRef<{ id: number; deadline: number } | null>(null);
+  const introImageVisibleUntilRef = useRef<{ element: HTMLImageElement; deadline: number } | null>(null);
   const introMusicRef = useRef<HTMLAudioElement>(null);
   const backgroundMusicRef = useRef<HTMLAudioElement>(null);
   const introCompletedRef = useRef(!hasIntro);
   const backgroundUserPausedRef = useRef(false);
-  const startIntroImageEffect = useCallback((image: HTMLImageElement | null) => {
-    if (normalizedIntroImageEffect !== "none" && image?.complete && image.naturalWidth > 0) {
-      image.setAttribute("data-intro-image-effect", normalizedIntroImageEffect);
-    }
-  }, [normalizedIntroImageEffect]);
 
   const stopIntroMusic = useCallback(() => {
     const music = introMusicRef.current;
@@ -75,16 +80,53 @@ export default function BusinessCardMediaExperience({
     } catch {}
   }, []);
 
+  const clearIntroImageCloseTimer = useCallback(() => {
+    const timer = introImageCloseTimerRef.current;
+    if (!timer) return;
+    window.clearTimeout(timer.id);
+    introImageCloseTimerRef.current = null;
+  }, []);
+
   const finishIntro = useCallback(() => {
     if (introCompletedRef.current) return;
     introCompletedRef.current = true;
+    clearIntroImageCloseTimer();
     try {
       videoRef.current?.pause();
     } catch {}
     stopIntroMusic();
     setNeedsIntroSound(false);
     setIntroVisible(false);
-  }, [stopIntroMusic]);
+  }, [clearIntroImageCloseTimer, stopIntroMusic]);
+
+  const armIntroImageCloseTimer = useCallback((delay: number, now: number) => {
+    clearIntroImageCloseTimer();
+    introImageCloseTimerRef.current = { id: window.setTimeout(finishIntro, delay), deadline: now + delay };
+  }, [clearIntroImageCloseTimer, finishIntro]);
+
+  const startIntroImageEffect = useCallback((image: HTMLImageElement) => {
+    if (introImageRef.current !== image || introCompletedRef.current || normalizedIntroImageEffect === "none" ||
+      !image.complete || !image.naturalWidth || image.hasAttribute("data-intro-image-effect")) return;
+    if (normalizedIntroImageEffectDurationMs !== undefined) {
+      image.setAttribute("data-intro-effect-duration-ms", String(normalizedIntroImageEffectDurationMs));
+      if (window.matchMedia?.("(prefers-reduced-motion: no-preference)")?.matches) {
+        const now = window.performance.now();
+        const minVisibleDelay = normalizedIntroImageEffectDurationMs + MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_MIN_FULLY_VISIBLE_MS;
+        const visibleUntil = now + minVisibleDelay;
+        const timer = introImageCloseTimerRef.current;
+        if (!timer || now < timer.deadline) {
+          introImageVisibleUntilRef.current = { element: image, deadline: visibleUntil };
+          if (timer && visibleUntil > timer.deadline) armIntroImageCloseTimer(minVisibleDelay, now);
+        }
+      }
+    }
+    image.setAttribute("data-intro-image-effect", normalizedIntroImageEffect);
+  }, [armIntroImageCloseTimer, normalizedIntroImageEffect, normalizedIntroImageEffectDurationMs]);
+
+  const attachIntroImage = useCallback((image: HTMLImageElement | null) => {
+    introImageRef.current = image;
+    if (image) startIntroImageEffect(image);
+  }, [startIntroImageEffect]);
 
   const playIntroSound = useCallback(async () => {
     const tasks: Promise<unknown>[] = [];
@@ -106,15 +148,14 @@ export default function BusinessCardMediaExperience({
 
   useEffect(() => {
     if (!introVisible) return;
-    let timer = 0;
     const video = videoRef.current;
     const music = introMusicRef.current;
 
     if (normalizedIntroImageUrl) {
-      timer = window.setTimeout(
-        finishIntro,
-        normalizeIntroImageDuration(introImageDurationSeconds) * 1000,
-      );
+      const now = window.performance.now();
+      const ready = introImageVisibleUntilRef.current;
+      const minimum = ready && ready.element === introImageRef.current ? ready.deadline - now : 0;
+      armIntroImageCloseTimer(Math.max(minimum, normalizeIntroImageDuration(introImageDurationSeconds) * 1000), now);
     }
 
     if (video) {
@@ -134,10 +175,8 @@ export default function BusinessCardMediaExperience({
       void music.play().catch(() => setNeedsIntroSound(true));
     }
 
-    return () => {
-      if (timer) window.clearTimeout(timer);
-    };
-  }, [finishIntro, introImageDurationSeconds, introVideoMuted, introVisible, normalizedIntroImageUrl]);
+    return clearIntroImageCloseTimer;
+  }, [armIntroImageCloseTimer, clearIntroImageCloseTimer, introImageDurationSeconds, introVideoMuted, introVisible, normalizedIntroImageUrl]);
 
   const playBackgroundMusic = useCallback(async () => {
     const music = backgroundMusicRef.current;
@@ -216,8 +255,8 @@ export default function BusinessCardMediaExperience({
             ) : normalizedIntroImageUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
-                key={JSON.stringify([normalizedIntroImageUrl, normalizedIntroImageEffect])}
-                ref={startIntroImageEffect}
+                key={JSON.stringify([normalizedIntroImageUrl, normalizedIntroImageEffect, normalizedIntroImageEffectDurationMs])}
+                ref={attachIntroImage}
                 src={normalizedIntroImageUrl}
                 alt=""
                 className="faolla-card-intro-img absolute inset-0 h-full w-full object-contain"
