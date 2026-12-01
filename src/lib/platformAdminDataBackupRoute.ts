@@ -193,7 +193,7 @@ export function createPlatformAdminDataBackupHandlers(dependencies: PlatformAdmi
       snapshot: {
         platformState: {
           ...platformState,
-          sites: guardSnapshotCardIntroDurationsForWrite(platformState.sites, merchantSnapshot),
+          sites: guardSnapshotCardIntroDurationsForWrite(platformState.sites, merchantSnapshot, { preserveOnly: true }),
         },
         merchantSnapshot,
         merchantConfigArchive,

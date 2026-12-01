@@ -17,8 +17,8 @@ export function normalizeMerchantBusinessCardIntroImageEffect(value: unknown): M
 export const MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_DURATIONS_MS = [500, 1000, 1500, 2000, 2500, 3000] as const;
 export const MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_DEFAULT_DURATION_MS = 1000;
 export const MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_MIN_FULLY_VISIBLE_MS = 500;
-// Deploy compatibility readers and retention before enabling new writes.
-export const MERCHANT_BUSINESS_CARD_INTRO_EFFECT_WRITES_ENABLED = false;
+// This writer requires the previously published compatibility reader as rollback.
+export const MERCHANT_BUSINESS_CARD_INTRO_EFFECT_WRITES_ENABLED = true;
 
 export function normalizeMerchantBusinessCardIntroImageEffectDurationMs(value: unknown): number | undefined {
   const parsed = typeof value === "number"
@@ -54,8 +54,10 @@ export function resolveMerchantBusinessCardIntroImageEffectDurationForWrite(
   const effect = normalizeMerchantBusinessCardIntroImageEffect(next.effect);
   if (!imageUrl || hasIntroVideo(next.videoUrl) || effect === "none") return undefined;
   if (MERCHANT_BUSINESS_CARD_INTRO_EFFECT_WRITES_ENABLED) {
-    return normalizeMerchantBusinessCardIntroImageEffectDurationMs(next.durationMs);
+    const requested = normalizeMerchantBusinessCardIntroImageEffectDurationMs(next.durationMs);
+    if (requested !== undefined) return requested;
   }
+  // Missing values are valid legacy edits, not a request to reset the setting.
   if (!previous || hasIntroVideo(previous.videoUrl) || introMediaUrl(previous.imageUrl) !== imageUrl ||
       normalizeMerchantBusinessCardIntroImageEffect(previous.effect) !== effect) return undefined;
   return normalizeMerchantBusinessCardIntroImageEffectDurationMs(previous.durationMs);

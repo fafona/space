@@ -1,8 +1,8 @@
 {
   "schemaVersion": 5,
   "kind": "reviewed-application-code-only-v1",
-  "baseline": "b938dcc3d9d4f77d967592b4e7bbd6192bbb5638",
-  "purpose": "Contact-card intro timing read and rollback compatibility without enabling new writes",
+  "baseline": "ab73da04131a0f8075ca5e8d1382176f954f4f93",
+  "purpose": "Enable separate contact-card opening image effect duration presets after compatibility release",
   "database": "unchanged",
   "dependencies": "unchanged",
   "environment": "inherit-protected",
@@ -10,39 +10,222 @@
   "backgroundTasks": "retain-certified-worker",
   "changes": [
     {
+      "file": "scripts/application-release-audit.mjs",
+      "role": "release-tool",
+      "before": [
+        "100644",
+        "350e6432129183567ea578b22063818d113ad0a8"
+      ],
+      "after": [
+        "100644",
+        "aa2718b2a3a4f48bf9519626b6419240e1960b30"
+      ]
+    },
+    {
+      "file": "scripts/application-release-authority.mjs",
+      "role": "release-tool",
+      "before": [
+        "100644",
+        "321da72251334c30bd1e92f5492a51f30723f0e6"
+      ],
+      "after": [
+        "100644",
+        "d09baa48fbc728a0bbda9047810b43eeb44b3023"
+      ]
+    },
+    {
+      "file": "scripts/application-release-card-bridge-publish.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "837141004de59013b49fb21bcb301741ad8c4063"
+      ]
+    },
+    {
+      "file": "scripts/application-release-card-recovery-source.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "fa6100be359a9055bf2a5d3f2b0692672f559712"
+      ]
+    },
+    {
+      "file": "scripts/application-release-card-recovery-source.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "ea510483b900046a36c75e6ca1fc1e62459dc1ef"
+      ]
+    },
+    {
+      "file": "scripts/application-release-card-retirement-storage.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "c468fe756f0b8a900ecddb076eeff54dc23c97c0"
+      ]
+    },
+    {
+      "file": "scripts/application-release-card-retirement-storage.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "4b2f128cb149e3e5cd55e857d47e8e2aaee10b90"
+      ]
+    },
+    {
+      "file": "scripts/application-release-card-standby-diagnose.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "7070db4672de91355b889cb9a8d8800a0a07c046"
+      ]
+    },
+    {
+      "file": "scripts/application-release-card-standby-diagnose.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "1b73d6b25c78989cd204960a54d02e5a3413b4e6"
+      ]
+    },
+    {
+      "file": "scripts/application-release-card-standby-install.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "13e4d8f35ddc8ee4d398fc2db2e767b223d4c98a"
+      ]
+    },
+    {
+      "file": "scripts/application-release-card-standby-install.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "5a72a1a050b546dd7e15c70d173eecaf7864ac6d"
+      ]
+    },
+    {
+      "file": "scripts/application-release-card-standby-recovery-policy.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "c9f8203e7fa6401ac3f1d510021177ac9eb20cc8"
+      ]
+    },
+    {
+      "file": "scripts/application-release-card-standby-recovery.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "46361dd632c97cad67e6ced4f2f0f5a1acc091a1"
+      ]
+    },
+    {
+      "file": "scripts/application-release-card-standby-recovery.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "9ebf5105fe823544f073da96330a04adde6112f3"
+      ]
+    },
+    {
+      "file": "scripts/application-release-card-standby-witness.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "d86f4f8b2e23bfb7af0616cd513cef93de7e558c"
+      ]
+    },
+    {
+      "file": "scripts/application-release-card-standby-witness.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "44ab8785a046b7751466850259ab247a05e7ae9e"
+      ]
+    },
+    {
+      "file": "scripts/application-release-host-reboot.mjs",
+      "role": "release-tool",
+      "before": [
+        "100644",
+        "7981d7e07e05fff1c8faf5a8a656f2acb37846af"
+      ],
+      "after": [
+        "100644",
+        "fc6dd8e47ff2b6e46bb920063a9d8891d92cd785"
+      ]
+    },
+    {
+      "file": "scripts/application-release-persisted-retirement-receipt.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "b75cac038d07caa73cc8acc0f20ae7e171a763b5"
+      ]
+    },
+    {
       "file": "scripts/business-card-opening-effects-browser-acceptance.mjs",
       "role": "verification",
       "before": [
         "100644",
-        "e83766d3271df49a3b165d5ce30edd7de3e9225a"
-      ],
-      "after": [
-        "100644",
         "f16c0c7b380aab1f2a82edeabd82e85a218a388b"
-      ]
-    },
-    {
-      "file": "src/app/admin/AdminClient.tsx",
-      "role": "application",
-      "before": [
-        "100644",
-        "6904a540195240a5fd3a68797a6db53d711e4541"
       ],
       "after": [
         "100644",
-        "4c98c7df48f2d342d6354b0b0f3ead87a2eada8f"
+        "30673cee5dd2756d9f3758234fed9c4bab2b85d6"
       ]
     },
     {
-      "file": "src/app/api/business-card-share/route-handler.ts",
-      "role": "application",
+      "file": "scripts/online-release-retention-writer.mjs",
+      "role": "release-tool",
       "before": [
         "100644",
-        "aea4c6f2738e8e0b5706c6a0490ab72064536d26"
+        "0dab4bc4af4ec968d82f35db22dab01917991ab1"
       ],
       "after": [
         "100644",
-        "d8530378b01262f6d7ee0d3324876c76e5c257e2"
+        "42bb55f3841c4fd304d21b6a0fb6cf55c9ac112d"
+      ]
+    },
+    {
+      "file": "scripts/online-release-retention-writer.test.mjs",
+      "role": "verification",
+      "before": [
+        "100644",
+        "0738e1f86d86b554a5b15149c93e4e5f8c38d60b"
+      ],
+      "after": [
+        "100644",
+        "a93f938eb11ea2726aa63c1ed62c4a4982101b34"
+      ]
+    },
+    {
+      "file": "scripts/online-traffic-release.mjs",
+      "role": "release-tool",
+      "before": [
+        "100644",
+        "9eb8a9ff5b03c67917a770aa2dc79d9c4fee85be"
+      ],
+      "after": [
+        "100644",
+        "cb90fc94a9e460325f0015a0fef9b17e631784ab"
       ]
     },
     {
@@ -50,71 +233,11 @@
       "role": "verification",
       "before": [
         "100644",
-        "98428b38a6355d6ac07e4496e31429080e897762"
-      ],
-      "after": [
-        "100644",
         "a0cc14e0971d8b77df0827ac0d0daed2fc981c1a"
-      ]
-    },
-    {
-      "file": "src/app/card/[card]/route.ts",
-      "role": "application",
-      "before": [
-        "100644",
-        "1ed1b0cdb672037beab107fbabf772e1666e2fa7"
       ],
       "after": [
         "100644",
-        "70b6cf265a00d01059e89f83ed4fbd430b76c176"
-      ]
-    },
-    {
-      "file": "src/app/me/page.tsx",
-      "role": "application",
-      "before": [
-        "100644",
-        "0fd4444d18d9f9275988d901cb7380adf9bd1e4b"
-      ],
-      "after": [
-        "100644",
-        "980884a19aba8931bec29f3e572eee06a3e01163"
-      ]
-    },
-    {
-      "file": "src/app/share/business-card/page.tsx",
-      "role": "application",
-      "before": [
-        "100644",
-        "83c81d65f59b1670b3e7c28304846dd36bb9eed9"
-      ],
-      "after": [
-        "100644",
-        "0ef23fdce45bf3129c89574c6105981cdd18afbd"
-      ]
-    },
-    {
-      "file": "src/app/super-admin/SuperAdminClient.tsx",
-      "role": "application",
-      "before": [
-        "100644",
-        "de246c79be491f2459472c437fb986fb62997076"
-      ],
-      "after": [
-        "100644",
-        "a34b8092cc2c3ac865baeaa2ffbd5d6e8ef4d5d8"
-      ]
-    },
-    {
-      "file": "src/components/admin/ChatBusinessCardDialog.tsx",
-      "role": "application",
-      "before": [
-        "100644",
-        "96692bc52a82d69c1a0b86633f794d5bdfd2247f"
-      ],
-      "after": [
-        "100644",
-        "00a69699903a5e16b0e445af068bebed8dac6cfc"
+        "9c49a58bb4ac21ec7fcbd20c6aed7f160d24b028"
       ]
     },
     {
@@ -122,23 +245,11 @@
       "role": "application",
       "before": [
         "100644",
-        "9600bc3aeb8b8568ddcd54d764ad3ee024e2485e"
-      ],
-      "after": [
-        "100644",
         "e57b97a42a62795929b5eefbab95156a368ec4e7"
-      ]
-    },
-    {
-      "file": "src/components/business-card/BusinessCardMediaExperience.tsx",
-      "role": "application",
-      "before": [
-        "100644",
-        "1d3d58864c9bee7a8d4618f89c2177d0b460e568"
       ],
       "after": [
         "100644",
-        "b5cfacd66cce070c9aa74528843cceb1a4b9fe58"
+        "3a5064a0a76d6bebae10e9b006d35242378681a2"
       ]
     },
     {
@@ -146,11 +257,11 @@
       "role": "application",
       "before": [
         "100644",
-        "4ebfb0f90a2a47aaf47f805ae4dbcb500f8cef97"
+        "2c45fdb41fb8f1fe98b7417eba2389f097f4e182"
       ],
       "after": [
         "100644",
-        "2c45fdb41fb8f1fe98b7417eba2389f097f4e182"
+        "ef1a09dc13883199b2389a5f5347f74805ddee20"
       ]
     },
     {
@@ -158,11 +269,11 @@
       "role": "verification",
       "before": [
         "100644",
-        "f3a011c04688976eae4f77232c2f5821f504a200"
+        "7bad3c4fa8f3b9e0f6690467915d3a0374ba64f2"
       ],
       "after": [
         "100644",
-        "7bad3c4fa8f3b9e0f6690467915d3a0374ba64f2"
+        "9b55c21672e06379df2646cc302f307073cea5b9"
       ]
     },
     {
@@ -170,71 +281,11 @@
       "role": "application",
       "before": [
         "100644",
-        "ef7f4a0679ba30862f403dc9426c4e86605a2c0b"
-      ],
-      "after": [
-        "100644",
         "ef0e52b2927c1e7f7123a7adf3060f59bdff55e7"
-      ]
-    },
-    {
-      "file": "src/lib/merchantBusinessCardIntroImageRendering.test.ts",
-      "role": "verification",
-      "before": [
-        "100644",
-        "4fa76cd588bc70342e69bb6528f63a168880c9c9"
       ],
       "after": [
         "100644",
-        "8b02746cdd30f8d0bf23420da1579e85d2fa0577"
-      ]
-    },
-    {
-      "file": "src/lib/merchantBusinessCardShare.test.ts",
-      "role": "verification",
-      "before": [
-        "100644",
-        "6f922cedc9a400f0a0c6bada8c0b2bca2755e2cf"
-      ],
-      "after": [
-        "100644",
-        "f8778f0d80e30dec9b227799e4f48ceb079d8657"
-      ]
-    },
-    {
-      "file": "src/lib/merchantBusinessCardShare.ts",
-      "role": "application",
-      "before": [
-        "100644",
-        "45a9ae16f8474291440f1a4557778ffda093873d"
-      ],
-      "after": [
-        "100644",
-        "ba295b494c4498c339aa650aab6e638aa204e32d"
-      ]
-    },
-    {
-      "file": "src/lib/merchantBusinessCards.test.ts",
-      "role": "verification",
-      "before": [
-        "100644",
-        "1fd8cf7b4cf6a7569918d9753c0907b21ea8a7ef"
-      ],
-      "after": [
-        "100644",
-        "bdbf771a63ea79cb7725c8a7293f7c6eaf7b5051"
-      ]
-    },
-    {
-      "file": "src/lib/merchantBusinessCards.ts",
-      "role": "application",
-      "before": [
-        "100644",
-        "144f10058f21d55691d034eec0a5572fb33b0fcf"
-      ],
-      "after": [
-        "100644",
-        "e534481f59c23af237d059a76a59c649ac6c042b"
+        "a11a632bbf8d2d4d5dc7aa486453f7df5cf17957"
       ]
     },
     {
@@ -242,59 +293,11 @@
       "role": "verification",
       "before": [
         "100644",
-        "3096bc6dda416be03ba134b77e52e81365279724"
-      ],
-      "after": [
-        "100644",
         "b897e36af8e54c3fe362491e56fd52aa2d2bfbaf"
-      ]
-    },
-    {
-      "file": "src/lib/personalBusinessCardStore.ts",
-      "role": "application",
-      "before": [
-        "100644",
-        "053f1a8906400d9d78515fb43650c9b21ef06c70"
       ],
       "after": [
         "100644",
-        "f4cc66f67e5f332298f7701275c1dc21973c4ee2"
-      ]
-    },
-    {
-      "file": "src/lib/platformAdminBackupStrictRead.test.ts",
-      "role": "verification",
-      "before": [
-        "100644",
-        "3cf9d2251387c8e9a26e117d0ceeeb755385f1c7"
-      ],
-      "after": [
-        "100644",
-        "91c9c4b117d5167d031208a2332d4ace5d686cf9"
-      ]
-    },
-    {
-      "file": "src/lib/platformAdminBackupValidation.test.ts",
-      "role": "verification",
-      "before": [
-        "100644",
-        "5681b5170a5167b697bc197580df37cb3e24282e"
-      ],
-      "after": [
-        "100644",
-        "960d0d72e9d6e94c9506ecb42c3f66f14db8af53"
-      ]
-    },
-    {
-      "file": "src/lib/platformAdminBackupValidation.ts",
-      "role": "application",
-      "before": [
-        "100644",
-        "54741132c6320e2a7bba8cd635dcc9f634a7ff20"
-      ],
-      "after": [
-        "100644",
-        "2b3c4c35c4e8b643dc2f0d11c5e621823139e827"
+        "4c68dfae1b3d85fa56c0fa32f3dcea3196ab9a3b"
       ]
     },
     {
@@ -302,23 +305,11 @@
       "role": "application",
       "before": [
         "100644",
-        "b31e4a9bce683ae3092d2259bd52363eef387989"
-      ],
-      "after": [
-        "100644",
         "1a8031a1ca1947ed4ae53b320e0ef9e271512261"
-      ]
-    },
-    {
-      "file": "src/lib/platformMerchantSnapshot.test.ts",
-      "role": "verification",
-      "before": [
-        "100644",
-        "ef0dbc2fd3a89c01af25c1f1371f7a19b00f3f9f"
       ],
       "after": [
         "100644",
-        "13d386e23c524030b40d05ff91b8b3ad89e76cda"
+        "b1f7f3cc16511f0ad21b20a7e4fe0588c4086b37"
       ]
     },
     {
@@ -326,23 +317,11 @@
       "role": "application",
       "before": [
         "100644",
-        "9a37261d7a974cb1927b0d450fb7ab808382ea86"
-      ],
-      "after": [
-        "100644",
         "f64a199081ccb59f8d8c52f711e9edb7fd8443b1"
-      ]
-    },
-    {
-      "file": "src/lib/platformMerchantSnapshotStore.strict.test.ts",
-      "role": "verification",
-      "before": [
-        "100644",
-        "7ede85811efb9f6abc4030052cc35b4946887ed7"
       ],
       "after": [
         "100644",
-        "1ba2d5f68991eeb8bf6cc79001dbdabf72379b2e"
+        "db69b6968049e5d8cd88d5d5e138ae80833039da"
       ]
     },
     {
@@ -350,23 +329,11 @@
       "role": "verification",
       "before": [
         "100644",
-        "a98c0729d8c80a8fe27a3602d29f11e59c6a8958"
-      ],
-      "after": [
-        "100644",
         "c4eb7d70b36ad2f5cafc31e4c1ad18f4f0ed81a7"
-      ]
-    },
-    {
-      "file": "src/lib/platformMerchantSnapshotStore.ts",
-      "role": "application",
-      "before": [
-        "100644",
-        "710b2d585f9bbd2c5d2c82ddf7e04b67766a8e64"
       ],
       "after": [
         "100644",
-        "538b5a108aaaaeff5c3a6175d957199f0bd09fce"
+        "c857d7927fa5f54db8eb6a2b444b4cef324a4031"
       ]
     },
     {
@@ -374,37 +341,18 @@
       "role": "verification",
       "before": [
         "100644",
-        "268946c920152d4c6e1ed2515bcaeb958bd67a4d"
-      ],
-      "after": [
-        "100644",
         "4219467042bd9126d381e0b0fdeb0a48575c512a"
-      ]
-    },
-    {
-      "file": "src/lib/platformMerchantUserManageAtomic.server.ts",
-      "role": "application",
-      "before": [
-        "100644",
-        "de9a2364dceb667025420e3372dd4cba6390a1f1"
       ],
       "after": [
         "100644",
-        "9ad41f7b48555aaa9260aca8b3d81c4aaa035912"
+        "8015816ee77ecce32620487d7012df4ca65f3fbb"
       ]
     }
   ],
   "focusedTests": [
     "src/lib/merchantBusinessCardIntroImageEffect.test.ts",
-    "src/lib/merchantBusinessCardIntroImageRendering.test.ts",
-    "src/lib/merchantBusinessCards.test.ts",
-    "src/lib/merchantBusinessCardShare.test.ts",
-    "src/lib/platformMerchantSnapshot.test.ts",
     "src/lib/platformMerchantSnapshotStore.test.ts",
-    "src/lib/platformMerchantSnapshotStore.strict.test.ts",
     "src/lib/platformMerchantUserManageAtomic.server.test.ts",
-    "src/lib/platformAdminBackupStrictRead.test.ts",
-    "src/lib/platformAdminBackupValidation.test.ts",
     "src/lib/personalBusinessCardStore.test.ts",
     "src/app/api/business-card-share/route.test.ts"
   ],

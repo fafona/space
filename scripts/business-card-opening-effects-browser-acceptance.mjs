@@ -122,10 +122,10 @@ test("opening image effects render on desktop/mobile and never trap visitors", {
   }
 });
 
-test("the compatibility editor renders an existing duration without exposing a picker", { timeout: 60_000 }, async () => {
+test("the editor chooses and saves distinct effect timing presets on desktop and mobile", { timeout: 60_000 }, async () => {
   const js = await build({
     stdin: {
-      contents: `import React from 'react';import{createRoot}from'react-dom/client';
+      contents: `import React,{useCallback,useState} from 'react';import{createRoot}from'react-dom/client';
         import MerchantBusinessCardManager from './src/components/admin/MerchantBusinessCardManager';
         import {createDefaultMerchantBusinessCardDraft} from './src/lib/merchantBusinessCards';
         const profile = { merchantName:'Synthetic stadium', domainPrefix:'fixture' };
@@ -133,11 +133,20 @@ test("the compatibility editor renders an existing duration without exposing a p
         const targetUrl = location.origin + '/site';
         const card = {...createDefaultMerchantBusinessCardDraft(profile),
           id:'fixture',createdAt:'2026-01-01T00:00:00.000Z',name:'Synthetic stadium',
-          mode:'link',imageUrl,targetUrl,contactIntroImageUrl:imageUrl,contactIntroImageEffect:'fade',
+          mode:'link',showQr:false,imageUrl,targetUrl,contactIntroImageUrl:imageUrl,contactIntroImageEffect:'fade',
           contactIntroImageEffectDurationMs:2500,shareKey:'fixture-abc123',showInChat:true,chatDisplayDisabled:false};
-        createRoot(document.getElementById('root')).render(<MerchantBusinessCardManager
-          profile={profile} siteBaseDomain="card-effects.invalid" folderViewMode="page"
-          targetUrlOverride={targetUrl} cards={[card]} onCardsChange={()=>{}}/>);`,
+        function App() {
+          const [cards, setCards] = useState([card]);
+          const onCardsChange = useCallback((nextCards, meta) => {
+            setCards(nextCards);
+            if (meta?.type === 'update') {
+              window.__cardFixtureWrites = [...(window.__cardFixtureWrites ?? []), JSON.parse(JSON.stringify(nextCards[0]))];
+            }
+          }, []);
+          return <MerchantBusinessCardManager profile={profile} siteBaseDomain="card-effects.invalid" folderViewMode="page"
+            targetUrlOverride={targetUrl} cards={cards} onCardsChange={onCardsChange}/>;
+        }
+        createRoot(document.getElementById('root')).render(<App/>);`,
       loader: "tsx",
       resolveDir: process.cwd(),
     },
@@ -153,8 +162,12 @@ test("the compatibility editor renders an existing duration without exposing a p
       const errors = [];
       page.on("pageerror", error => errors.push(error.message));
       await context.route("**/*", route => {
-        const url = new URL(route.request().url());
-        if (url.origin !== origin || route.request().method() !== "GET") return route.abort();
+        const request = route.request(), url = new URL(request.url());
+        if (url.origin !== origin) return route.abort();
+        if (url.pathname === "/api/business-card-share" && request.method() === "POST") {
+          return route.fulfill({ json: { ok: true, shareKey: "fixture-abc123", shareUrl: origin + "/card/fixture-abc123" } });
+        }
+        if (request.method() !== "GET") return route.abort();
         if (url.pathname === "/image.webp") return route.fulfill({ contentType: "image/webp", body: art });
         if (url.pathname === "/editor") return route.fulfill({ contentType: "text/html", body:
           '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div>' });
@@ -163,25 +176,60 @@ test("the compatibility editor renders an existing duration without exposing a p
       try {
         await page.goto(origin + "/editor");
         await page.addScriptTag({ content: js.outputFiles[0].text });
-        await page.getByRole("button", { name: "修改", exact: true }).click();
+        const open = page.getByRole("button", { name: "修改", exact: true });
+        const close = page.getByRole("button", { name: "关闭", exact: true });
+        await open.click();
         const effect = page.getByLabel("开场图片特效");
+        const timing = page.getByLabel(/特效时长/);
         assert.equal(await effect.inputValue(), "fade");
         const activePreview = (name) => page.locator(`img[alt="开场图片预览"][data-intro-image-effect="${name}"]`).first();
         await activePreview("fade").waitFor();
         assert.equal(await activePreview("fade").getAttribute("data-intro-effect-duration-ms"), "2500");
         assert.equal(await activePreview("fade").evaluate(image => window.getComputedStyle(image).animationDuration), "2.5s");
-        assert.equal(await page.getByLabel(/特效时长/).count(), 0);
+        assert.equal(await timing.inputValue(), "2500");
 
         await effect.selectOption("slide");
         await activePreview("slide").waitFor();
         assert.equal(await activePreview("slide").getAttribute("data-intro-effect-duration-ms"), null);
         assert.equal(await activePreview("slide").evaluate(image => window.getComputedStyle(image).animationDuration), "0.51s");
-        assert.equal(await page.getByLabel(/特效时长/).count(), 0);
+        assert.equal(await timing.inputValue(), "", "a different effect keeps its original speed before a preset is chosen");
+        assert.equal(await timing.locator('option[value=""]').evaluate(option => option.disabled), true);
 
         await effect.selectOption("fade");
         await activePreview("fade").waitFor();
         assert.equal(await activePreview("fade").getAttribute("data-intro-effect-duration-ms"), "2500",
           "returning to the already-saved effect without saving the change retains the original duration");
+        await timing.selectOption("3000");
+        await activePreview("fade").waitFor();
+        assert.equal(await activePreview("fade").getAttribute("data-intro-effect-duration-ms"), "3000");
+        assert.equal(await activePreview("fade").evaluate(image => window.getComputedStyle(image).animationDuration), "3s");
+
+        assert.equal(await timing.locator('option[value="1000"]').textContent(), "默认速度（1 秒）");
+        await timing.selectOption("1000");
+        await activePreview("fade").waitFor();
+        assert.equal(await activePreview("fade").evaluate(image => window.getComputedStyle(image).animationDuration), "1s");
+        const save = page.getByRole("button", { name: "保存", exact: true });
+        const [shareSave] = await Promise.all([
+          page.waitForRequest(request => request.url() === origin + "/api/business-card-share" && request.method() === "POST"),
+          save.click(),
+        ]);
+        assert.equal(shareSave.postDataJSON().introImageEffectDurationMs, 1000, "the short link sync includes the explicit preset");
+        await page.waitForFunction(() => window.__cardFixtureWrites?.at(-1)?.contactIntroImageEffectDurationMs === 1000);
+        await close.click();
+        await open.click();
+        assert.equal(await timing.inputValue(), "1000", "the explicit numeric default survives reopening");
+        await effect.selectOption("none");
+        assert.equal(await timing.count(), 0);
+        const [shareClear] = await Promise.all([
+          page.waitForRequest(request => request.url() === origin + "/api/business-card-share" && request.method() === "POST"),
+          save.click(),
+        ]);
+        assert.equal(shareClear.postDataJSON().introImageEffect, "none");
+        assert.equal(Object.hasOwn(shareClear.postDataJSON(), "introImageEffectDurationMs"), false);
+        await page.waitForFunction(() => {
+          const card = window.__cardFixtureWrites?.at(-1);
+          return card?.contactIntroImageEffect === "none" && !Object.hasOwn(card, "contactIntroImageEffectDurationMs");
+        });
         assert.deepEqual(errors, []);
       } finally {
         await context.close();

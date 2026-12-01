@@ -81,6 +81,7 @@ const MANUAL_DOM_TRANSLATIONS: Record<string, Record<string, string>> = {
   开场图片展示时长: { "zh-tw": "開場圖片展示時長", en: "Opening image display time", es: "Tiempo de visualización" },
   特效时长: { "zh-tw": "特效時長", en: "Effect duration", es: "Duración del efecto" },
   "原速度（约 0.5 秒）": { "zh-tw": "原速度（約 0.5 秒）", en: "Original speed (about 0.5 s)", es: "Velocidad original (aprox. 0,5 s)" },
+  "默认速度（1 秒）": { "zh-tw": "預設速度（1 秒）", en: "Default speed (1 s)", es: "Velocidad predeterminada (1 s)" },
   "只调整动画速度。若展示时间太短，会等特效播完并短暂停留；访客仍可跳过。": {
     "zh-tw": "只調整動畫速度。若展示時間太短，會等特效播完並短暫停留；訪客仍可跳過。",
     en: "Changes animation speed only. If needed, the image stays on screen long enough for the effect to finish and stays briefly afterward. Visitors can still skip.",
