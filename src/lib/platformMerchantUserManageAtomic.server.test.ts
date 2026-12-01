@@ -104,7 +104,7 @@ test("normal central save commits exactly six physical rows once, retaining dire
   assert.equal(saved.archive.audits[0].id, "new-history"); assert.equal(saved.archive.backups[0].sourceHistoryEntryId, "new-history");
 }));
 
-test("atomic snapshot save strips new duration and preserves trusted existing duration", () => atomic(async () => {
+test("atomic snapshot save accepts a valid new duration and preserves trusted existing duration on omission", () => atomic(async () => {
   const stored = fixture();
   const card = { ...createDefaultMerchantBusinessCardDraft({}), id: "synthetic-card",
     createdAt: "2026-09-08T00:00:00.000Z", imageUrl: "https://example.com/card.webp",
@@ -115,12 +115,12 @@ test("atomic snapshot save strips new duration and preserves trusted existing du
   const next = fixture();
   next.snapshot[0].businessCards = [
     { ...card, contactIntroImageEffectDurationMs: undefined },
-    { ...card, id: "synthetic-new-card" },
+    { ...card, id: "synthetic-new-card", contactIntroImageEffectDurationMs: 3000 },
   ].map(({ contactIntroImageEffectDurationMs, ...body }) => contactIntroImageEffectDurationMs === undefined
     ? body : { ...body, contactIntroImageEffectDurationMs });
   const saved = await savePlatformMerchantSnapshot(client, next, { expectedRevision: stored.revision });
   assert.equal(saved.error, null);
-  assert.deepEqual(saved.payload?.snapshot[0]?.businessCards?.map((row) => row.contactIntroImageEffectDurationMs), [2000, undefined]);
+  assert.deepEqual(saved.payload?.snapshot[0]?.businessCards?.map((row) => row.contactIntroImageEffectDurationMs), [2000, 3000]);
 }));
 
 test("backup-only histories participate in validation, merge, and delta detection", async () => {

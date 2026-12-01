@@ -1,9 +1,6 @@
 import type { Block, MerchantListPublishedSite } from "@/data/homeBlocks";
 import { normalizeMerchantBusinessCards, resolveMerchantBusinessCardForChatDisplay, type MerchantBusinessCardAsset } from "@/lib/merchantBusinessCards";
-import {
-  MERCHANT_BUSINESS_CARD_INTRO_EFFECT_WRITES_ENABLED,
-  resolveMerchantBusinessCardIntroImageEffectDurationForWrite,
-} from "@/lib/merchantBusinessCardIntroImageEffect";
+import { resolveMerchantBusinessCardIntroImageEffectDurationForWrite } from "@/lib/merchantBusinessCardIntroImageEffect";
 import {
   MERCHANT_INDUSTRY_OPTIONS,
   MERCHANT_SORT_RULES,
@@ -41,8 +38,8 @@ type SnapshotCardFields = Pick<MerchantListPublishedSite, "id" | "businessCards"
 export function guardSnapshotCardIntroDurationsForWrite<T extends SnapshotCardFields>(
   incoming: T[],
   existing: PlatformMerchantSnapshotPayload | null | undefined,
+  { preserveOnly = false }: { preserveOnly?: boolean } = {},
 ): T[] {
-  if (MERCHANT_BUSINESS_CARD_INTRO_EFFECT_WRITES_ENABLED) return incoming;
   const previousSites = new Map((existing?.snapshot ?? []).map((site) => [site.id, site]));
 
   const media = (card: MerchantBusinessCardAsset) => ({
@@ -55,7 +52,9 @@ export function guardSnapshotCardIntroDurationsForWrite<T extends SnapshotCardFi
     const previous = previousSites.get(site.id);
     const previousCards = new Map(previous?.businessCards?.map((card) => [card.id, card]));
     const protect = (card: MerchantBusinessCardAsset, stored: MerchantBusinessCardAsset | null | undefined) => {
-      const duration = resolveMerchantBusinessCardIntroImageEffectDurationForWrite(media(card), stored && media(stored));
+      const current = media(card);
+      if (preserveOnly) current.durationMs = undefined;
+      const duration = resolveMerchantBusinessCardIntroImageEffectDurationForWrite(current, stored && media(stored));
       if (duration === card.contactIntroImageEffectDurationMs) return card;
       const next = { ...card };
       if (duration === undefined) delete next.contactIntroImageEffectDurationMs;

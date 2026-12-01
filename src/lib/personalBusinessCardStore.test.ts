@@ -103,7 +103,7 @@ test("personal business card storage supports schemas without merchant_id", asyn
   assert.deepEqual(stored?.cards, []);
 });
 
-test("closed personal card writes keep only the same account/card/intro's stored duration, also in history", async () => {
+test("enabled personal card writes save explicit presets and carry old-client omissions only for the same card and intro", async () => {
   const accountId = "10000001";
   const primarySlug = `__personal_business_cards__:${accountId}`;
   const historySlug = `__personal_business_cards_history__:${accountId}`;
@@ -120,7 +120,10 @@ test("closed personal card writes keep only the same account/card/intro's stored
     contactIntroImageEffect: "zoom",
     ...patch,
   });
-  const retained = ["same", "other-effect", "other-image", "replacement", "new-link", "video", "static", "ambiguous"];
+  const retained = [
+    "same", "choose", "default", "other-effect", "other-image", "other-image-new-duration",
+    "replacement", "new-link", "video", "static", "ambiguous",
+  ];
   const primaryCards = retained.map((id) => createCard(id, { contactIntroImageEffectDurationMs: 2000 }));
   primaryCards.push(createCard("ambiguous", { contactIntroImageEffectDurationMs: 2500 }));
   const rows: Array<Record<string, unknown>> = [
@@ -174,16 +177,20 @@ test("closed personal card writes keep only the same account/card/intro's stored
   const result = await saveStoredPersonalBusinessCards(client, {
     accountId,
     cards: [
-      requested("same", { name: "Unrelated edit" }),
+      createCard("same", { name: "Unrelated edit" }),
+      requested("choose"),
+      requested("default", { contactIntroImageEffectDurationMs: 1000 }),
       requested("new"),
-      requested("other-account"),
-      requested("other-effect", { contactIntroImageEffect: "fade" }),
-      requested("other-image", { contactIntroImageUrl: "https://faolla.com/intro-new.webp" }),
-      requested("replacement", { createdAt: "2026-07-19T00:00:00.000Z" }),
-      requested("new-link", { shareKey: "replacement-link" }),
+      createCard("other-account"),
+      createCard("other-effect", { contactIntroImageEffect: "fade" }),
+      createCard("other-image", { contactIntroImageUrl: "https://faolla.com/intro-new.webp" }),
+      requested("other-image-new-duration", { contactIntroImageUrl: "https://faolla.com/intro-new.webp" }),
+      createCard("replacement", { createdAt: "2026-07-19T00:00:00.000Z" }),
+      createCard("new-link", { shareKey: "replacement-link" }),
       requested("video", { contactIntroVideoUrl: "https://faolla.com/intro.mp4" }),
       requested("static", { contactIntroImageEffect: "none" }),
-      requested("ambiguous"),
+      createCard("ambiguous"),
+      requested("invalid", { contactIntroImageEffectDurationMs: 1999 }),
     ],
   });
   assert.equal(result.error, null);
@@ -191,7 +198,7 @@ test("closed personal card writes keep only the same account/card/intro's stored
   assert.deepEqual(
     result.cards?.filter((card) => Object.hasOwn(card, "contactIntroImageEffectDurationMs"))
       .map((card) => [card.id, card.contactIntroImageEffectDurationMs]),
-    [["same", 2000]],
+    [["same", 2000], ["choose", 1500], ["default", 1000], ["new", 1500], ["other-image-new-duration", 1500]],
   );
   const bySlug = (slug: string) => rows.find((row) => row.slug === slug)?.blocks;
   assert.deepEqual(bySlug(primarySlug), { type: "personal_business_cards", version: 1, cards: result.cards });

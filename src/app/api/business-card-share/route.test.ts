@@ -12,7 +12,7 @@ import { createDefaultMerchantPermissionConfig } from "@/data/platformControlSto
 import { normalizeMerchantBusinessCardSharePayload } from "@/lib/merchantBusinessCardShare";
 import { createDefaultMerchantBusinessCardDraft } from "@/lib/merchantBusinessCards";
 
-test("closed share manifest writer preserves only a matching stored duration from the owned key", () => {
+test("enabled share manifest writer changes explicit presets and preserves a matching owned value on omission", () => {
   const origin = "https://faolla.com";
   const introImageUrl = `${origin}/storage/v1/object/public/page-assets/intro.webp`;
   const still = { targetUrl: "https://fafona.faolla.com", introImageUrl, introImageEffect: "zoom", introImageDurationSeconds: 4 };
@@ -23,16 +23,24 @@ test("closed share manifest writer preserves only a matching stored duration fro
     resolveBusinessCardShareIntroImageManifestFields(normalize(patch), previous);
   const oldFields = { introImageUrl, introImageDurationSeconds: 4, introImageEffect: "zoom" };
   assert.deepEqual(fields({}, null), oldFields);
-  assert.deepEqual(fields({ introImageEffectDurationMs: "1500" }, null), oldFields);
-  assert.deepEqual(fields({ introImageEffectDurationMs: 1500 }, normalize()), oldFields);
-  assert.deepEqual(fields({ introImageEffectDurationMs: 1500 }, normalize({ introImageEffectDurationMs: 750 })), oldFields);
+  assert.deepEqual(fields({ introImageEffectDurationMs: 1500 }, null), { ...oldFields, introImageEffectDurationMs: 1500 });
+  assert.deepEqual(fields({ introImageEffectDurationMs: "1500" }, normalize()), { ...oldFields, introImageEffectDurationMs: 1500 });
+  assert.deepEqual(fields({ introImageEffectDurationMs: 750 }, normalize()), oldFields);
   const preserved = { ...oldFields, introImageEffectDurationMs: 2000 };
   assert.deepEqual(fields({}), preserved);
-  assert.deepEqual(fields({ introImageEffectDurationMs: 1500 }), preserved);
+  assert.deepEqual(fields({ introImageEffectDurationMs: 750 }), preserved);
+  assert.deepEqual(fields({ introImageEffectDurationMs: 1500 }), { ...preserved, introImageEffectDurationMs: 1500 });
+  assert.deepEqual(fields({ introImageEffectDurationMs: 1000 }), { ...preserved, introImageEffectDurationMs: 1000 });
   assert.deepEqual(fields({ introImageDurationSeconds: 6 }), { ...preserved, introImageDurationSeconds: 6 });
-  assert.deepEqual(fields({ introImageEffectDurationMs: 1500, introImageEffect: "fade" }), { ...oldFields, introImageEffect: "fade" });
+  assert.deepEqual(fields({ introImageEffect: "fade" }), { ...oldFields, introImageEffect: "fade" });
+  assert.deepEqual(fields({ introImageEffectDurationMs: 1500, introImageEffect: "fade" }), {
+    ...oldFields, introImageEffect: "fade", introImageEffectDurationMs: 1500,
+  });
   const replacementUrl = `${origin}/storage/v1/object/public/page-assets/replaced.webp`;
-  assert.deepEqual(fields({ introImageEffectDurationMs: 1500, introImageUrl: replacementUrl }), { ...oldFields, introImageUrl: replacementUrl });
+  assert.deepEqual(fields({ introImageUrl: replacementUrl }), { ...oldFields, introImageUrl: replacementUrl });
+  assert.deepEqual(fields({ introImageEffectDurationMs: 1500, introImageUrl: replacementUrl }), {
+    ...oldFields, introImageUrl: replacementUrl, introImageEffectDurationMs: 1500,
+  });
   assert.deepEqual(fields({ introImageEffectDurationMs: 1500, introImageEffect: "none" }), { ...oldFields, introImageEffect: "none" });
   assert.deepEqual(fields({ introImageEffectDurationMs: 1500, introVideoUrl: `${origin}/storage/v1/object/public/page-assets/intro.mp4` }), {});
 });
@@ -111,6 +119,13 @@ test("manifest mutation chooses the newest proven copy and refuses equivocation 
   assert.equal(loaded.state, "present");
   if (loaded.state !== "present") throw new Error("expected present manifest");
   assert.equal(loaded.manifest.introImageEffectDurationMs, 2000);
+  const oldClientPayload = normalizeMerchantBusinessCardSharePayload(storedShareBase, mutationStorageInput.preferredOrigin);
+  assert.deepEqual(resolveBusinessCardShareIntroImageManifestFields(oldClientPayload, loaded.manifest), {
+    introImageUrl: oldClientPayload?.introImageUrl,
+    introImageDurationSeconds: oldClientPayload?.introImageDurationSeconds,
+    introImageEffect: oldClientPayload?.introImageEffect,
+    introImageEffectDurationMs: 2000,
+  });
   const cleared = mutationStorageFixture({
     "page-assets": () => Response.json({ ...old, introImageEffectDurationMs: 2000 }),
     assets: () => Response.json(storedShareBase),

@@ -2980,6 +2980,7 @@ export default function MerchantBusinessCardManager({
         contactIntroVideoUrl: "",
         contactIntroVideoPosterUrl: "",
         contactIntroImageUrl: normalizedUploadedUrl,
+        contactIntroImageEffectDurationMs: undefined,
       }, current));
       setContactIntroVideoFileName("");
       setContactIntroVideoFileDetail("");
@@ -4180,8 +4181,9 @@ export default function MerchantBusinessCardManager({
                                 applyDraft((current) => withDraftIntroImageEffectDurationForWrite({
                                   ...current,
                                   contactIntroImageEffect: effect,
-                                  contactIntroImageEffectDurationMs: current.contactIntroImageEffectDurationMs ??
-                                    MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_DEFAULT_DURATION_MS,
+                                  contactIntroImageEffectDurationMs: effect === current.contactIntroImageEffect
+                                    ? current.contactIntroImageEffectDurationMs
+                                    : undefined,
                                 }, editingCard));
                               }}
                             >
@@ -4199,12 +4201,18 @@ export default function MerchantBusinessCardManager({
                                 disabled={isContactMediaProcessing || !normalizeText(draft.contactIntroImageUrl)}
                                 onChange={(event) => {
                                   const durationMs = normalizeMerchantBusinessCardIntroImageEffectDurationMs(event.target.value);
-                                  applyDraft((current) => ({ ...current, contactIntroImageEffectDurationMs: durationMs }));
+                                  if (durationMs !== undefined) {
+                                    applyDraft((current) => ({ ...current, contactIntroImageEffectDurationMs: durationMs }));
+                                  }
                                 }}
                               >
-                                <option value="">原速度（约 0.5 秒）</option>
+                                <option value="" disabled>原速度（约 0.5 秒）</option>
                                 {MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_DURATIONS_MS.map((durationMs) => (
-                                  <option key={durationMs} value={durationMs}>{durationMs / 1000} 秒</option>
+                                  <option key={durationMs} value={durationMs}>
+                                    {durationMs === MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_DEFAULT_DURATION_MS
+                                      ? "默认速度（1 秒）"
+                                      : `${durationMs / 1000} 秒`}
+                                  </option>
                                 ))}
                               </select>
                               <span className="mt-1 block text-[11px] text-slate-500">

@@ -53,24 +53,31 @@ test("duration accepts only discrete safe presets; missing or invalid values kee
   }
 });
 
-test("closed writes retain only a trusted duration for the same enabled intro asset and effect", () => {
-  assert.equal(MERCHANT_BUSINESS_CARD_INTRO_EFFECT_WRITES_ENABLED, false);
+test("the enabled editor can explicitly select a preset but legacy omissions retain the same trusted intro", () => {
+  assert.equal(MERCHANT_BUSINESS_CARD_INTRO_EFFECT_WRITES_ENABLED, true);
   const imageUrl = "https://example.test/intro.webp";
   const previous = { imageUrl, effect: "fade", durationMs: 2500 };
   const next = { imageUrl, effect: "fade" };
   const resolve = resolveMerchantBusinessCardIntroImageEffectDurationForWrite;
   assert.equal(resolve(next, previous), 2500);
-  assert.equal(resolve({ ...next, durationMs: 500 }, previous), 2500);
+  assert.equal(resolve({ ...next, durationMs: 500 }, previous), 500);
+  assert.equal(resolve({ ...next, durationMs: 1000 }, previous), 1000, "the default is an explicit preset");
   assert.equal(resolve({ ...next, durationMs: "invalid" }, previous), 2500);
-  assert.equal(resolve({ ...next, durationMs: 1500 }), undefined);
-  assert.equal(resolve({ ...next, durationMs: 1500 }, { ...previous, durationMs: undefined }), undefined);
+  assert.equal(resolve({ ...next, durationMs: 1500 }), 1500);
+  assert.equal(resolve({ ...next, durationMs: 1500 }, { ...previous, durationMs: undefined }), 1500);
+  assert.equal(resolve({ ...next, durationMs: 750 }), undefined);
+  assert.equal(resolve(next), undefined, "a legacy card without a saved value keeps its original speed");
 
   for (const change of [
-    { imageUrl: "" }, { imageUrl: "https://example.test/other.webp" }, { imageUrl: new URL(imageUrl) },
+    { imageUrl: "" }, { imageUrl: new URL(imageUrl) },
     { videoUrl: "https://example.test/intro.mp4" }, { videoUrl: {} }, { effect: "none" },
-    { effect: "rise" }, { effect: undefined }, { effect: "fade " },
+    { effect: undefined }, { effect: "fade " },
   ]) {
     assert.equal(resolve({ ...next, durationMs: 1500, ...change }, previous), undefined);
+  }
+  for (const change of [{ effect: "rise" }, { imageUrl: "https://example.test/other.webp" }]) {
+    assert.equal(resolve({ ...next, ...change }, previous), undefined, "do not inherit for a different intro");
+    assert.equal(resolve({ ...next, ...change, durationMs: 1500 }, previous), 1500);
   }
   for (const change of [
     { durationMs: 501 }, { imageUrl: "" }, { videoUrl: "https://example.test/intro.mp4" }, { effect: "none" },
