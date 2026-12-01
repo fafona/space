@@ -601,8 +601,8 @@ async function applicationLockInvocation(target,action,cardBridge){
   assertInspectedCardRecoverySource(cardBridge);
   if(target!==CARD_RECOVERY_TARGET||cardBridge.target!==target||cardBridge.action!==arg||
     !['stage-application','finish-stage','activate','finish-application','card-bridge-recover'].includes(arg))fail('card_bridge_lock_scope');
-  const {readCardRetirementClosure}=await import('./application-release-card-standby-recovery-policy.mjs');
-  readCardRetirementClosure(cardBridge.toolRevision,{bridgeRecovery:action==='recover'});
+  const {readBoundCardRetirementClosure}=await import('./application-release-card-standby-recovery-policy.mjs');
+  readBoundCardRetirementClosure(cardBridge,{bridgeRecovery:action==='recover'});
   return {directory:cardBridge.tool.directory,arg};
 }
 export async function withApplicationPublicationLocks({target,action,cardBridge},work){

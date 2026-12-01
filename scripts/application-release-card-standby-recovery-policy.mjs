@@ -7,6 +7,7 @@ import {ownedReleasePath} from './release-toolchain-source.mjs';
 import {readOnlineRetentionHistory} from './online-release-retention.mjs';
 import {retentionCanonicalText,retentionHash} from './online-release-retention-policy.mjs';
 import {inspectOnlineRetentionReconciliation} from './online-release-retention-writer.mjs';
+import {CARD_RECOVERY_RETIRED_TOOL} from './application-release-card-recovery-source.mjs';
 
 const target='ab73da04131a0f8075ca5e8d1382176f954f4f93';
 const active='b938dcc3d9d4f77d967592b4e7bbd6192bbb5638';
@@ -73,7 +74,18 @@ export function assertCardRetirementClosure({history,toolRevision,closure,archiv
   return {headSha256,closureSha256};
 }
 
+export function assertCardBridgeRecoveryTail(tail,toolRevision){
+  const before=tail?.before;
+  need(sha.test(toolRevision??'')&&toolRevision!==CARD_RECOVERY_RETIRED_TOOL&&toolRevision!==target&&
+    tail?.status==='complete-uncommitted-tail'&&before?.kind==='converge'&&before.victim===null&&
+    before.toolRevision===toolRevision&&before.active?.target===target&&before.rollback?.target===active&&
+    before.applicationRelease?.target===target&&before.applicationRelease.baseline===active&&
+    tail.previous?.entries?.length===83,'bridge_recovery_evidence');
+  return tail.previous;
+}
+
 export function readCardRetirementClosure(toolRevision,{bridgeRecovery=false}={}) {
+  need(sha.test(toolRevision??'')&&toolRevision!==CARD_RECOVERY_RETIRED_TOOL&&toolRevision!==target,'tool');
   ownedReleasePath(incident,{directory:true,privateMode:true});
   const names=fs.readdirSync(incident);need(names.length===1&&uuid.test(names[0]),'window');
   const directory=incident+'/'+names[0], savedOperation=directory+'/operation.lock';
@@ -85,20 +97,26 @@ export function readCardRetirementClosure(toolRevision,{bridgeRecovery=false}={}
   if(bridgeRecovery){
     const tail=inspectOnlineRetentionReconciliation();
     if(tail.status==='already-committed')history=tail.history;
-    else {
-      const before=tail.before;
-      need(tail.status==='complete-uncommitted-tail'&&before.kind==='converge'&&before.victim===null&&
-        before.toolRevision===toolRevision&&before.active.target===target&&before.rollback.target===active&&
-        before.applicationRelease?.target===target&&before.applicationRelease.baseline===active&&
-        tail.previous.entries.length===83,'bridge_recovery_evidence');
-      history=tail.previous;
-    }
+    else history=assertCardBridgeRecoveryTail(tail,toolRevision);
   }else history=readOnlineRetentionHistory();
   const closure=read('retirement-closure');need(closure.window?.id===names[0],'window');
-  const result=assertCardRetirementClosure({history,toolRevision,closure,archive:read('operation-archived'),
+  // The committed retirement was performed by T2. Any new incomplete bridge
+  // tail must still be owned by this invocation's current tool, not T2.
+  const result=assertCardRetirementClosure({history,toolRevision:CARD_RECOVERY_RETIRED_TOOL,closure,archive:read('operation-archived'),
     completed:read('reconciliation-completed'),released:read('replacement-released'),
     archivedIdentity:Object.fromEntries(['dev','ino','uid','mode'].map(k=>[k,original[k]]))});
   return Object.freeze(Object.defineProperties(result,{
     originalMainReview:{value:closure.originalMainReview},originalPrReview:{value:closure.originalPrReview},
   }));
+}
+
+export function assertCardRetirementBinding(expected,observed){
+  need(expected?.toolRevision===CARD_RECOVERY_RETIRED_TOOL&&/^[a-f0-9]{64}$/.test(expected.headSha256??'')&&
+    /^[a-f0-9]{64}$/.test(expected.closureSha256??'')&&expected.headSha256===observed?.headSha256&&
+    expected.closureSha256===observed?.closureSha256,'binding');
+  return observed;
+}
+
+export function readBoundCardRetirementClosure(source,{bridgeRecovery=false}={}){
+  return assertCardRetirementBinding(source.retirement,readCardRetirementClosure(source.toolRevision,{bridgeRecovery}));
 }

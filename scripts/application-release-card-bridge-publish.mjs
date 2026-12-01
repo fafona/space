@@ -7,7 +7,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {applicationPublicationServicePlan,ordinaryPublicationSteps,executeOrdinaryApplicationPublication} from './application-release-publish.mjs';
 import {CARD_RECOVERY_TARGET as target,CARD_RECOVERY_BASELINE as baseline,CARD_RECOVERY_ORIGINAL_PR,assertInspectedCardRecoverySource,inspectReviewedCardRecoverySource} from './application-release-card-recovery-source.mjs';
 import {ownedReleasePath} from './release-toolchain-source.mjs';
-import {readCardRetirementClosure} from './application-release-card-standby-recovery-policy.mjs';
+import {readBoundCardRetirementClosure} from './application-release-card-standby-recovery-policy.mjs';
 import {withReviewedCardBridgeExecution} from './application-release-authority.mjs';
 import {withApplicationPublicationLocks,withApplicationOrphanRecoveryLocks} from './online-release-retention-writer.mjs';
 import {observeApplicationRelease} from './application-release-audit.mjs';
@@ -40,7 +40,10 @@ function invocation(action,source){
  need(proof.target===target&&proof.baseline===baseline&&proof.action==='card-bridge-'+action,'invocation');
  const plan=cardBridgePublicationServicePlan(proof.toolRevision);
  need(proof.tool.directory===plan.source&&fileURLToPath(import.meta.url)===plan.entry,'source');
- readCardRetirementClosure(proof.toolRevision,{bridgeRecovery:action==='recover'});
+ // The audit's authority immediately rechecks this same binding before doing
+ // any acceptance work. Don't scan the entire history a third time in the
+ // same audit process (its original 180-second deadline still applies).
+ if(action!=='audit')readBoundCardRetirementClosure(proof,{bridgeRecovery:action==='recover'});
  return {...plan,inventorySha256:proof.application.inventorySha256};
 }
 function directory({create=false}={}){
@@ -72,6 +75,9 @@ function logChild(plan,key,args,log,timeout,reason){
   const result=spawnSync('/usr/bin/node',[plan.source+'/scripts/'+key,...args],{cwd:plan.source,env:bookingHostEnvironment(),stdio:['ignore',fd,fd],timeout});
   need(result.status===0&&!result.signal&&!result.error,reason);
  }finally{fs.fsyncSync(fd);fs.closeSync(fd);}
+}
+export function assertCardBridgeHostPreflightReceipt(text){
+ need(text===JSON.stringify({kind:'host-boot-stable',changed:false})+'\n','host_boot_receipt');
 }
 async function controllerChild(plan,args,log,timeout){
  const fd=fs.openSync(log,fs.constants.O_WRONLY|fs.constants.O_CREAT|fs.constants.O_EXCL|fs.constants.O_NOFOLLOW,0o600);
@@ -128,7 +134,9 @@ async function run(source){
     const {review,originalMainReview,originalPrReview,toolRevision}=assertInspectedCardRecoverySource(source);
     seal(attempt,'admission.json',{kind:'ordinary-application-publication-admitted',target,baseline,attemptId,selected,review,
      inventorySha256:plan.inventorySha256,mailEnabled:false,at:now(),cardBridge:{toolRevision,originalMainReview,originalPrReview}});
-    logChild(plan,'application-release-host-reboot.mjs',['card-bridge-preflight'],attempt+'/host-boot.log',900000,'host_boot_recovery_unconfirmed');
+    const log=attempt+'/host-boot.log';
+    logChild(plan,'application-release-host-reboot.mjs',['card-bridge-preflight'],log,900000,'host_boot_recovery_unconfirmed');
+    assertCardBridgeHostPreflightReceipt(bookingHostRead(log));
    },
    stage:async()=>{
     await controllerChild(plan,selected.stage,attempt+'/stage.log',1500000);

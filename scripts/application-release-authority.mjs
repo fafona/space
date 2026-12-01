@@ -80,11 +80,11 @@ export function reviewedApplicationExecution(revision,target){
 export async function withReviewedCardBridgeExecution({lock,source,readOnly=false},work){
  const {assertInspectedCardRecoverySource,CARD_RECOVERY_TARGET:target,CARD_RECOVERY_BASELINE:baseline}=await import('./application-release-card-recovery-source.mjs');
  assertInspectedCardRecoverySource(source);
- const {readCardRetirementClosure}=await import('./application-release-card-standby-recovery-policy.mjs');
+ const {readBoundCardRetirementClosure}=await import('./application-release-card-standby-recovery-policy.mjs');
  need(typeof work==='function'&&typeof readOnly==='boolean','card_bridge_invocation');
  if(!readOnly){assertOnlineRetentionHeldLocks(lock);need(['stage-application','finish-stage','activate','finish-application','card-bridge-recover'].includes(source.action),'card_bridge_action');}
  else need(['card-bridge-run','card-bridge-recover','card-bridge-audit'].includes(source.action),'card_bridge_action');
- const retired=readCardRetirementClosure(source.toolRevision,{bridgeRecovery:source.action==='card-bridge-recover'});
+ const retired=readBoundCardRetirementClosure(source,{bridgeRecovery:source.action==='card-bridge-recover'});
  const manifest=JSON.parse(sourceGit(REPOSITORY,['show',target+':'+APPLICATION_RELEASE_MANIFEST]));
  const proof=assertApplicationReleaseManifest(manifest,{baseline,baselineRows:parseSourceTree(sourceGit(REPOSITORY,['ls-tree','-r','-z',baseline])),targetRows:source.application.rows});
  assertRecordedSchemaDatabase(manifest);

@@ -4,6 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {RELEASE_REPOSITORY,RELEASE_REQUIRED_JOBS,RELEASE_SAFETY_JOB} from './release-toolchain-source.mjs';
 import {CARD_RECOVERY_TARGET as target,CARD_RECOVERY_BASELINE as baseline,CARD_RECOVERY_MANIFEST_BLOB as manifest,CARD_RECOVERY_ORIGINAL_PR as originalPr,
+ CARD_RECOVERY_RETIRED_TOOL as retiredTool,assertCardBridgeToolSuccessor,collectCardBridgeReviewSerially,
  assertCardRecoverySourceDelta,assertCardRecoveryInvocation,collectOriginalCardRecoveryReview,assertOriginalCardRecoveryReviewPair,assertCardRecoveryReviewFresh,assertInspectedCardRecoverySource,inspectReviewedCardRecoverySource} from './application-release-card-recovery-source.mjs';
 
 const tool='a'.repeat(40),oldBlob='b'.repeat(40),newBlob='c'.repeat(40);
@@ -13,6 +14,7 @@ const row=(file,oid=oldBlob,mode='100644')=>({mode,oid,file});
 const manifestFile='release/application-release.json',toolFile='scripts/online-release-retention-writer.mjs';
 const sourceFile='scripts/application-release-card-recovery-source.mjs',sourceTest='scripts/application-release-card-recovery-source.test.mjs';
 const standbyEntry='scripts/application-release-card-standby-recovery.mjs';
+const retirement={toolRevision:retiredTool,headSha256:'1'.repeat(64),closureSha256:'2'.repeat(64)};
 function treeFixture(){
  const application=[row(manifestFile,manifest),row('src/app/page.tsx'),row('package.json'),row('package-lock.json'),row('scripts/supabase-migrations/01.sql'),row(toolFile)];
  const reviewed=[...application.slice(0,-1),row(toolFile,newBlob),...[sourceFile,sourceTest,standbyEntry].map(file=>row(file,newBlob))];
@@ -32,22 +34,40 @@ test('only the fixed tool changes are admitted; app manifest, application, depen
  assert.throws(()=>assertCardRecoverySourceDelta(application,[...reviewed,reviewed[0]]),/duplicate_tree_path/);
 });
 
-function invocation(entry=standbyEntry,action='start',...args){
+test('only the exact direct child and bounded bridge delta can continue after T2 retirement',()=>{
+ const names=[sourceFile,sourceTest,standbyEntry,'scripts/application-release-card-standby-recovery-policy.mjs',
+  'scripts/application-release-card-standby-recovery.test.mjs','scripts/application-release-card-bridge-publish.mjs',
+  'scripts/application-release-authority.mjs','scripts/application-release-host-reboot.mjs',toolFile];
+ const before=[...names.map(name=>row(name)),row(manifestFile,manifest),row('src/app/page.tsx')];
+ const after=[...names.map(name=>row(name,newBlob)),row(manifestFile,manifest),row('src/app/page.tsx')];
+ const input={toolRevision:tool,parents:tool+' '+retiredTool,retiredTree:'411300ba6a447ab5df74db96a45913ce2257e4ef',
+  retiredInventory:'1f4a39c047637a58b29ad37659806433a8c63a83483d54fa33b6927bfd766db2',retiredRows:before,toolRows:after};
+ assert.equal(assertCardBridgeToolSuccessor(input),true);
+ for(const patch of [{parents:tool+' '+retiredTool+' '+target},{parents:tool+' '+target},
+  {toolRevision:retiredTool},{retiredTree:target},{retiredInventory:'0'.repeat(64)},{toolRows:after.slice(1)},
+  {toolRows:[...after,row('tools/new.mjs')]},{toolRows:[...after.slice(1),row(sourceFile,newBlob,'100755')]}]){
+  assert.throws(()=>assertCardBridgeToolSuccessor({...input,...patch}),/retired_tool_identity|successor_scope/);
+ }
+});
+
+function invocation(entry=standbyEntry,action='audit',...args){
  const argv=['/usr/bin/node',directory+'/'+entry,action,...args];
  return {argv,procArgv:[...argv],directory,cwd:directory,platform:'linux',uid:0,executable:'/usr/bin/node'};
 }
 test('scope is bound to an exact installed Node executable, cwd and proc arguments, never caller target or alternate operation',()=>{
- for(const action of ['start','run','audit'])assert.deepEqual(assertCardRecoveryInvocation(invocation(standbyEntry,action)),{toolRevision:tool,target,baseline,action});
+ assert.deepEqual(assertCardRecoveryInvocation(invocation()),{toolRevision:tool,target,baseline,action:'audit'});
  const publisher='scripts/application-release-card-bridge-publish.mjs',controller='scripts/online-traffic-release.mjs';
  for(const action of ['card-bridge-start','card-bridge-run','card-bridge-recover','card-bridge-audit'])assert.equal(assertCardRecoveryInvocation(invocation(publisher,action)).action,action);
  assert.equal(assertCardRecoveryInvocation(invocation(controller,'stage-application',target,baseline)).action,'stage-application');
  for(const action of ['finish-stage','activate','finish-application'])assert.equal(assertCardRecoveryInvocation(invocation(controller,action,target)).action,action);
  const f=invocation();
  for(const bad of [{uid:1000},{platform:'win32'},{cwd:'/tmp'},{executable:'/bin/node'},{procArgv:[...f.argv,'extra']},{argv:[...f.argv,target],procArgv:[...f.argv,target]},
-  invocation(standbyEntry,'retire'),invocation(publisher,'run'),invocation(publisher,'card-bridge-run',tool),invocation('scripts/other.mjs','start'),
+  invocation(standbyEntry,'retire'),invocation(standbyEntry,'start'),invocation(standbyEntry,'run'),
+  invocation(publisher,'run'),invocation(publisher,'card-bridge-run',tool),invocation('scripts/other.mjs','start'),
   invocation(controller,'stage-application',target,tool),invocation(controller,'stage-application',baseline,target),invocation(controller,'stage-application',target,baseline,'extra'),
   invocation(controller,'activate',tool),invocation(controller,'database',target),invocation(controller,'rollback',target),
-  {directory:'/var/lib/faolla-online-code/'+target},{directory:'/tmp/'+tool}])assert.throws(()=>assertCardRecoveryInvocation({...f,...bad}),/invocation/);
+  {directory:'/var/lib/faolla-online-code/'+target},{directory:'/var/lib/faolla-online-code/'+retiredTool},
+  {directory:'/tmp/'+tool}])assert.throws(()=>assertCardRecoveryInvocation({...f,...bad}),/invocation/);
 });
 
 function reviewFixture(){
@@ -87,31 +107,51 @@ test('historical main and the original merged PR independently prove exactly 13 
  assert.equal(got.originalMainReview.revision,target);assert.equal(got.originalMainReview.main,tool);
  assert.equal(got.originalPrReview.revision,originalPr.head);
  for(const r of Object.values(got)){assert.equal(r.productionEligible,false);assert.equal(r.runs.flatMap(r=>r.jobs).length,13);}
- const reviewedNow={kind:'independently-verified-release-review',revision:tool,main:tool,productionEligible:true,createdAt:new Date(nowMs).toISOString(),expiresAt:new Date(nowMs+600000).toISOString()};
- const all={...got,review:reviewedNow,target,baseline,toolRevision:tool,originalReviewProvenance:'live'};
- assert.equal(assertCardRecoveryReviewFresh(all,nowMs+1),all);
- assert.throws(()=>assertInspectedCardRecoverySource(all),/source_not_issued/);
- assert.throws(()=>assertCardRecoveryReviewFresh(all,nowMs+600000),/evidence_stale/);
- assert.throws(()=>assertCardRecoveryReviewFresh({...all,originalPrReview:got.originalMainReview},nowMs+1),/original_review_invalid/);
- assert.throws(()=>assertCardRecoveryReviewFresh({...all,review:{...reviewedNow,main:target}},nowMs+1),/evidence_invalid/);
+ assert.throws(()=>assertOriginalCardRecoveryReviewPair(got,tool,{nowMs:nowMs+600000,requireFresh:true}),/evidence_stale/);
 });
+const collectRetired=()=>collectOriginalCardRecoveryReview(retiredTool,{fetcher:mockReview({...reviewFixture(),main:retiredTool}),nowMs});
 test('sealed original evidence retains actual past timestamps while the current tool must be fresh',async()=>{
- const historical=await collect(reviewFixture());
+ const historical=await collectRetired();
  const later=nowMs+3600000;
  const review={kind:'independently-verified-release-review',revision:tool,main:tool,productionEligible:true,createdAt:new Date(later).toISOString(),expiresAt:new Date(later+600000).toISOString()};
- const cached={...historical,review,target,baseline,toolRevision:tool,originalReviewProvenance:'retirement-closure'};
+ const cached={...historical,review,target,baseline,toolRevision:tool,retirement,originalReviewProvenance:'retirement-closure'};
  assert.equal(assertCardRecoveryReviewFresh(cached,later),cached);
  assert.equal(cached.originalMainReview.createdAt,new Date(nowMs).toISOString());
- assert.throws(()=>assertCardRecoveryReviewFresh({...cached,originalReviewProvenance:'live'},later),/evidence_stale/);
+ assert.throws(()=>assertCardRecoveryReviewFresh({...cached,originalReviewProvenance:'live'},later),/original_review_provenance/);
  assert.throws(()=>assertCardRecoveryReviewFresh({...cached,originalReviewProvenance:'user-supplied'},later),/original_review_provenance/);
  assert.throws(()=>assertCardRecoveryReviewFresh(cached,later+600000),/evidence_stale/);
+ assert.throws(()=>assertCardRecoveryReviewFresh({...cached,review:{...review,main:retiredTool}},later),/evidence_invalid/);
+ assert.throws(()=>assertCardRecoveryReviewFresh({...cached,retirement:{...retirement,toolRevision:tool}},later),/original_review_provenance/);
  assert.throws(()=>assertInspectedCardRecoverySource(cached),/source_not_issued/);
  for(const change of [p=>{p.originalMainReview.main=target;},p=>{p.originalMainReview.runs[0].headSha=tool;},
   p=>{p.originalMainReview.runs[0].jobs.pop();},p=>{p.originalMainReview.runs[1].attempt=0;},
   p=>{p.originalPrReview.runs[0].runId=p.originalMainReview.runs[0].runId;},p=>{p.originalMainReview.expiresAt=new Date(later+600000).toISOString();},
   p=>{p.originalPrReview.extra='untrusted';},p=>{p.originalMainReview.runs[0].unexpected=true;}]){
   const changed=structuredClone(historical);change(changed);
-  assert.throws(()=>assertOriginalCardRecoveryReviewPair(changed,tool,{nowMs:later}),/original_review_/);
+  assert.throws(()=>assertOriginalCardRecoveryReviewPair(changed,retiredTool,{nowMs:later}),/original_review_/);
+ }
+});
+test('finishes and validates the archived proof before even starting the current network request',async()=>{
+ const original=await collectRetired(),observations=[];
+ let complete;
+ const slow=new Promise(resolve=>{complete=resolve;});
+ const current={kind:'fresh review marker'};
+ const options={toolRevision:tool,nowMs,readClosure:()=>{observations.push('read');return slow;},
+  reviewCurrent:revision=>{assert.equal(revision,tool);observations.push('request');return current;}};
+ const outstanding=collectCardBridgeReviewSerially(options);
+ await Promise.resolve();
+ assert.deepEqual(observations,['read']);
+ complete({...retirement,...original});
+ assert.deepEqual(await outstanding,{review:current,...original,retirement});
+ assert.deepEqual(observations,['read','request']);
+ const forged={...original,originalPrReview:{...original.originalPrReview,main:tool}};
+ await assert.rejects(collectCardBridgeReviewSerially({...options,readClosure:()=>({...retirement,...forged}),
+  reviewCurrent:()=>assert.fail('never start review on invalid historical evidence')}),/original_review_invalid/);
+ for(const [cause,code] of [[new DOMException('secret detail','TimeoutError'),/current_review_timeout/],
+  [new TypeError('secret detail'),/current_review_transport/]]){
+  await assert.rejects(collectCardBridgeReviewSerially({...options,reviewCurrent:()=>{throw cause;}}),err=>{
+   assert.match(err.message,code);assert.doesNotMatch(err.message,/secret/);return true;
+  });
  }
 });
 test('declines moved main, altered PR, incomplete or failed latest original CI, and absent exact event or workflow',async()=>{

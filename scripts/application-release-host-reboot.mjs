@@ -89,11 +89,12 @@ export async function reconcileApplicationHostBoot(){
   assertApplicationReleaseManifest(manifest,{baseline:manifest.baseline,baselineRows:parseSourceTree(sourceGit('/www/wwwroot/merchant-space',['ls-tree','-r','-z',manifest.baseline])),targetRows:inventory.rows});assertRecordedSchemaDatabase(manifest);
   return deployLock(async fd=>{
    if(candidate){
-    const {readCardRetirementClosure}=await import('./application-release-card-standby-recovery-policy.mjs');
-    readCardRetirementClosure(revision);
+    const {readBoundCardRetirementClosure}=await import('./application-release-card-standby-recovery-policy.mjs');
+    const retired=readBoundCardRetirementClosure(candidate);
     verifyDaemon();ownedReleasePath(ROOT,{directory:true,privateMode:true});const directory=ROOT+'/'+boot();
     need(!exists(directory)||exists(directory+'/completed.json'),'card_bridge_boot_unsettled');
     const history=readOnlineRetentionHistory(),actual=physical(),active=read(RELEASE+'/active.json');
+    need(history.entries.length===83&&history.headSha256===retired.headSha256,'card_bridge_boot_history_changed');
     const stable=inspectOnlineRetentionWindow({history,actualActive:active,current:actual.processes});
     need(stable.phase==='stable'&&stable.active.target===candidate.baseline,'card_bridge_boot_unsettled');
     return{kind:'host-boot-stable',changed:false};
@@ -180,4 +181,9 @@ export async function reconcileApplicationHostBoot(){
   });
  });
 }
-if(process.argv[1]&&pathToFileURL(path.resolve(process.argv[1])).href===import.meta.url)reconcileApplicationHostBoot().then(v=>console.log(JSON.stringify(v)),e=>{console.error(JSON.stringify({kind:'host-reboot-recovery-refused',code:/^[a-z_]{1,160}$/.test(e?.message??'')?e.message:'unconfirmed',evidenceRetained:true,automaticRestartReplay:false}));process.exitCode=1;});
+if(process.argv[1]&&pathToFileURL(path.resolve(process.argv[1])).href===import.meta.url){
+ const result=process.argv[2]==='card-bridge-preflight'
+  ?(await import('./application-release-cli-lifetime.mjs')).withApplicationCliLifetime(reconcileApplicationHostBoot)
+  :reconcileApplicationHostBoot();
+ result.then(v=>console.log(JSON.stringify(v)),e=>{console.error(JSON.stringify({kind:'host-reboot-recovery-refused',code:/^[a-z_]{1,160}$/.test(e?.message??'')?e.message:'unconfirmed',evidenceRetained:true,automaticRestartReplay:false}));process.exitCode=1;});
+}
