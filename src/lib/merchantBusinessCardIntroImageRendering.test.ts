@@ -133,6 +133,33 @@ test("an explicit effect preset holds a loaded image for the effect plus 500 ms,
   }
 });
 
+test("a new entrance at the 5000 ms maximum can settle without delaying skip or reduced motion", () => {
+  const olderEffects = new Set(["none", "fade", "rise", "zoom", "slide", "wipe"]);
+  const choice = effects.MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_OPTIONS.find(({ value }) => !olderEffects.has(value));
+  assert.ok(choice);
+
+  const html = renderCard({ introImageEffect: choice.value, introImageEffectDurationMs: 5000, introImageDurationSeconds: 1 });
+  const cached = imageRuntime(html, true, 120);
+  assert.equal(cached.attributes.get("data-intro-image-effect"), choice.value);
+  assert.equal(cached.attributes.get("data-intro-effect-duration-ms"), "5000");
+  assert.deepEqual(cached.timerDelays, [1000, 5500]);
+  assert.deepEqual(imageRuntime(html, true, 120, false).timerDelays, [1000]);
+  assert.deepEqual(imageRuntime(html, false, 0).timerDelays, [1000], "unloaded images must not delay the card");
+
+  cached.skip();
+  assert.deepEqual(cached.events, ["clear-timeout", "clear-timeout", "stop-music", "is-hidden", "faolla:intro-complete"]);
+  cached.timeout.close();
+  assert.equal(cached.events.filter((event) => event === "faolla:intro-complete").length, 1);
+
+  const fallbackHtml = renderToStaticMarkup(createElement(BusinessCardMediaExperience, {
+    introImageUrl: imageUrl, introImageEffect: choice.value, introImageEffectDurationMs: 5000,
+  }));
+  assert.match(fallbackHtml, /@media \(prefers-reduced-motion: no-preference\)/);
+  assert.ok(fallbackHtml.includes(`[data-intro-image-effect="${choice.value}"]`));
+  assert.match(fallbackHtml, /\[data-intro-effect-duration-ms="5000"\]/);
+  assert.doesNotMatch(fallbackHtml, /<img[^>]+data-intro-image-effect/);
+});
+
 test("a still intro is not covered by the card's preview or detail image", () => {
   const extra = {
     previewImageUrl: "https://example.com/preview.png",
@@ -163,6 +190,7 @@ test("legacy payloads only borrow a snapshot effect for the actual intro image",
   assert.deepEqual(resolved({ snapshots: input.snapshots.slice(0, 1) }), ["none", undefined]);
   assert.deepEqual(resolved({ effect: "slide" }), ["slide", undefined]);
   assert.deepEqual(resolved({ effect: "slide", durationMs: 3000 }), ["slide", 3000]);
+  assert.deepEqual(resolved({ effect: "slide", durationMs: 5000 }), ["slide", 5000]);
   assert.deepEqual(resolved({ effect: "none", durationMs: 3000 }), ["none", undefined]);
   assert.deepEqual(resolved({ imageUrl: "", effect: "slide", durationMs: 3000 }), ["none", undefined]);
 });

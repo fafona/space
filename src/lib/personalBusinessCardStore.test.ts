@@ -126,10 +126,14 @@ test("enabled personal card writes save explicit presets and carry old-client om
   ];
   const primaryCards = retained.map((id) => createCard(id, { contactIntroImageEffectDurationMs: 2000 }));
   primaryCards.push(createCard("ambiguous", { contactIntroImageEffectDurationMs: 2500 }));
+  for (const id of ["expanded-hidden", "expanded-downgrade", "expanded-recreated", "expanded-relinked", "expanded-replaced-image"]) {
+    primaryCards.push(createCard(id, { contactIntroImageEffect: "lens-focus", contactIntroImageEffectDurationMs: 5000 }));
+  }
+  primaryCards.push(createCard("legacy-long", { contactIntroImageEffectDurationMs: 5000 }));
   const rows: Array<Record<string, unknown>> = [
     { id: "local", slug: primarySlug, merchant_id: null, blocks: { cards: primaryCards } },
     { id: "other", slug: otherSlug, merchant_id: null, blocks: {
-      cards: [createCard("other-account", { contactIntroImageEffectDurationMs: 3000 })],
+      cards: [createCard("other-account", { contactIntroImageEffect: "lens-focus", contactIntroImageEffectDurationMs: 5000 })],
     } },
   ];
   const query = () => {
@@ -191,6 +195,14 @@ test("enabled personal card writes save explicit presets and carry old-client om
       requested("static", { contactIntroImageEffect: "none" }),
       createCard("ambiguous"),
       requested("invalid", { contactIntroImageEffectDurationMs: 1999 }),
+      createCard("expanded-hidden", { contactIntroImageEffect: "none" }),
+      requested("expanded-downgrade", { contactIntroImageEffect: "fade", contactIntroImageEffectDurationMs: 3000 }),
+      requested("legacy-long", { contactIntroImageEffectDurationMs: 3000 }),
+      createCard("expanded-recreated", { contactIntroImageEffect: "none", createdAt: "2026-07-19T00:00:00.000Z" }),
+      createCard("expanded-relinked", { contactIntroImageEffect: "none", shareKey: "replacement-link" }),
+      createCard("expanded-replaced-image", { contactIntroImageEffect: "none", contactIntroImageUrl: "https://faolla.com/intro-new.webp" }),
+      requested("novel-expanded", { contactIntroImageEffect: "lens-focus", contactIntroImageEffectDurationMs: 5000 }),
+      requested("novel-long", { contactIntroImageEffectDurationMs: 5000 }),
     ],
   });
   assert.equal(result.error, null);
@@ -198,8 +210,15 @@ test("enabled personal card writes save explicit presets and carry old-client om
   assert.deepEqual(
     result.cards?.filter((card) => Object.hasOwn(card, "contactIntroImageEffectDurationMs"))
       .map((card) => [card.id, card.contactIntroImageEffectDurationMs]),
-    [["same", 2000], ["choose", 1500], ["default", 1000], ["new", 1500], ["other-image-new-duration", 1500]],
+    [["same", 2000], ["choose", 1500], ["default", 1000], ["new", 1500], ["other-image-new-duration", 1500],
+      ["expanded-hidden", 5000], ["expanded-downgrade", 5000], ["legacy-long", 5000]],
   );
+  assert.deepEqual(result.cards?.slice(-8).map((card) => [card.id, card.contactIntroImageEffect]), [
+    ["expanded-hidden", "lens-focus"], ["expanded-downgrade", "lens-focus"], ["legacy-long", "zoom"],
+    ["expanded-recreated", "none"], ["expanded-relinked", "none"], ["expanded-replaced-image", "none"],
+    ["novel-expanded", "none"], ["novel-long", "zoom"],
+  ]);
+  assert.equal(result.cards?.find((card) => card.id === "other-account")?.contactIntroImageEffect, "zoom");
   const bySlug = (slug: string) => rows.find((row) => row.slug === slug)?.blocks;
   assert.deepEqual(bySlug(primarySlug), { type: "personal_business_cards", version: 1, cards: result.cards });
   for (const slug of [historySlug, historyBackupSlug]) {
@@ -207,6 +226,6 @@ test("enabled personal card writes save explicit presets and carry old-client om
     assert.deepEqual(blocks.entries[0]?.after, result.cards);
   }
   assert.deepEqual(bySlug(otherSlug), {
-    cards: [createCard("other-account", { contactIntroImageEffectDurationMs: 3000 })],
+    cards: [createCard("other-account", { contactIntroImageEffect: "lens-focus", contactIntroImageEffectDurationMs: 5000 })],
   });
 });

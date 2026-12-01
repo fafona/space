@@ -20,7 +20,7 @@ import {
   type MerchantBusinessCardSharePayload,
 } from "@/lib/merchantBusinessCardShare";
 import { type MerchantAuthUserSummary } from "@/lib/merchantAuthIdentity";
-import { resolveMerchantBusinessCardIntroImageEffectDurationForWrite } from "@/lib/merchantBusinessCardIntroImageEffect";
+import { resolveMerchantBusinessCardIntroImageFieldsForWrite } from "@/lib/merchantBusinessCardIntroImageEffect";
 import { readPersonalAccountServiceConfigFromMetadata } from "@/lib/personalAccountServiceConfig";
 import {
   normalizeMerchantBusinessCardContactFieldOrder,
@@ -240,7 +240,7 @@ export function resolveBusinessCardShareContactActionManifestFields(
 export function resolveBusinessCardShareIntroImageManifestFields(
   payload: MerchantBusinessCardSharePayload | null,
   previousOwnedManifest?: MerchantBusinessCardSharePayload | null,
-) {
+): Pick<MerchantBusinessCardSharePayload, "introImageUrl" | "introImageDurationSeconds" | "introImageEffect" | "introImageEffectDurationMs"> {
   if (!payload?.introImageUrl) return {};
   const toIntro = (value: MerchantBusinessCardSharePayload) => ({
     imageUrl: value.introImageUrl,
@@ -248,14 +248,14 @@ export function resolveBusinessCardShareIntroImageManifestFields(
     effect: value.introImageEffect,
     durationMs: value.introImageEffectDurationMs,
   });
-  const durationMs = resolveMerchantBusinessCardIntroImageEffectDurationForWrite(
+  const { effect, durationMs } = resolveMerchantBusinessCardIntroImageFieldsForWrite(
     toIntro(payload),
     previousOwnedManifest ? toIntro(previousOwnedManifest) : null,
   );
   return {
     introImageUrl: payload.introImageUrl,
     introImageDurationSeconds: payload.introImageDurationSeconds,
-    ...(payload.introImageEffect === undefined ? {} : { introImageEffect: payload.introImageEffect }),
+    ...(effect === undefined ? {} : { introImageEffect: effect }),
     ...(durationMs === undefined ? {} : { introImageEffectDurationMs: durationMs }),
   };
 }
@@ -946,7 +946,7 @@ export async function POST(request: Request) {
       : {}),
     ...(introVideoUrl ? { introVideoUrl, ...(introPosterUrl ? { introPosterUrl } : {}), introVideoMuted } : {}),
     // The existing manifest was read by this exact key, and its resolved
-    // owner was authorized above. Do not retain duration for an ownerless card.
+    // owner was authorized above. Do not retain effect or duration for an ownerless card.
     ...resolveBusinessCardShareIntroImageManifestFields(
       normalizedPayload,
       existingOwnerMerchantId ? existingManifest : null,

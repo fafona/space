@@ -5,6 +5,7 @@ import {
   MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_CSS,
   MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_DEFAULT_DURATION_MS,
   MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_DURATIONS_MS,
+  MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_GROUPS,
   MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_MIN_FULLY_VISIBLE_MS,
   MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_OPTIONS,
   normalizeMerchantBusinessCardIntroImageEffect,
@@ -12,9 +13,22 @@ import {
   resolveMerchantBusinessCardIntroImageEffectDurationForWrite,
 } from "./merchantBusinessCardIntroImageEffect";
 
-test("opening images accept only the curated choices and keep legacy values static", () => {
+test("the grouped catalog contains 50 unique animated options plus none and preserves all legacy choices", () => {
   const values = MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_OPTIONS.map(({ value }) => value);
-  assert.deepEqual(values, ["none", "fade", "rise", "zoom", "slide", "wipe"]);
+  assert.equal(values[0], "none");
+  assert.equal(values.length, 51);
+  assert.equal(new Set(values).size, 51);
+  const groups = MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_GROUPS;
+  assert.ok(groups.length > 1);
+  assert.equal(new Set(groups.map(({ id }) => id)).size, groups.length);
+  for (const { id, label, options } of groups) {
+    assert.ok(label.trim(), id);
+    assert.ok(options.length, id);
+  }
+  const groupedOptions = groups.flatMap(({ options }) => [...options]);
+  assert.deepEqual(groupedOptions, MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_OPTIONS.slice(1));
+  assert.equal(new Set(groupedOptions.map(({ label }) => label)).size, 50);
+  for (const value of ["fade", "rise", "zoom", "slide", "wipe"]) assert.ok(values.some((entry) => entry === value), value);
   for (const value of values) assert.equal(normalizeMerchantBusinessCardIntroImageEffect(value), value);
   for (const value of [undefined, null, "", "fade ", "FADE", true, 10, ["fade"], "fade\"><script>"]) {
     assert.equal(normalizeMerchantBusinessCardIntroImageEffect(value), "none");
@@ -25,18 +39,25 @@ test("each animated choice is one-shot, scoped and off under reduced motion", ()
   const css = MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_CSS.trim();
   assert.match(css, /^@media \(prefers-reduced-motion: no-preference\) \{/);
   assert.doesNotMatch(css, /infinite|none"\]|\.intro-overlay|visibility:\s*hidden/);
+  const legacyDurations: Readonly<Record<string, number>> = { fade: 480, rise: 520, zoom: 560, slide: 510, wipe: 560 };
+  const keyframes = [...css.matchAll(/@keyframes\s+faolla-card-intro-([a-z0-9-]+)\s*\{((?:[^{}]|\{[^{}]*\})*)\}/g)];
+  assert.equal(keyframes.length, 50, "each valid animated effect has its own keyframes");
+  assert.equal(new Set(keyframes.map(([, , body]) => body.replace(/\s+/g, ""))).size, 50,
+    "different names must not point to identical motion");
   for (const { value } of MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_OPTIONS.slice(1)) {
-    const declaration = new RegExp(`\\.faolla-card-intro-img\\[data-intro-image-effect="${value}"\\] \\{ animation: faolla-card-intro-${value} var\\(--faolla-card-intro-duration, (\\d+)ms\\) .* both; \\}`);
+    assert.match(value, /^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+    const declaration = new RegExp(`\\.faolla-card-intro-img\\[data-intro-image-effect="${value}"\\]\\s*\\{[^{}]*animation:\\s*faolla-card-intro-${value}\\s+var\\(--faolla-card-intro-duration,\\s*(\\d+)ms\\)[^{}]*\\bboth\\b[^{}]*\\}`);
     const duration = Number(declaration.exec(css)?.[1]);
-    assert.ok(duration > 0 && duration < 600, `bounded ${value} entry`);
-    assert.match(css, new RegExp(`@keyframes faolla-card-intro-${value} \\{ from \\{`));
+    assert.ok(duration > 0 && duration <= 5000, `bounded ${value} entry`);
+    if (legacyDurations[value]) assert.equal(duration, legacyDurations[value], `old ${value} cards retain their original speed`);
+    assert.ok(keyframes.some(([, name]) => name === value), value);
   }
 });
 
 test("duration accepts only discrete safe presets; missing or invalid values keep the original speed", () => {
   const presets = MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_DURATIONS_MS;
-  assert.deepEqual(presets, [500, 1000, 1500, 2000, 2500, 3000]);
-  assert.equal(MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_DEFAULT_DURATION_MS, 1000);
+  assert.deepEqual(presets, [500, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000]);
+  assert.equal(MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_DEFAULT_DURATION_MS, 2000);
   assert.equal(MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_MIN_FULLY_VISIBLE_MS, 500);
   for (const ms of presets) {
     assert.equal(normalizeMerchantBusinessCardIntroImageEffectDurationMs(ms), ms);
@@ -47,7 +68,7 @@ test("duration accepts only discrete safe presets; missing or invalid values kee
   }
   for (const value of [
     undefined, null, "", [], true, false, " 500", "500 ", "0500", "+500", "5e2", "500ms", "500.0",
-    [500], { ms: 500 }, "500;--test:0", Infinity, NaN, 0, -500, 499, 501, 2999, 3001,
+    [500], { ms: 500 }, "500;--test:0", Infinity, NaN, 0, -500, 499, 501, 2999, 3001, 4999, 5001, 5500,
   ]) {
     assert.equal(normalizeMerchantBusinessCardIntroImageEffectDurationMs(value), undefined);
   }
@@ -61,7 +82,10 @@ test("the enabled editor can explicitly select a preset but legacy omissions ret
   const resolve = resolveMerchantBusinessCardIntroImageEffectDurationForWrite;
   assert.equal(resolve(next, previous), 2500);
   assert.equal(resolve({ ...next, durationMs: 500 }, previous), 500);
-  assert.equal(resolve({ ...next, durationMs: 1000 }, previous), 1000, "the default is an explicit preset");
+  assert.equal(resolve({ ...next, durationMs: 1000 }, previous), 1000, "old saved one-second presets remain valid");
+  assert.equal(resolve({ ...next, durationMs: 2000 }, previous), 2000, "the new default is an explicit preset");
+  assert.equal(resolve({ ...next, durationMs: 5000 }, previous), 5000);
+  assert.equal(resolve(next, { ...previous, durationMs: 5000 }), 5000);
   assert.equal(resolve({ ...next, durationMs: "invalid" }, previous), 2500);
   assert.equal(resolve({ ...next, durationMs: 1500 }), 1500);
   assert.equal(resolve({ ...next, durationMs: 1500 }, { ...previous, durationMs: undefined }), 1500);

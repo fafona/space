@@ -45,6 +45,40 @@ test("enabled share manifest writer changes explicit presets and preserves a mat
   assert.deepEqual(fields({ introImageEffectDurationMs: 1500, introVideoUrl: `${origin}/storage/v1/object/public/page-assets/intro.mp4` }), {});
 });
 
+test("bridge share writes preserve verified expanded motion only on the same owned still image", () => {
+  const origin = "https://faolla.com";
+  const introImageUrl = `${origin}/storage/v1/object/public/page-assets/intro.webp`;
+  const still = { targetUrl: "https://fafona.faolla.com", introImageUrl, introImageDurationSeconds: 6 };
+  const normalize = (patch: Record<string, unknown> = {}) =>
+    normalizeMerchantBusinessCardSharePayload({ ...still, ...patch }, origin);
+  const stored = normalize({ introImageEffect: "lens-focus", introImageEffectDurationMs: 4500 });
+  assert.ok(stored);
+  assert.equal(stored.introImageEffect, "lens-focus");
+  assert.equal(stored.introImageEffectDurationMs, 4500);
+
+  const preserved = { introImageUrl, introImageDurationSeconds: 6, introImageEffect: "lens-focus", introImageEffectDurationMs: 4500 };
+  const fields = (patch: Record<string, unknown>, previous = stored) =>
+    resolveBusinessCardShareIntroImageManifestFields(normalize(patch), previous);
+  assert.deepEqual(fields({}), preserved);
+  assert.deepEqual(fields({ introImageEffect: "none" }), preserved);
+  assert.deepEqual(fields({ introImageEffect: "zoom", introImageEffectDurationMs: 3000 }), preserved);
+  assert.deepEqual(fields({ introImageEffect: "lens-focus", introImageEffectDurationMs: 3000 }), preserved);
+
+  const expanded = { introImageEffect: "lens-focus", introImageEffectDurationMs: 4500 };
+  const noTrustedEarlierCard = resolveBusinessCardShareIntroImageManifestFields(normalize(expanded), null);
+  assert.equal(noTrustedEarlierCard.introImageEffect, "none");
+  assert.equal(noTrustedEarlierCard.introImageEffectDurationMs, undefined);
+  const changedImage = fields({ ...expanded, introImageUrl: `${origin}/storage/v1/object/public/page-assets/replaced.webp` });
+  assert.equal(changedImage.introImageEffect, "none");
+  assert.equal(changedImage.introImageEffectDurationMs, undefined);
+  const legacyPreset = { introImageEffect: "zoom", introImageEffectDurationMs: 2000 };
+  assert.deepEqual(resolveBusinessCardShareIntroImageManifestFields(
+    normalize({ ...legacyPreset, introImageEffectDurationMs: 4500 }), normalize(legacyPreset),
+  ), { introImageUrl, introImageDurationSeconds: 6, ...legacyPreset });
+  assert.deepEqual(fields({ ...expanded, introImageUrl: "" }), {});
+  assert.deepEqual(fields({ ...expanded, introVideoUrl: `${origin}/storage/v1/object/public/page-assets/intro.mp4` }), {});
+});
+
 const mutationStorageInput = {
   supabaseUrl: "https://private-storage.invalid/api/",
   serviceRoleKey: "test-storage-service-key",

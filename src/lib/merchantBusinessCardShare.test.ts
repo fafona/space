@@ -265,6 +265,28 @@ test("legacy intro image effect preserves absence and explicit none without chan
   );
 });
 
+test("sharing and normalizing a new opening animation keeps its exact five-second preset", () => {
+  const origin = "https://faolla.com";
+  const input = {
+    targetUrl: "https://fafona.faolla.com",
+    introImageUrl: "https://faolla.com/storage/v1/object/public/page-assets/intro.webp",
+    introImageEffect: "round-aperture" as const,
+    introImageEffectDurationMs: 5000,
+    introImageDurationSeconds: 1,
+  };
+  const url = new URL(buildMerchantBusinessCardShareUrl({ origin, ...input }));
+  assert.equal(url.searchParams.get("introImageEffect"), input.introImageEffect);
+  assert.equal(url.searchParams.get("introImageEffectDurationMs"), "5000");
+  for (const payload of [
+    normalizeMerchantBusinessCardSharePayload(input, origin),
+    parseMerchantBusinessCardShareParams(url.searchParams, origin),
+  ]) {
+    assert.equal(payload?.introImageEffect, input.introImageEffect);
+    assert.equal(payload?.introImageEffectDurationMs, 5000);
+    assert.equal(payload?.introImageDurationSeconds, 1);
+  }
+});
+
 test("share parser retains old link shape and ignores orphan or unsupported effect durations", () => {
   const origin = "https://faolla.com";
   const targetUrl = "https://fafona.faolla.com";

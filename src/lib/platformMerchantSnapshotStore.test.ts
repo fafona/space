@@ -10,6 +10,7 @@ import {
   PLATFORM_MERCHANT_SNAPSHOT_HISTORY_SLUG,
   PLATFORM_MERCHANT_SNAPSHOT_SLUG,
   buildPlatformMerchantSnapshotBlocks,
+  guardSnapshotCardIntroDurationsForWrite,
   readPlatformMerchantSnapshotFromBlocks,
   type PlatformMerchantSnapshotPayload,
 } from "./platformMerchantSnapshot";
@@ -19,7 +20,7 @@ import {
   savePlatformMerchantSnapshot,
   type PlatformMerchantSnapshotStoreClient,
 } from "./platformMerchantSnapshotStore";
-import { createDefaultMerchantBusinessCardDraft } from "./merchantBusinessCards";
+import { createDefaultMerchantBusinessCardDraft, type MerchantBusinessCardAsset } from "./merchantBusinessCards";
 
 type PageRow = {
   id: number;
@@ -349,13 +350,74 @@ async function assertSnapshotDurationSaves() {
   ), [undefined, 3000]);
 }
 
+test("snapshot saves and backup shadows retain expanded intros only for a trusted card and image", async () => {
+  const previous = createPayload("expanded-before");
+  const createCard = (id: string, patch: Partial<MerchantBusinessCardAsset> = {}): MerchantBusinessCardAsset => ({
+    ...createDefaultMerchantBusinessCardDraft({}),
+    id, createdAt: "2026-04-01T00:00:00.000Z", shareKey: `share-${id}`,
+    imageUrl: "https://example.com/card.webp", targetUrl: "",
+    contactIntroImageUrl: "https://example.com/intro.webp",
+    contactIntroImageEffect: "lens-focus", contactIntroImageEffectDurationMs: 5000,
+    ...patch,
+  });
+  const chatCard = createCard("expanded-hidden", { showInChat: true });
+  previous.snapshot[0].businessCards = [chatCard, createCard("expanded-downgrade"),
+    createCard("legacy-long", { contactIntroImageEffect: "fade" }), createCard("recreated"), createCard("new-link"),
+    createCard("new-image")];
+  previous.snapshot[0].chatBusinessCard = chatCard;
+  const incoming = createPayload(previous.revision);
+  const staleChatCard = { ...chatCard, contactIntroImageEffect: "none" as const, contactIntroImageEffectDurationMs: undefined };
+  incoming.snapshot[0].businessCards = [
+    staleChatCard,
+    createCard("expanded-downgrade", { contactIntroImageEffect: "fade", contactIntroImageEffectDurationMs: 3000 }),
+    createCard("legacy-long", { contactIntroImageEffect: "fade", contactIntroImageEffectDurationMs: 3000 }),
+    createCard("recreated", { createdAt: "2026-04-02T00:00:00.000Z" }),
+    createCard("new-link", { shareKey: "replacement-link" }),
+    createCard("new-image", { contactIntroImageUrl: "https://example.com/new-intro.webp" }),
+    createCard("novel-expanded"),
+    createCard("novel-long", { contactIntroImageEffect: "fade" }),
+  ];
+  incoming.snapshot[0].chatBusinessCard = staleChatCard;
+  incoming.snapshot.push({ ...incoming.snapshot[0], id: "10000001", businessCards: [staleChatCard] });
+
+  const expected = [["expanded-hidden", "lens-focus", 5000], ["expanded-downgrade", "lens-focus", 5000],
+    ["legacy-long", "fade", 5000], ["recreated", "none", undefined], ["new-link", "none", undefined],
+    ["new-image", "none", undefined], ["novel-expanded", "none", undefined], ["novel-long", "fade", undefined]];
+  const check = (sites: PlatformMerchantSnapshotPayload["snapshot"] | undefined) => {
+    const ownSite = sites?.find((site) => site.id === "10000000");
+    const otherSite = sites?.find((site) => site.id === "10000001");
+    assert.deepEqual(ownSite?.businessCards?.map((card) => [card.id, card.contactIntroImageEffect, card.contactIntroImageEffectDurationMs]), expected);
+    assert.equal(ownSite?.chatBusinessCard?.contactIntroImageEffect, "lens-focus");
+    assert.equal(ownSite?.chatBusinessCard?.contactIntroImageEffectDurationMs, 5000);
+    assert.equal(otherSite?.businessCards?.[0]?.contactIntroImageEffect, "none");
+    assert.equal(otherSite?.chatBusinessCard?.contactIntroImageEffectDurationMs, undefined);
+  };
+  check(guardSnapshotCardIntroDurationsForWrite(incoming.snapshot, previous, { preserveOnly: true }));
+
+  const client = createMockSnapshotStore([createStoredRow(1, PLATFORM_MERCHANT_SNAPSHOT_SLUG, previous)]);
+  const saved = await savePlatformMerchantSnapshot(client, incoming, { expectedRevision: previous.revision });
+  assert.equal(saved.error, null);
+  for (const slug of [PLATFORM_MERCHANT_SNAPSHOT_SLUG, PLATFORM_MERCHANT_SNAPSHOT_BACKUP_SLUG,
+    PLATFORM_MERCHANT_SNAPSHOT_HISTORY_SLUG, PLATFORM_MERCHANT_SNAPSHOT_HISTORY_BACKUP_SLUG]) {
+    check(client.read(slug)?.snapshot);
+  }
+
+  const duplicateIncoming = { ...incoming.snapshot[0], businessCards: [staleChatCard, staleChatCard] };
+  const duplicatePrevious = { ...previous, snapshot: [{ ...previous.snapshot[0], businessCards: [chatCard, chatCard] }] };
+  for (const [site, prior] of [[duplicateIncoming, previous], [incoming.snapshot[0], duplicatePrevious]] as const) {
+    const [guarded] = guardSnapshotCardIntroDurationsForWrite([site], prior);
+    assert.equal(guarded.businessCards?.[0]?.contactIntroImageEffect, "none");
+    assert.equal(guarded.chatBusinessCard?.contactIntroImageEffectDurationMs, undefined);
+  }
+});
+
 test("loadStoredPlatformMerchantSnapshot merges history from dedicated history snapshot rows", async () => {
   const client = createMockSnapshotStore([
     createStoredRow(1, PLATFORM_MERCHANT_SNAPSHOT_SLUG, createPayload("revision-main", 0)),
     createStoredRow(2, PLATFORM_MERCHANT_SNAPSHOT_HISTORY_SLUG, createPayload("revision-history", 2)),
   ]);
 
-  const payload = await loadStoredPlatformMerchantSnapshot(client);
+  const payload = await loadStoredPlatformMerchantSnapshot(client, { bypassCache: true });
 
   assert.ok(payload);
   assert.equal(payload?.revision, "revision-main");

@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_CSS,
   MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_MIN_FULLY_VISIBLE_MS,
+  merchantBusinessCardIntroImageEffectCss,
   normalizeMerchantBusinessCardIntroImageEffect,
-  normalizeMerchantBusinessCardIntroImageEffectDurationMs,
+  resolveMerchantBusinessCardIntroImageEffectDurationForPlayback,
   type MerchantBusinessCardIntroImageEffect,
 } from "@/lib/merchantBusinessCardIntroImageEffect";
 import { normalizePublicAssetUrl } from "@/lib/publicAssetUrl";
@@ -53,9 +53,9 @@ export default function BusinessCardMediaExperience({
   const normalizedIntroImageEffect = normalizedIntroImageUrl
     ? normalizeMerchantBusinessCardIntroImageEffect(introImageEffect)
     : "none";
-  const normalizedIntroImageEffectDurationMs = normalizedIntroImageEffect === "none"
-    ? undefined
-    : normalizeMerchantBusinessCardIntroImageEffectDurationMs(introImageEffectDurationMs);
+  const normalizedIntroImageEffectDurationMs = resolveMerchantBusinessCardIntroImageEffectDurationForPlayback(
+    normalizedIntroImageEffect, introImageEffectDurationMs,
+  );
   const normalizedIntroMusicUrl = normalizePublicAssetUrl(String(introMusicUrl ?? "").trim());
   const normalizedBackgroundMusicUrl = normalizePublicAssetUrl(String(backgroundMusicUrl ?? "").trim());
   const hasIntro = Boolean(normalizedIntroVideoUrl || normalizedIntroImageUrl);
@@ -264,7 +264,7 @@ export default function BusinessCardMediaExperience({
                 onError={finishIntro}
               />
             ) : null}
-            {normalizedIntroImageEffect !== "none" ? <style>{MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_CSS}</style> : null}
+            {normalizedIntroImageEffect !== "none" ? <style>{merchantBusinessCardIntroImageEffectCss(normalizedIntroImageEffect)}</style> : null}
             {normalizedIntroMusicUrl ? (
               <audio ref={introMusicRef} src={normalizedIntroMusicUrl} preload="auto" />
             ) : null}

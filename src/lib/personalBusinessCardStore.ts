@@ -1,5 +1,5 @@
 import { normalizeMerchantBusinessCards, type MerchantBusinessCardAsset } from "@/lib/merchantBusinessCards";
-import { resolveMerchantBusinessCardIntroImageEffectDurationForWrite } from "@/lib/merchantBusinessCardIntroImageEffect";
+import { resolveMerchantBusinessCardIntroImageFieldsForWrite } from "@/lib/merchantBusinessCardIntroImageEffect";
 import { saveMerchantSnapshotHistory } from "@/lib/merchantSnapshotHistoryStore";
 
 const PERSONAL_BUSINESS_CARD_SLUG_PREFIX = "__personal_business_cards__:";
@@ -94,7 +94,7 @@ function readCardsFromBlocks(value: unknown) {
   return normalizeMerchantBusinessCards(record.cards);
 }
 
-function resolvePersonalBusinessCardDurationsForWrite(
+function resolvePersonalBusinessCardIntroFieldsForWrite(
   cards: MerchantBusinessCardAsset[],
   storedCards: MerchantBusinessCardAsset[] | null,
 ): MerchantBusinessCardAsset[] {
@@ -120,9 +120,10 @@ function resolvePersonalBusinessCardDurationsForWrite(
       stored.createdAt === card.createdAt && stored.shareKey === card.shareKey
       ? toIntro(stored)
       : null;
-    const durationMs = resolveMerchantBusinessCardIntroImageEffectDurationForWrite(toIntro(card), previous);
-    if (card.contactIntroImageEffectDurationMs === durationMs) return card;
-    const resolved = { ...card };
+    const { effect, durationMs } = resolveMerchantBusinessCardIntroImageFieldsForWrite(toIntro(card), previous);
+    const resolvedEffect = effect ?? "none";
+    if (resolvedEffect === card.contactIntroImageEffect && durationMs === card.contactIntroImageEffectDurationMs) return card;
+    const resolved = { ...card, contactIntroImageEffect: resolvedEffect };
     if (durationMs === undefined) delete resolved.contactIntroImageEffectDurationMs;
     else resolved.contactIntroImageEffectDurationMs = durationMs;
     return resolved;
@@ -184,7 +185,7 @@ export async function saveStoredPersonalBusinessCards(
   const incomingCards = normalizeMerchantBusinessCards(input.cards);
   const updatedAt = normalizeText(input.updatedAt) || new Date().toISOString();
   const beforeCards = (await loadStoredPersonalBusinessCards(supabase, normalizedAccountId))?.cards ?? null;
-  const normalizedCards = resolvePersonalBusinessCardDurationsForWrite(incomingCards, beforeCards);
+  const normalizedCards = resolvePersonalBusinessCardIntroFieldsForWrite(incomingCards, beforeCards);
   const blocks = {
     type: "personal_business_cards",
     version: 1,
