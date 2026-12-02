@@ -214,10 +214,10 @@ test("intro image effects default safely for older cards and unsupported values"
 test("intro effect timing is omitted unless a supported preset belongs to an animated still", () => {
   const contactIntroImageUrl = "https://faolla.com/storage/v1/object/public/page-assets/intro.webp";
   const still = { contactIntroImageUrl, contactIntroImageEffect: "zoom" };
-  for (const duration of [500, 1000, 1500, 2000, 2500, 3000]) {
+  for (const duration of [500, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000]) {
     assert.equal(normalizeMerchantBusinessCardDraft({ ...still, contactIntroImageEffectDurationMs: duration }).contactIntroImageEffectDurationMs, duration);
   }
-  for (const duration of [undefined, 0, 750, 3001, Infinity, "3e3", true, [2000]]) {
+  for (const duration of [undefined, 0, 750, 3001, 5001, 5500, Infinity, "3e3", true, [2000]]) {
     assert.equal(Object.hasOwn(normalizeMerchantBusinessCardDraft({ ...still, contactIntroImageEffectDurationMs: duration }), "contactIntroImageEffectDurationMs"), false);
   }
   for (const patch of [
@@ -239,7 +239,7 @@ test("merging cards keeps the selected intro image and its own effect together",
   }])[0];
   const firstImage = "https://faolla.com/storage/v1/object/public/page-assets/first.webp";
   const secondImage = "https://faolla.com/storage/v1/object/public/page-assets/second.webp";
-  const fallback = card({ contactIntroImageUrl: secondImage, contactIntroImageEffect: "zoom", contactIntroImageEffectDurationMs: 3000 });
+  const fallback = card({ contactIntroImageUrl: secondImage, contactIntroImageEffect: "round-aperture", contactIntroImageEffectDurationMs: 5000 });
   const preferredImage = mergeMerchantBusinessCardAssets(
     card({ contactIntroImageUrl: firstImage, contactIntroImageEffect: "none" }),
     fallback,
@@ -257,11 +257,11 @@ test("merging cards keeps the selected intro image and its own effect together",
     { prefer: "primary" },
   );
   assert.deepEqual([preferredImage.contactIntroImageUrl, preferredImage.contactIntroImageEffect], [firstImage, "none"]);
-  assert.deepEqual([fallbackImage.contactIntroImageUrl, fallbackImage.contactIntroImageEffect], [secondImage, "zoom"]);
+  assert.deepEqual([fallbackImage.contactIntroImageUrl, fallbackImage.contactIntroImageEffect], [secondImage, "round-aperture"]);
   assert.deepEqual([preferredVideo.contactIntroImageUrl, preferredVideo.contactIntroImageEffect], ["", "none"]);
   assert.equal(preferredImage.contactIntroImageEffectDurationMs, undefined);
   assert.equal(preferredOtherEffect.contactIntroImageEffectDurationMs, undefined);
-  assert.equal(fallbackImage.contactIntroImageEffectDurationMs, 3000);
+  assert.equal(fallbackImage.contactIntroImageEffectDurationMs, 5000);
   assert.equal(preferredVideo.contactIntroImageEffectDurationMs, undefined);
 });
 

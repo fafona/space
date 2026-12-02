@@ -46,12 +46,17 @@ import {
 } from "@/lib/merchantBusinessCards";
 import {
   MERCHANT_BUSINESS_CARD_INTRO_EFFECT_WRITES_ENABLED,
-  MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_CSS,
+  MERCHANT_BUSINESS_CARD_INTRO_EXPANDED_WRITES_ENABLED,
+  MERCHANT_BUSINESS_CARD_INTRO_LEGACY_MAX_DURATION_MS,
   MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_DEFAULT_DURATION_MS,
   MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_DURATIONS_MS,
+  MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_GROUPS,
   MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_OPTIONS,
+  isMerchantBusinessCardExpandedIntroImageEffect,
+  merchantBusinessCardIntroImageEffectCss,
   normalizeMerchantBusinessCardIntroImageEffect,
   normalizeMerchantBusinessCardIntroImageEffectDurationMs,
+  resolveMerchantBusinessCardIntroImageEffectDurationForPlayback,
   resolveMerchantBusinessCardIntroImageEffectDurationForWrite,
   type MerchantBusinessCardIntroImageEffect,
 } from "@/lib/merchantBusinessCardIntroImageEffect";
@@ -1655,9 +1660,7 @@ function IntroImageEffectPreview({ src, effect, durationMs }: {
   durationMs?: number;
 }) {
   const [playback, setPlayback] = useState(0);
-  const effectDurationMs = effect === "none"
-    ? undefined
-    : normalizeMerchantBusinessCardIntroImageEffectDurationMs(durationMs);
+  const effectDurationMs = resolveMerchantBusinessCardIntroImageEffectDurationForPlayback(effect, durationMs);
   const animateLoadedImage = (image: HTMLImageElement | null) => {
     if (!image?.complete || image.naturalWidth === 0) return;
     if (image.naturalHeight > image.naturalWidth) image.dataset.introImagePortrait = "true";
@@ -1666,7 +1669,7 @@ function IntroImageEffectPreview({ src, effect, durationMs }: {
 
   return (
     <>
-      <style>{MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_CSS}</style>
+      {effect !== "none" ? <style>{merchantBusinessCardIntroImageEffectCss(effect)}</style> : null}
       <div className="overflow-hidden bg-black">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
@@ -2980,7 +2983,10 @@ export default function MerchantBusinessCardManager({
         contactIntroVideoUrl: "",
         contactIntroVideoPosterUrl: "",
         contactIntroImageUrl: normalizedUploadedUrl,
-        contactIntroImageEffectDurationMs: undefined,
+        contactIntroImageEffectDurationMs: MERCHANT_BUSINESS_CARD_INTRO_EXPANDED_WRITES_ENABLED && current.contactIntroImageEffect !== "none" &&
+          normalizePublicAssetUrl(normalizeText(current.contactIntroImageUrl)) !== normalizedUploadedUrl
+          ? MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_DEFAULT_DURATION_MS
+          : undefined,
       }, current));
       setContactIntroVideoFileName("");
       setContactIntroVideoFileDetail("");
@@ -3488,6 +3494,10 @@ export default function MerchantBusinessCardManager({
   const previewIntroImageEffectDurationMs = previewAsset
     ? previewAsset.contactIntroImageEffectDurationMs
     : draft.contactIntroImageEffectDurationMs;
+  const savedExpandedIntroReadOnly = !MERCHANT_BUSINESS_CARD_INTRO_EXPANDED_WRITES_ENABLED && (
+    isMerchantBusinessCardExpandedIntroImageEffect(draft.contactIntroImageEffect) ||
+    (draft.contactIntroImageEffectDurationMs ?? 0) > MERCHANT_BUSINESS_CARD_INTRO_LEGACY_MAX_DURATION_MS
+  );
   const previewIntroMusicUrl = normalizePublicAssetUrl(
     normalizeText(previewAsset ? previewAsset.contactIntroMusicUrl : draft.contactIntroMusicUrl),
   );
@@ -4175,30 +4185,46 @@ export default function MerchantBusinessCardManager({
                             <select
                               className="mt-1 block w-full rounded border bg-white px-3 py-2 text-sm text-slate-800 disabled:opacity-50"
                               value={draft.contactIntroImageEffect}
-                              disabled={isContactMediaProcessing || !normalizeText(draft.contactIntroImageUrl)}
+                              disabled={isContactMediaProcessing || !normalizeText(draft.contactIntroImageUrl) || savedExpandedIntroReadOnly}
                               onChange={(event) => {
                                 const effect = normalizeMerchantBusinessCardIntroImageEffect(event.target.value);
-                                applyDraft((current) => withDraftIntroImageEffectDurationForWrite({
-                                  ...current,
-                                  contactIntroImageEffect: effect,
-                                  contactIntroImageEffectDurationMs: effect === current.contactIntroImageEffect
-                                    ? current.contactIntroImageEffectDurationMs
-                                    : undefined,
-                                }, editingCard));
+                                applyDraft((current) => {
+                                  const reselectsSavedEffect = editingCard?.contactIntroImageEffect === effect &&
+                                    normalizePublicAssetUrl(normalizeText(editingCard.contactIntroImageUrl)) ===
+                                    normalizePublicAssetUrl(normalizeText(current.contactIntroImageUrl));
+                                  return withDraftIntroImageEffectDurationForWrite({
+                                    ...current,
+                                    contactIntroImageEffect: effect,
+                                    contactIntroImageEffectDurationMs: effect === current.contactIntroImageEffect
+                                      ? current.contactIntroImageEffectDurationMs
+                                      : effect === "none" || reselectsSavedEffect || !MERCHANT_BUSINESS_CARD_INTRO_EXPANDED_WRITES_ENABLED
+                                        ? undefined
+                                        : MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_DEFAULT_DURATION_MS,
+                                  }, editingCard);
+                                });
                               }}
                             >
-                              {MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_OPTIONS.map((option) => (
-                                <option key={option.value} value={option.value}>{option.label}</option>
-                              ))}
+                              <option value="none">直接显示</option>
+                              {MERCHANT_BUSINESS_CARD_INTRO_EXPANDED_WRITES_ENABLED ? MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_GROUPS.map(({ id, label, options }) => (
+                                <optgroup key={id} label={label}>
+                                  {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                                </optgroup>
+                              )) : MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_OPTIONS
+                                .filter(({ value }) => value !== "none" && (!isMerchantBusinessCardExpandedIntroImageEffect(value) || value === draft.contactIntroImageEffect))
+                                .map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
                             </select>
+                            {savedExpandedIntroReadOnly ? <span className="mt-1 block text-[11px] text-slate-500">现有特效仍可播放，当前版本暂不编辑此特效。</span> :
+                              MERCHANT_BUSINESS_CARD_INTRO_EXPANDED_WRITES_ENABLED ? <span className="mt-1 block text-[11px] text-slate-500">按类型选择特效，选中后可在下方预览。</span> : null}
                           </label>
                           {MERCHANT_BUSINESS_CARD_INTRO_EFFECT_WRITES_ENABLED && draft.contactIntroImageEffect !== "none" ? (
                             <label className="mt-3 block text-xs text-slate-600">
                               特效时长
                               <select
                                 className="mt-1 block w-full rounded border bg-white px-3 py-2 text-sm text-slate-800 disabled:opacity-50"
-                                value={draft.contactIntroImageEffectDurationMs ?? ""}
-                                disabled={isContactMediaProcessing || !normalizeText(draft.contactIntroImageUrl)}
+                                value={resolveMerchantBusinessCardIntroImageEffectDurationForPlayback(
+                                  draft.contactIntroImageEffect, draft.contactIntroImageEffectDurationMs,
+                                ) ?? ""}
+                                disabled={isContactMediaProcessing || !normalizeText(draft.contactIntroImageUrl) || savedExpandedIntroReadOnly}
                                 onChange={(event) => {
                                   const durationMs = normalizeMerchantBusinessCardIntroImageEffectDurationMs(event.target.value);
                                   if (durationMs !== undefined) {
@@ -4207,10 +4233,15 @@ export default function MerchantBusinessCardManager({
                                 }}
                               >
                                 <option value="" disabled>原速度（约 0.5 秒）</option>
-                                {MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_DURATIONS_MS.map((durationMs) => (
+                                {MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_DURATIONS_MS.filter((durationMs) =>
+                                  MERCHANT_BUSINESS_CARD_INTRO_EXPANDED_WRITES_ENABLED || durationMs <= MERCHANT_BUSINESS_CARD_INTRO_LEGACY_MAX_DURATION_MS ||
+                                  durationMs === draft.contactIntroImageEffectDurationMs ||
+                                  (savedExpandedIntroReadOnly && durationMs === MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_DEFAULT_DURATION_MS),
+                                ).map((durationMs) => (
                                   <option key={durationMs} value={durationMs}>
-                                    {durationMs === MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_DEFAULT_DURATION_MS
-                                      ? "默认速度（1 秒）"
+                                    {!MERCHANT_BUSINESS_CARD_INTRO_EXPANDED_WRITES_ENABLED && durationMs === 1000 ? "默认速度（1 秒）" :
+                                      MERCHANT_BUSINESS_CARD_INTRO_EXPANDED_WRITES_ENABLED && durationMs === MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_DEFAULT_DURATION_MS
+                                      ? `默认（${durationMs / 1000} 秒）`
                                       : `${durationMs / 1000} 秒`}
                                   </option>
                                 ))}

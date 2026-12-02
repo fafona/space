@@ -15,7 +15,10 @@ test("opening image effects render on desktop/mobile and never trap visitors", {
     stdin: {
       contents: `import React from 'react';import{createRoot}from'react-dom/client';
         import BusinessCardMediaExperience from './src/components/business-card/BusinessCardMediaExperience';
-        import { normalizeMerchantBusinessCardIntroImageEffectDurationMs } from './src/lib/merchantBusinessCardIntroImageEffect';
+        import { MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_OPTIONS, merchantBusinessCardIntroImageEffectCss,
+          normalizeMerchantBusinessCardIntroImageEffectDurationMs } from './src/lib/merchantBusinessCardIntroImageEffect';
+        window.__cardFixtureStyles = MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_OPTIONS.map(({value}) =>
+          ({value, css: merchantBusinessCardIntroImageEffectCss(value)}));
         const params = new URLSearchParams(location.search);
         createRoot(document.getElementById('root')).render(
           <><main>Merchant contact card</main><BusinessCardMediaExperience
@@ -33,7 +36,8 @@ test("opening image effects render on desktop/mobile and never trap visitors", {
   const browser = await chromium.launch({ headless: true });
   try {
     for (const width of [1280, 390]) for (const reducedMotion of ["no-preference", "reduce"]) {
-      const context = await browser.newContext({ viewport: { width, height: 800 }, reducedMotion });
+      const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: width < 768, hasTouch: width < 768,
+        reducedMotion, serviceWorkers: "block" });
       const page = await context.newPage();
       const errors = [];
       page.on("pageerror", error => errors.push(error.message));
@@ -74,43 +78,83 @@ test("opening image effects render on desktop/mobile and never trap visitors", {
           await opening.waitFor({ state: "detached" });
           assert.equal(await page.getByText("Merchant contact card").isVisible(), true);
         }
+
+        const catalog = await page.evaluate((legacy) => {
+          const sheet = document.createElement("style");
+          const image = document.createElement("img");
+          image.className = "faolla-card-intro-img";
+          document.head.append(sheet);
+          document.body.append(image);
+          try {
+            return window.__cardFixtureStyles.filter(({ value }) => !legacy.includes(value)).map(({ value, css }) => {
+              // Evaluate each independently, as the visitor receives only its selected effect CSS.
+              sheet.textContent = css;
+              image.dataset.introImageEffect = value;
+              const media = Array.from(sheet.sheet.cssRules).find((rule) => rule.type === CSSRule.MEDIA_RULE);
+              const keyframes = Array.from(media?.cssRules ?? []).filter((rule) => rule.type === CSSRule.KEYFRAMES_RULE);
+              const { animationName, animationIterationCount, animationDuration } = getComputedStyle(image);
+              return { value, keyframes: keyframes.map(({ name }) => name), animationName, animationIterationCount, animationDuration };
+            });
+          } finally {
+            sheet.remove();
+            image.remove();
+          }
+        }, modes);
+        assert.equal(catalog.length, 45);
+        assert.equal(new Set(catalog.map(({ value }) => value)).size, 45);
+        for (const { value, keyframes, animationName, animationIterationCount, animationDuration } of catalog) {
+          assert.deepEqual(keyframes, ["faolla-card-intro-" + value], "only the requested keyframes are emitted");
+          assert.equal(animationName, reducedMotion === "reduce" ? "none" : "faolla-card-intro-" + value);
+          assert.equal(animationIterationCount, "1");
+          assert.equal(animationDuration, reducedMotion === "reduce" ? "0s" : "2s", value);
+        }
+
         await mount("?effect=fade&seconds=1");
         await opening.waitFor({ state: "attached" });
         await opening.waitFor({ state: "detached", timeout: 2_500 });
-        await mount("?effect=wipe&effectMs=3000&fail=1");
+        await mount("?effect=wipe&effectMs=5000&fail=1");
         await skip.waitFor({ state: "detached", timeout: 2_500 });
         assert.equal(await page.getByText("Merchant contact card").isVisible(), true);
 
         const clockStart = Date.UTC(2026, 0, 1);
         await page.clock.install({ time: clockStart });
         await page.clock.pauseAt(clockStart + 10_000);
-        const slow = "?effect=fade&effectMs=3000&seconds=1";
-        const loadedFade = page.locator('.faolla-card-intro-img[data-intro-image-effect="fade"]');
+        const expandedEffect = catalog[0].value;
+        const slow = `?effect=${expandedEffect}&effectMs=5000&seconds=1`;
+        const loadedEffect = page.locator(`.faolla-card-intro-img[data-intro-image-effect="${expandedEffect}"]`);
+        await mount(`?effect=${expandedEffect}&seconds=1`);
+        await loadedEffect.waitFor({ state: "attached" });
+        assert.equal(await loadedEffect.getAttribute("data-intro-effect-duration-ms"), "2000", "new effects without a saved time use two seconds");
+        assert.equal(await opening.evaluate(image => window.getComputedStyle(image).animationDuration), reducedMotion === "reduce" ? "0s" : "2s");
+        await skip.dispatchEvent("click");
+        await opening.waitFor({ state: "detached" });
+
         await mount(slow);
-        await loadedFade.waitFor({ state: "attached" });
+        await loadedEffect.waitFor({ state: "attached" });
+        assert.equal(await loadedEffect.getAttribute("data-intro-effect-duration-ms"), "5000");
         assert.equal(await opening.evaluate(image => window.getComputedStyle(image).animationDuration),
-          reducedMotion === "reduce" ? "0s" : "3s");
+          reducedMotion === "reduce" ? "0s" : "5s");
         await page.clock.runFor(1_200);
         if (reducedMotion === "reduce") {
           await opening.waitFor({ state: "detached", timeout: 1_500 });
         } else {
           assert.equal(await opening.count(), 1, "the 1s hold must not cut off the slow effect");
-          await page.clock.runFor(2_250);
-          assert.equal(await opening.count(), 1, "keep the image visible after the 3s animation");
+          await page.clock.runFor(4_250);
+          assert.equal(await opening.count(), 1, "keep the image visible after the 5s animation");
           await page.clock.runFor(100);
           await opening.waitFor({ state: "detached" });
         }
 
-        await mount("?effect=none&effectMs=3000&seconds=1");
+        await mount("?effect=none&effectMs=5000&seconds=1");
         await opening.waitFor({ state: "attached" });
         await page.clock.runFor(1_200);
         await opening.waitFor({ state: "detached", timeout: 1_500 });
 
         await mount(slow);
-        await loadedFade.waitFor({ state: "attached" });
+        await loadedEffect.waitFor({ state: "attached" });
         await skip.dispatchEvent("click");
         await opening.waitFor({ state: "detached" });
-        await page.clock.runFor(3_600);
+        await page.clock.runFor(5_600);
         assert.equal(await opening.count(), 0, "a skipped effect must not be re-opened by its deadline");
         assert.deepEqual(errors, []);
       } finally {
@@ -128,13 +172,16 @@ test("the editor chooses and saves distinct effect timing presets on desktop and
       contents: `import React,{useCallback,useState} from 'react';import{createRoot}from'react-dom/client';
         import MerchantBusinessCardManager from './src/components/admin/MerchantBusinessCardManager';
         import {createDefaultMerchantBusinessCardDraft} from './src/lib/merchantBusinessCards';
+        import {MERCHANT_BUSINESS_CARD_INTRO_EXPANDED_WRITES_ENABLED} from './src/lib/merchantBusinessCardIntroImageEffect';
+        window.__cardFixtureExpandedWrites = MERCHANT_BUSINESS_CARD_INTRO_EXPANDED_WRITES_ENABLED;
         const profile = { merchantName:'Synthetic stadium', domainPrefix:'fixture' };
         const imageUrl = location.origin + '/image.webp';
         const targetUrl = location.origin + '/site';
+        const existingExpanded = new URLSearchParams(location.search).has('existingExpanded');
         const card = {...createDefaultMerchantBusinessCardDraft(profile),
           id:'fixture',createdAt:'2026-01-01T00:00:00.000Z',name:'Synthetic stadium',
-          mode:'link',showQr:false,imageUrl,targetUrl,contactIntroImageUrl:imageUrl,contactIntroImageEffect:'fade',
-          contactIntroImageEffectDurationMs:2500,shareKey:'fixture-abc123',showInChat:true,chatDisplayDisabled:false};
+          mode:'link',showQr:false,imageUrl,targetUrl,contactIntroImageUrl:imageUrl,contactIntroImageEffect:existingExpanded?'lens-focus':'fade',
+          contactIntroImageEffectDurationMs:existingExpanded?5000:2500,shareKey:'fixture-abc123',showInChat:true,chatDisplayDisabled:false};
         function App() {
           const [cards, setCards] = useState([card]);
           const onCardsChange = useCallback((nextCards, meta) => {
@@ -157,7 +204,8 @@ test("the editor chooses and saves distinct effect timing presets on desktop and
   const browser = await chromium.launch({ headless: true });
   try {
     for (const width of [1280, 390]) {
-      const context = await browser.newContext({ viewport: { width, height: 800 }, reducedMotion: "no-preference" });
+      const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: width < 768, hasTouch: width < 768,
+        reducedMotion: "no-preference", serviceWorkers: "block" });
       const page = await context.newPage();
       const errors = [];
       page.on("pageerror", error => errors.push(error.message));
@@ -182,6 +230,36 @@ test("the editor chooses and saves distinct effect timing presets on desktop and
         const effect = page.getByLabel("开场图片特效");
         const timing = page.getByLabel(/特效时长/);
         assert.equal(await effect.inputValue(), "fade");
+        const choices = await effect.evaluate(select => Array.from(select.options, option => option.value));
+        if (!(await page.evaluate(() => window.__cardFixtureExpandedWrites))) {
+          assert.deepEqual(choices, modes, "compatible reader keeps the existing selector on legacy choices");
+          assert.equal(await timing.inputValue(), "2500");
+          assert.equal(await timing.locator('option[value="5000"]').count(), 0);
+          await effect.selectOption("slide");
+          assert.equal(await timing.inputValue(), "", "old defaults stay unchanged until expansion is enabled");
+          await timing.selectOption("3000");
+          assert.equal(await timing.inputValue(), "3000", "the compatibility reader still allows legacy presets");
+          await page.goto(origin + "/editor?existingExpanded=1");
+          await page.addScriptTag({ content: js.outputFiles[0].text });
+          await open.click();
+          assert.equal(await effect.inputValue(), "lens-focus");
+          assert.equal(await timing.inputValue(), "5000");
+          assert.equal(await effect.isDisabled(), true);
+          assert.equal(await timing.isDisabled(), true);
+          await page.locator('img[alt="开场图片预览"][data-intro-image-effect="lens-focus"]').first().waitFor();
+          assert.deepEqual(errors, []);
+          continue;
+        }
+        const groups = await effect.evaluate(select => Array.from(select.querySelectorAll("optgroup"), group => ({
+          label: group.label, values: Array.from(group.querySelectorAll("option"), option => option.value),
+        })));
+        assert.equal(choices.length, 51);
+        assert.equal(choices[0], "none");
+        assert.equal(new Set(choices).size, 51);
+        assert.ok(groups.length > 1 && groups.every(({ label, values }) => label.trim() && values.length));
+        assert.deepEqual(groups.flatMap(({ values }) => values), choices.slice(1));
+        const expandedEffect = choices.find(value => !modes.includes(value));
+        assert.ok(expandedEffect);
         const activePreview = (name) => page.locator(`img[alt="开场图片预览"][data-intro-image-effect="${name}"]`).first();
         await activePreview("fade").waitFor();
         assert.equal(await activePreview("fade").getAttribute("data-intro-effect-duration-ms"), "2500");
@@ -190,34 +268,40 @@ test("the editor chooses and saves distinct effect timing presets on desktop and
 
         await effect.selectOption("slide");
         await activePreview("slide").waitFor();
-        assert.equal(await activePreview("slide").getAttribute("data-intro-effect-duration-ms"), null);
-        assert.equal(await activePreview("slide").evaluate(image => window.getComputedStyle(image).animationDuration), "0.51s");
-        assert.equal(await timing.inputValue(), "", "a different effect keeps its original speed before a preset is chosen");
+        assert.equal(await activePreview("slide").getAttribute("data-intro-effect-duration-ms"), "2000");
+        assert.equal(await activePreview("slide").evaluate(image => window.getComputedStyle(image).animationDuration), "2s");
+        assert.equal(await timing.inputValue(), "2000", "a different effect starts at the new default");
         assert.equal(await timing.locator('option[value=""]').evaluate(option => option.disabled), true);
 
         await effect.selectOption("fade");
         await activePreview("fade").waitFor();
         assert.equal(await activePreview("fade").getAttribute("data-intro-effect-duration-ms"), "2500",
           "returning to the already-saved effect without saving the change retains the original duration");
-        await timing.selectOption("3000");
-        await activePreview("fade").waitFor();
-        assert.equal(await activePreview("fade").getAttribute("data-intro-effect-duration-ms"), "3000");
-        assert.equal(await activePreview("fade").evaluate(image => window.getComputedStyle(image).animationDuration), "3s");
+        assert.equal(await timing.inputValue(), "2500");
 
-        assert.equal(await timing.locator('option[value="1000"]').textContent(), "默认速度（1 秒）");
-        await timing.selectOption("1000");
-        await activePreview("fade").waitFor();
-        assert.equal(await activePreview("fade").evaluate(image => window.getComputedStyle(image).animationDuration), "1s");
+        await effect.selectOption(expandedEffect);
+        await activePreview(expandedEffect).waitFor();
+        assert.equal(await timing.inputValue(), "2000");
+        assert.equal(await timing.locator('option[value="2000"]').textContent(), "默认（2 秒）");
+        await timing.selectOption("5000");
+        await activePreview(expandedEffect).waitFor();
+        assert.equal(await activePreview(expandedEffect).getAttribute("data-intro-effect-duration-ms"), "5000");
+        assert.equal(await activePreview(expandedEffect).evaluate(image => window.getComputedStyle(image).animationDuration), "5s");
         const save = page.getByRole("button", { name: "保存", exact: true });
         const [shareSave] = await Promise.all([
           page.waitForRequest(request => request.url() === origin + "/api/business-card-share" && request.method() === "POST"),
           save.click(),
         ]);
-        assert.equal(shareSave.postDataJSON().introImageEffectDurationMs, 1000, "the short link sync includes the explicit preset");
-        await page.waitForFunction(() => window.__cardFixtureWrites?.at(-1)?.contactIntroImageEffectDurationMs === 1000);
+        assert.equal(shareSave.postDataJSON().introImageEffect, expandedEffect);
+        assert.equal(shareSave.postDataJSON().introImageEffectDurationMs, 5000, "the short link sync includes the explicit preset");
+        await page.waitForFunction(expected => {
+          const card = window.__cardFixtureWrites?.at(-1);
+          return card?.contactIntroImageEffect === expected && card.contactIntroImageEffectDurationMs === 5000;
+        }, expandedEffect);
         await close.click();
         await open.click();
-        assert.equal(await timing.inputValue(), "1000", "the explicit numeric default survives reopening");
+        assert.equal(await effect.inputValue(), expandedEffect);
+        assert.equal(await timing.inputValue(), "5000", "the explicit maximum survives reopening");
         await effect.selectOption("none");
         assert.equal(await timing.count(), 0);
         const [shareClear] = await Promise.all([

@@ -26,10 +26,11 @@ import {
 } from "@/lib/merchantBusinessCardShare";
 import { buildOriginScopedCacheKey, resolveConfiguredPublicRequestOrigin } from "@/lib/requestOrigin";
 import {
-  MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_CSS,
   MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_MIN_FULLY_VISIBLE_MS,
+  merchantBusinessCardIntroImageEffectCss,
   normalizeMerchantBusinessCardIntroImageEffect,
   normalizeMerchantBusinessCardIntroImageEffectDurationMs,
+  resolveMerchantBusinessCardIntroImageEffectDurationForPlayback,
   type MerchantBusinessCardIntroImageEffect,
 } from "@/lib/merchantBusinessCardIntroImageEffect";
 import {
@@ -3067,7 +3068,7 @@ function buildShareCardHtml(input: {
   const introImageEffect = introImageUrl ? normalizeMerchantBusinessCardIntroImageEffect(input.introImageEffect) : "none";
   const introImageEffectDurationMs = introImageEffect === "none"
     ? undefined
-    : normalizeMerchantBusinessCardIntroImageEffectDurationMs(input.introImageEffectDurationMs);
+    : resolveMerchantBusinessCardIntroImageEffectDurationForPlayback(introImageEffect, input.introImageEffectDurationMs);
   const introPosterUrl = introVideoUrl
     ? input.introPosterUrl ? escapeHtml(input.introPosterUrl) : contentImageUrl || previewImageUrl
     : "";
@@ -3354,7 +3355,7 @@ function buildShareCardHtml(input: {
         background: #000;
         object-fit: contain;
       }
-      ${introImageEffect !== "none" ? MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_CSS : ""}
+      ${introImageEffect !== "none" ? merchantBusinessCardIntroImageEffectCss(introImageEffect) : ""}
       .intro-overlay.has-video-progress .intro-video {
         opacity: 1;
       }

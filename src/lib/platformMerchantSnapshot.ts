@@ -1,6 +1,6 @@
 import type { Block, MerchantListPublishedSite } from "@/data/homeBlocks";
 import { normalizeMerchantBusinessCards, resolveMerchantBusinessCardForChatDisplay, type MerchantBusinessCardAsset } from "@/lib/merchantBusinessCards";
-import { resolveMerchantBusinessCardIntroImageEffectDurationForWrite } from "@/lib/merchantBusinessCardIntroImageEffect";
+import { resolveMerchantBusinessCardIntroImageFieldsForWrite } from "@/lib/merchantBusinessCardIntroImageEffect";
 import {
   MERCHANT_INDUSTRY_OPTIONS,
   MERCHANT_SORT_RULES,
@@ -40,7 +40,16 @@ export function guardSnapshotCardIntroDurationsForWrite<T extends SnapshotCardFi
   existing: PlatformMerchantSnapshotPayload | null | undefined,
   { preserveOnly = false }: { preserveOnly?: boolean } = {},
 ): T[] {
-  const previousSites = new Map((existing?.snapshot ?? []).map((site) => [site.id, site]));
+  const indexUnique = <Row extends { id: string }>(rows: readonly Row[] = []) => {
+    const indexed = new Map<string, Row | null>();
+    for (const row of rows) indexed.set(row.id, indexed.has(row.id) ? null : row);
+    return indexed;
+  };
+  const previousSites = indexUnique(existing?.snapshot);
+  const incomingSites = indexUnique(incoming);
+
+  const sameCard = (left: MerchantBusinessCardAsset, right: MerchantBusinessCardAsset) =>
+    left.id === right.id && left.createdAt === right.createdAt && left.shareKey === right.shareKey;
 
   const media = (card: MerchantBusinessCardAsset) => ({
     imageUrl: card.contactIntroImageUrl,
@@ -49,26 +58,33 @@ export function guardSnapshotCardIntroDurationsForWrite<T extends SnapshotCardFi
     durationMs: card.contactIntroImageEffectDurationMs,
   });
   return incoming.map((site) => {
-    const previous = previousSites.get(site.id);
-    const previousCards = new Map(previous?.businessCards?.map((card) => [card.id, card]));
+    const previous = incomingSites.get(site.id) ? previousSites.get(site.id) : null;
+    const previousCards = indexUnique(previous?.businessCards);
+    const incomingCards = indexUnique(site.businessCards);
     const protect = (card: MerchantBusinessCardAsset, stored: MerchantBusinessCardAsset | null | undefined) => {
-      const current = media(card);
-      if (preserveOnly) current.durationMs = undefined;
-      const duration = resolveMerchantBusinessCardIntroImageEffectDurationForWrite(current, stored && media(stored));
-      if (duration === card.contactIntroImageEffectDurationMs) return card;
-      const next = { ...card };
-      if (duration === undefined) delete next.contactIntroImageEffectDurationMs;
-      else next.contactIntroImageEffectDurationMs = duration;
+      const { effect, durationMs } = resolveMerchantBusinessCardIntroImageFieldsForWrite(
+        media(card),
+        stored && sameCard(card, stored) ? media(stored) : null,
+        { preserveOnly },
+      );
+      const resolvedEffect = effect ?? "none";
+      if (resolvedEffect === card.contactIntroImageEffect && durationMs === card.contactIntroImageEffectDurationMs) return card;
+      const next = { ...card, contactIntroImageEffect: resolvedEffect };
+      if (durationMs === undefined) delete next.contactIntroImageEffectDurationMs;
+      else next.contactIntroImageEffectDurationMs = durationMs;
       return next;
     };
-    const businessCards = site.businessCards?.map((card) => protect(card, previousCards.get(card.id)));
+    const businessCards = site.businessCards?.map((card) => protect(card, incomingCards.get(card.id) ? previousCards.get(card.id) : null));
     const chatCard = site.chatBusinessCard;
+    const chatListCard = chatCard ? incomingCards.get(chatCard.id) : undefined;
+    const chatStored = chatCard && (chatListCard === undefined || (chatListCard && sameCard(chatCard, chatListCard)))
+      ? (previousCards.has(chatCard.id) ? previousCards.get(chatCard.id) : previous?.chatBusinessCard)
+      : null;
     return {
       ...site,
       ...(businessCards ? { businessCards } : {}),
       ...(chatCard ? {
-        chatBusinessCard: protect(chatCard, previousCards.get(chatCard.id) ??
-          (previous?.chatBusinessCard?.id === chatCard.id ? previous.chatBusinessCard : null)),
+        chatBusinessCard: protect(chatCard, chatStored),
       } : {}),
     };
   });
