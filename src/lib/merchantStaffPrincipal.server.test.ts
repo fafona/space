@@ -140,11 +140,19 @@ test("chat token handlers bind the real staff guard and await its acceptance bef
 
   // A mockable handler is safe only if the actual Next exports use the real
   // default dependencies and select the intended read/write policy.
+  assert.match(authorization, /if \(superAdminAuthorized \?\? await dependencies\.authorizeSuperAdmin\(request\)\)/);
   for (const [method, suffix, access] of [["GET", "Get", "read"], ["POST", "Post", "write"]] as const) {
     assert.match(source, new RegExp(`export async function handleMerchantChatBusinessCard${suffix}\\(\\s*request: Request,\\s*dependencies: MerchantChatBusinessCardDependencies = defaultDependencies,`));
     assert.match(source, new RegExp(`export async function ${method}\\(request: Request\\) \\{\\s*return handleMerchantChatBusinessCard${suffix}\\(request\\);\\s*\\}`));
     const start = source.indexOf(`export async function handleMerchantChatBusinessCard${suffix}(`);
     const nextExport = source.indexOf("export async function ", start + 1);
-    assert.match(source.slice(start, nextExport), new RegExp(`await isAuthorizedForMerchant\\(request, supabase, merchantId, "${access}", dependencies\\)`));
+    const handler = source.slice(start, nextExport);
+    const authorizationCall = `await isAuthorizedForMerchant(request, supabase, merchantId, "${access}", dependencies${method === "POST" ? ", isSuperAdminActor" : ""})`;
+    const check = handler.indexOf(authorizationCall);
+    assert.ok(check >= 0, `${method} must authorize the requested merchant with ${access} access`);
+    if (method === "POST") {
+      const verified = handler.indexOf("const isSuperAdminActor = await dependencies.authorizeSuperAdmin(request);");
+      assert.ok(verified >= 0 && verified < check, "POST may reuse only the awaited server-side super-admin decision");
+    }
   }
 });
