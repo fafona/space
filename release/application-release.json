@@ -58,15 +58,12 @@
       ]
     },
     {
-      "file": "src/app/api/business-card-share/route.test.ts",
+      "file": "src/app/api/business-card-share/route-persistence.test.ts",
       "role": "verification",
-      "before": [
-        "100644",
-        "6d8af2ed15e4f48351e191607f84f131a3720a73"
-      ],
+      "before": null,
       "after": [
         "100644",
-        "c55f815897ddd111432859b29d0ca18d26171232"
+        "2b90928a71e7a4609d4e741f13c31f057d9cc7b9"
       ]
     },
     {
@@ -236,7 +233,9 @@
     "src/lib/merchantBusinessCardWebsiteRoute.test.ts",
     "src/lib/merchantBusinessCardStorage.test.ts",
     "src/app/admin/AdminClient.contract.test.ts",
-    "scripts/merchant-business-card-change-meta-contract.test.mjs"
+    "scripts/merchant-business-card-change-meta-contract.test.mjs",
+    "src/app/api/business-card-share/route-persistence.test.ts",
+    "scripts/production-maintenance-build-recovery-evidence.test.mjs"
   ],
   "baseSchemaVersion": 1,
   "templateSchema": {
