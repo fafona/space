@@ -10,9 +10,10 @@ import * as i18n from "./i18n";
 
 const route = readFileSync(new URL("../app/card/[card]/route.ts", import.meta.url), "utf8");
 const downloadRoute = readFileSync(new URL("../app/card/[card]/contact/route.ts", import.meta.url), "utf8");
+const sharePage = readFileSync(new URL("../app/share/business-card/page.tsx", import.meta.url), "utf8");
 
-// Execute the actual route's pure rendering and snapshot functions, without
-// importing its database, storage repair, or production service dependencies.
+// Execute the actual route's selected functions with isolated dependencies,
+// without importing its database or production service clients.
 function loadFunctions(source: string, names: string[], globals: Record<string, unknown> = {}) {
   const ast = ts.createSourceFile("route.ts", source, ts.ScriptTarget.Latest, true);
   const functions = names.map(name => {
@@ -46,6 +47,229 @@ const inlineScript = String(inlineFunctions.buildInlineI18nScript(undefined));
 const assigned = "https://haoyouduo.faolla.com/";
 const fast = "https://www.faolla.com/site/12345678";
 const custom = "https://www.haoyouduosevilla.com/";
+
+function shareManifestRecoveryRuntime(
+  initialManifest: share.MerchantBusinessCardSharePayload | null,
+  saveAt?: "after-public-read" | "before-public-create",
+) {
+  const origin = "https://example.invalid";
+  const key = "synthetic-card";
+  const image = "https://example.invalid/intro.webp";
+  const snapshot = {
+    siteId: "12345678",
+    allowIntroVideo: false,
+    card: {
+      ...cards.createDefaultMerchantBusinessCardDraft({}),
+      name: "Synthetic card",
+      targetUrl: origin,
+      contactIntroImageUrl: image,
+      contactIntroImageEffect: "none",
+      showContactPoll: true,
+      contactPagePollId: "synthetic-poll",
+      showContactSaveButton: false,
+    },
+  };
+  const confirmed = {
+    name: "Synthetic card",
+    targetUrl: origin,
+    introImageUrl: image,
+    introImageEffect: "light-sweep",
+    introImageEffectDurationMs: 2000,
+    updatedAt: "2026-01-02T03:04:05.000Z",
+  } satisfies share.MerchantBusinessCardSharePayload;
+  let manifest = initialManifest;
+  let publicPayload: share.MerchantBusinessCardSharePayload | null = null;
+  const attempts: Array<{ bucket: string; path: string; upsert: boolean }> = [];
+  function save() { manifest = confirmed; }
+  const functions = loadFunctions(route, [
+    "GET", "firstResolvedContactCardValue", "createJsonBlob", "normalizeText", "normalizeSnapshotPhoneList",
+    "buildSharePayloadFromSnapshotMatch", "buildContactPollRedirectUrl", "hasExistingShareManifestObject",
+    "createMissingShareManifestFromSnapshot",
+  ], {
+    exports: {}, Blob,
+    NextResponse: class extends Response {
+      static redirect(url: URL, status: number) {
+        return new Response(null, { status, headers: { location: String(url) } });
+      }
+    },
+    createServerTiming: () => ({
+      now: () => 0, mark: () => {}, apply: () => {},
+      time: (_label: string, callback: () => unknown) => callback(),
+    }),
+    resolveConfiguredPublicRequestOrigin: () => origin,
+    readContactCardRevocationCached: async () => false,
+    readCachedContactCardPayload: () => null,
+    writeCachedContactCardPayload: (_key: string, payload: share.MerchantBusinessCardSharePayload) => {
+      publicPayload = payload;
+      if (saveAt === "after-public-read") save();
+    },
+    loadMerchantBusinessCardSharePayloadByKey: async () => manifest,
+    resolveContactCardSnapshotMatch: async () => snapshot,
+    withContactCardTimeout: async (promise: Promise<unknown>) => promise,
+    CONTACT_CARD_POLL_RECOVERY_WAIT_MS: 1600,
+    forwardTrafficTags: (url: URL) => url,
+    // HEAD succeeds only when the one configured bucket already has the object.
+    fetch: async (url: string, init: RequestInit) => {
+      assert.equal(init.method, "HEAD");
+      return { ok: url.includes("/page-assets/") && Boolean(manifest) };
+    },
+    BUSINESS_CARD_SHARE_MANIFEST_BUCKET: "page-assets",
+    createServerSupabaseServiceClient: () => ({ storage: { from: (bucket: string) => ({
+      upload: async (path: string, body: Blob, options: { upsert: boolean }) => {
+        attempts.push({ bucket, path, upsert: options.upsert });
+        // All buckets support creation in this fixture; a fallback must avoid
+        // creating a stale replica even when a legacy bucket allows writes.
+        if (bucket !== "page-assets") return { error: null };
+        const payload = JSON.parse(await body.text()) as share.MerchantBusinessCardSharePayload;
+        if (saveAt === "before-public-create") save();
+        if (manifest && !options.upsert) return { error: { statusCode: "409" } };
+        manifest = payload;
+        return { error: null };
+      },
+    }) } }),
+  });
+  const get = functions.GET as unknown as (request: Request, context: { params: Promise<{ card: string }> }) => Promise<Response>;
+  return {
+    attempts, confirmed,
+    get manifest() { return manifest; },
+    get publicPayload() { return publicPayload; },
+    async open() {
+      const response = await get(new Request(`${origin}/card/${key}`), { params: Promise.resolve({ card: key }) });
+      await new Promise<void>(resolve => setImmediate(resolve)); // flush the route's background recovery
+      return response;
+    },
+  };
+}
+
+test("legacy presentation fallback still reaches the visitor but cannot republish over a just-saved intro", async () => {
+  const runtime = shareManifestRecoveryRuntime({
+    name: "Synthetic card",
+    targetUrl: "https://example.invalid",
+    ownerMerchantId: "12345678",
+    introImageUrl: "https://example.invalid/intro.webp",
+    introImageEffect: "none",
+  }, "after-public-read");
+  const response = await runtime.open();
+  assert.equal(response.status, 307);
+  assert.equal(new URL(response.headers.get("location")!).searchParams.get("card"), "synthetic-card");
+  assert.equal(runtime.publicPayload?.showContactPoll, true);
+  assert.equal(runtime.publicPayload?.showContactSaveButton, false);
+  assert.deepEqual(runtime.manifest, runtime.confirmed);
+  assert.deepEqual(runtime.attempts, []);
+});
+
+function assertCreateOnlyAttempts(runtime: ReturnType<typeof shareManifestRecoveryRuntime>) {
+  assert.deepEqual(runtime.attempts, [{
+    bucket: "page-assets",
+    path: "merchant-shares/synthetic-card.json",
+    upsert: false,
+  }]);
+}
+
+test("public GET still recovers a missing manifest from a legacy snapshot", async () => {
+  const runtime = shareManifestRecoveryRuntime(null);
+  assert.equal((await runtime.open()).status, 307);
+  assert.equal(runtime.manifest?.ownerMerchantId, "12345678");
+  assert.equal(runtime.manifest?.showContactPoll, true);
+  assert.equal(runtime.manifest?.introImageEffect, "none");
+  assert.equal(runtime.manifest?.updatedAt, share.MERCHANT_BUSINESS_CARD_SHARE_RECOVERY_VERSION);
+  assert.ok(Date.parse(share.MERCHANT_BUSINESS_CARD_SHARE_RECOVERY_VERSION) < Date.parse(runtime.confirmed.updatedAt));
+  assertCreateOnlyAttempts(runtime);
+});
+
+test("create-only recovery preserves an authenticated save after the absence check", async () => {
+  const runtime = shareManifestRecoveryRuntime(null, "before-public-create");
+  assert.equal((await runtime.open()).status, 307);
+  assert.deepEqual(runtime.manifest, runtime.confirmed);
+  assertCreateOnlyAttempts(runtime);
+});
+
+function sharePagePresentationRuntime(siteId = "12345678", savedKey = "synthetic-card") {
+  const ownerId = "12345678";
+  const origin = "https://example.invalid";
+  const snapshotReads: string[] = [];
+  const pollReads: string[] = [];
+  const site = {
+    id: siteId,
+    businessCards: [{
+      shareKey: savedKey,
+      showContactPoll: true,
+      contactPagePollId: "synthetic-poll",
+      contactPagePollBlockId: "synthetic-block",
+      contactPageSectionOrder: ["poll", "contacts", "image", "coupons"],
+      showContactSaveButton: false,
+      showContactWebsiteButton: true,
+    }],
+  };
+  const blocks = { blocks: ["synthetic-block"] };
+  const functions = loadFunctions(sharePage, ["loadSharePageContactPresentation"], {
+    loadCurrentMerchantSnapshotSiteBySiteId: async (id: string) => {
+      snapshotReads.push(id);
+      return site;
+    },
+    fetchPublishedSiteBlocksFromSupabase: async (id: string) => {
+      pollReads.push(id);
+      return blocks;
+    },
+  });
+  const load = functions.loadSharePageContactPresentation as unknown as (
+    payload: share.MerchantBusinessCardSharePayload, key: string, origin: string,
+  ) => Promise<{ presentation: share.MerchantBusinessCardSharePayload; publishedPollPayload: typeof blocks | null }>;
+  return {
+    snapshotReads, pollReads, blocks,
+    load: (patch: Partial<share.MerchantBusinessCardSharePayload> = {}, key = "synthetic-card") => load({
+      name: "Synthetic share",
+      targetUrl: origin,
+      ownerMerchantId: ownerId,
+      ...patch,
+    }, key, origin),
+  };
+}
+
+test("the legacy share page reads a poll fallback from the matching owned card without changing the saved intro", async () => {
+  const runtime = sharePagePresentationRuntime("12345678", "SYNTHETIC-CARD");
+  const result = await runtime.load({
+    introImageUrl: "https://example.invalid/intro.webp",
+    introImageEffect: "light-sweep",
+    introImageEffectDurationMs: 2000,
+  });
+  assert.deepEqual(runtime.snapshotReads, ["12345678"]);
+  assert.deepEqual(runtime.pollReads, ["12345678"]);
+  assert.equal(result.publishedPollPayload, runtime.blocks);
+  assert.equal(result.presentation.showContactPoll, true);
+  assert.equal(result.presentation.contactPagePollId, "synthetic-poll");
+  assert.equal(result.presentation.contactPagePollBlockId, "synthetic-block");
+  assert.equal(result.presentation.contactPageSectionOrder?.[0], "poll");
+  assert.equal(result.presentation.showContactSaveButton, false);
+  assert.equal(result.presentation.introImageEffect, "light-sweep");
+  assert.equal(result.presentation.introImageEffectDurationMs, 2000);
+  assert.match(sharePage, /presentation\.showContactPoll && presentation\.contactPagePollId && publishedPollPayload\?\.blocks/);
+});
+
+test("unkeyed or mismatched cards never borrow a snapshot poll and explicit disabled wins", async () => {
+  for (const [siteId, savedKey, requestedKey, patch, readSnapshot] of [
+    ["12345678", "synthetic-card", "", {}, false],
+    ["12345678", "synthetic-card", "synthetic-card", { ownerMerchantId: undefined }, false],
+    ["12345679", "synthetic-card", "synthetic-card", {}, true],
+    ["12345678", "different-card", "synthetic-card", {}, true],
+    ["12345678", "synthetic-card", "synthetic-card", { showContactPoll: false }, true],
+  ] as const) {
+    const runtime = sharePagePresentationRuntime(siteId, savedKey);
+    const result = await runtime.load(patch, requestedKey);
+    assert.deepEqual(runtime.snapshotReads, readSnapshot ? ["12345678"] : []);
+    assert.deepEqual(runtime.pollReads, []);
+    assert.equal(result.publishedPollPayload, null);
+    assert.equal(result.presentation.showContactPoll, "showContactPoll" in patch ? false : undefined);
+  }
+});
+
+test("explicit stored poll identifiers get one payload read and are not changed by a snapshot", async () => {
+  const runtime = sharePagePresentationRuntime();
+  const result = await runtime.load({ showContactPoll: true, contactPagePollId: "stored-poll", contactPagePollBlockId: "stored-block" });
+  assert.deepEqual(runtime.pollReads, ["12345678"]);
+  assert.equal(result.presentation.contactPagePollId, "stored-poll");
+  assert.equal(result.presentation.contactPagePollBlockId, "stored-block");
+});
 
 function render(websiteUrl?: string, extra = {}) {
   return String(renderFunctions.buildShareCardHtml({

@@ -8,7 +8,9 @@ import {
   MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_GROUPS,
   MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_MIN_FULLY_VISIBLE_MS,
   MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_OPTIONS,
+  isMerchantBusinessCardRichIntroImageEffect,
   matchesMerchantBusinessCardIntroImageEditReceipt,
+  merchantBusinessCardIntroImageEffectCss,
   normalizeMerchantBusinessCardIntroImageEffect,
   normalizeMerchantBusinessCardIntroImageEffectDurationMs,
   resolveMerchantBusinessCardIntroImageEffectDurationForWrite,
@@ -26,11 +28,13 @@ test("versioned effect saves require exact identity and saved values, not a gene
   assert.equal(matchesMerchantBusinessCardIntroImageEditReceipt({ ...receipt, effect: "none", durationMs: null }, identity, "none", undefined), true);
 });
 
-test("the grouped catalog contains 50 unique animated options plus none and preserves all legacy choices", () => {
+test("the paged catalog retains fifty prior animated choices and adds at least forty different ones", () => {
   const values = MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_OPTIONS.map(({ value }) => value);
   assert.equal(values[0], "none");
-  assert.equal(values.length, 51);
-  assert.equal(new Set(values).size, 51);
+  assert.ok(values.length >= 91);
+  assert.equal(new Set(values).size, values.length);
+  assert.ok(values.slice(0, 51).every(value => !isMerchantBusinessCardRichIntroImageEffect(value)));
+  assert.ok(values.slice(51).every(isMerchantBusinessCardRichIntroImageEffect));
   const groups = MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_GROUPS;
   assert.ok(groups.length > 1);
   assert.equal(new Set(groups.map(({ id }) => id)).size, groups.length);
@@ -40,7 +44,7 @@ test("the grouped catalog contains 50 unique animated options plus none and pres
   }
   const groupedOptions = groups.flatMap(({ options }) => [...options]);
   assert.deepEqual(groupedOptions, MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_OPTIONS.slice(1));
-  assert.equal(new Set(groupedOptions.map(({ label }) => label)).size, 50);
+  assert.equal(new Set(groupedOptions.map(({ label }) => label)).size, values.length - 1);
   for (const value of ["fade", "rise", "zoom", "slide", "wipe"]) assert.ok(values.some((entry) => entry === value), value);
   for (const value of values) assert.equal(normalizeMerchantBusinessCardIntroImageEffect(value), value);
   for (const value of [undefined, null, "", "fade ", "FADE", true, 10, ["fade"], "fade\"><script>"]) {
@@ -53,9 +57,11 @@ test("each animated choice is one-shot, scoped and off under reduced motion", ()
   assert.match(css, /^@media \(prefers-reduced-motion: no-preference\) \{/);
   assert.doesNotMatch(css, /infinite|none"\]|\.intro-overlay|visibility:\s*hidden/);
   const legacyDurations: Readonly<Record<string, number>> = { fade: 480, rise: 520, zoom: 560, slide: 510, wipe: 560 };
-  const keyframes = [...css.matchAll(/@keyframes\s+faolla-card-intro-([a-z0-9-]+)\s*\{((?:[^{}]|\{[^{}]*\})*)\}/g)];
-  assert.equal(keyframes.length, 50, "each valid animated effect has its own keyframes");
-  assert.equal(new Set(keyframes.map(([, , body]) => body.replace(/\s+/g, ""))).size, 50,
+  const allKeyframes = [...css.matchAll(/@keyframes\s+faolla-card-intro-([a-z0-9-]+)\s*\{((?:[^{}]|\{[^{}]*\})*)\}/g)];
+  const keyframes = allKeyframes.filter(([, name]) => !/-decoration-[12]$/.test(name));
+  const animatedOptions = MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_OPTIONS.slice(1);
+  assert.equal(keyframes.length, animatedOptions.length, "each valid animated effect has its own image keyframes");
+  assert.equal(new Set(keyframes.map(([, , body]) => body.replace(/\s+/g, ""))).size, animatedOptions.length,
     "different names must not point to identical motion");
   for (const { value } of MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_OPTIONS.slice(1)) {
     assert.match(value, /^[a-z0-9]+(?:-[a-z0-9]+)*$/);
@@ -65,6 +71,24 @@ test("each animated choice is one-shot, scoped and off under reduced motion", ()
     if (legacyDurations[value]) assert.equal(duration, legacyDurations[value], `old ${value} cards retain their original speed`);
     assert.ok(keyframes.some(([, name]) => name === value), value);
   }
+});
+
+test("rich effects ship only their own code-owned overlays and finish with the card image unobscured", () => {
+  let decorated = 0;
+  for (const { value } of MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_OPTIONS.filter(({ value }) => isMerchantBusinessCardRichIntroImageEffect(value))) {
+    const css = merchantBusinessCardIntroImageEffectCss(value);
+    assert.doesNotMatch(css, /@import|\burl\(/i, "effects have no separate downloads");
+    const animations = [...css.matchAll(/@keyframes\s+faolla-card-intro-([a-z0-9-]+)\s*\{((?:[^{}]|\{[^{}]*\})*)\}/g)];
+    assert.equal(animations[0]?.[1], value);
+    assert.ok(animations.length <= 3, "at most two decorative planes per effect");
+    if (animations.length > 1) decorated += 1;
+    for (const [, name, frames] of animations.slice(1)) {
+      assert.match(name, new RegExp(`^${value}-decoration-[12]$`));
+      assert.match(frames, /(?:100%|to)\s*\{[^{}]*\bopacity:\s*0(?:[;\s}]|\.0\b)/);
+      assert.match(css, /pointer-events:\s*none/);
+    }
+  }
+  assert.ok(decorated >= 35, "new effects should substantially change the visible scene");
 });
 
 test("duration accepts only discrete safe presets; missing or invalid values keep the original speed", () => {

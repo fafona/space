@@ -12393,7 +12393,7 @@ function getPageBackgroundPatch(source: Block | undefined): PageBackgroundPatch 
   ]);
 
   const ensureSupportBusinessCardShareBundle = useCallback(
-    async (card: MerchantBusinessCardAsset) => {
+    async (card: MerchantBusinessCardAsset, checkedUnavailableShareUrl = "") => {
       const shareInput = buildSupportMerchantCardShareInput(card);
       const cachedBundle = supportSelfCardShareBundleRef.current[card.id];
       const cachedShareUrl = normalizeSupportDetailText(cachedBundle?.shareUrl);
@@ -12444,6 +12444,14 @@ function getPageBackgroundPatch(source: Block | undefined): PageBackgroundPatch 
         return nextBundle;
       }
 
+      const savedShareUrl = buildSupportMerchantCardLink(card);
+      if (savedShareUrl !== checkedUnavailableShareUrl && isSupportShortMerchantCardLink(savedShareUrl) &&
+          (await verifySupportShortMerchantCardLink(savedShareUrl))) {
+        const nextBundle = { shareUrl: savedShareUrl, shareKey: normalizeSupportDetailText(card.shareKey), imageUrl };
+        supportSelfCardShareBundleRef.current[card.id] = nextBundle;
+        return nextBundle;
+      }
+
       if (!shareInput?.targetUrl || !imageUrl) {
         const nextBundle = {
           shareUrl: "",
@@ -12470,6 +12478,7 @@ function getPageBackgroundPatch(source: Block | undefined): PageBackgroundPatch 
               ""
             ).trim(),
             key: shareInput.shareKey,
+            reuseOrCreateOnly: true,
             name: shareInput.name,
             imageUrl,
             detailImageUrl: shareInput.detailImageUrl,
@@ -12540,13 +12549,15 @@ function getPageBackgroundPatch(source: Block | undefined): PageBackgroundPatch 
         isSupportShortMerchantCardLink(builtHref) && (await verifySupportShortMerchantCardLink(builtHref))
           ? normalizeSupportDisplayValue(builtHref)
           : "";
-      if (!cancelled && fallbackHref) {
+      if (cancelled) return;
+      if (fallbackHref) {
         setSupportSelfResolvedCardHref(fallbackHref);
         setSupportSelfResolvedCardId(activeCard.id);
+        return;
       }
-      const shareBundle = await ensureSupportBusinessCardShareBundle(activeCard).catch(() => null);
+      const shareBundle = await ensureSupportBusinessCardShareBundle(activeCard, builtHref).catch(() => null);
       if (cancelled) return;
-      const nextHref = normalizeSupportDisplayValue(shareBundle?.shareUrl) || fallbackHref;
+      const nextHref = normalizeSupportDisplayValue(shareBundle?.shareUrl);
       setSupportSelfResolvedCardHref(nextHref);
       setSupportSelfResolvedCardId(nextHref ? activeCard.id : "");
     })();

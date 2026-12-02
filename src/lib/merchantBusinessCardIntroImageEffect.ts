@@ -1,6 +1,7 @@
 import {
   MERCHANT_BUSINESS_CARD_INTRO_ANIMATION_GROUPS,
   MERCHANT_BUSINESS_CARD_INTRO_ANIMATIONS,
+  MERCHANT_BUSINESS_CARD_INTRO_RICH_ANIMATION_GROUPS,
   type MerchantBusinessCardIntroImageAnimatedEffect,
 } from "./merchantBusinessCardIntroImageAnimationCatalog";
 
@@ -25,6 +26,16 @@ export const MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_DEFAULT_DURATION_MS = 200
 export const MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_MIN_FULLY_VISIBLE_MS = 500;
 // Enabled only after the compatible reader is live and becomes the rollback.
 export const MERCHANT_BUSINESS_CARD_INTRO_EXPANDED_WRITES_ENABLED: boolean = true;
+// First release the richer reader with this switch off, then enable writes
+// once that compatible reader is also the rollback version.
+export const MERCHANT_BUSINESS_CARD_INTRO_RICH_WRITES_ENABLED: boolean = false;
+const RICH_EFFECT_IDS = new Set<string>(MERCHANT_BUSINESS_CARD_INTRO_RICH_ANIMATION_GROUPS.flatMap(
+  ({ effects }) => effects.map(({ id }) => id),
+));
+
+export function isMerchantBusinessCardRichIntroImageEffect(effect: unknown): boolean {
+  return typeof effect === "string" && RICH_EFFECT_IDS.has(effect);
+}
 const LEGACY_DURATION_MS: Partial<Record<MerchantBusinessCardIntroImageAnimatedEffect, number>> = {
   fade: 480, rise: 520, zoom: 560, slide: 510, wipe: 560,
 };
@@ -130,7 +141,9 @@ export function resolveMerchantBusinessCardIntroImageFieldsForWrite(
   const trusted = previous && !hasIntroVideo(previous.videoUrl) && introMediaUrl(previous.imageUrl) === image ? previous : null;
   const priorEffect = trusted?.effect === undefined ? undefined : normalizeMerchantBusinessCardIntroImageEffect(trusted.effect);
   const priorDuration = priorEffect && priorEffect !== "none" ? normalizeMerchantBusinessCardIntroImageEffectDurationMs(trusted?.durationMs) : undefined;
-  const allowExpandedEdit = MERCHANT_BUSINESS_CARD_INTRO_EXPANDED_WRITES_ENABLED && explicitExpandedEdit && !preserveOnly;
+  const canEditStoredPair = MERCHANT_BUSINESS_CARD_INTRO_RICH_WRITES_ENABLED ||
+    (!isMerchantBusinessCardRichIntroImageEffect(effect) && !isMerchantBusinessCardRichIntroImageEffect(priorEffect));
+  const allowExpandedEdit = MERCHANT_BUSINESS_CARD_INTRO_EXPANDED_WRITES_ENABLED && explicitExpandedEdit && !preserveOnly && canEditStoredPair;
   // An old browser may turn an unfamiliar ID into `none` or omit a long preset.
   // Keep the entire trusted pair on the same image, including while rolled back.
   if (!allowExpandedEdit && (isMerchantBusinessCardExpandedIntroImageEffect(priorEffect) ||
@@ -171,19 +184,30 @@ export function resolveMerchantBusinessCardIntroImageEffectDurationForWrite(
 }
 
 const DURATION_CSS = MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_DURATIONS_MS.map(
-  (ms) => `  .faolla-card-intro-img[data-intro-effect-duration-ms="${ms}"] { --faolla-card-intro-duration: ${ms}ms; }`,
+  (ms) => `  .faolla-card-intro-img[data-intro-effect-duration-ms="${ms}"], .faolla-card-intro-decoration[data-intro-effect-duration-ms="${ms}"] { --faolla-card-intro-duration: ${ms}ms; }`,
 ).join("\n");
 
 function renderEffectCss(animations: readonly (typeof MERCHANT_BUSINESS_CARD_INTRO_ANIMATIONS)[number][]) {
-  return `@media (prefers-reduced-motion: no-preference) {\n${DURATION_CSS}\n${animations.map(({ id, animationName, easing, keyframes }) => {
+  return `@media (prefers-reduced-motion: no-preference) {\n${DURATION_CSS}\n${animations.map((animation) => {
+    const { id, animationName, easing, keyframes } = animation;
     const fallbackMs = LEGACY_DURATION_MS[id] ?? MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_DEFAULT_DURATION_MS;
-    return `  .faolla-card-intro-img[data-intro-image-effect="${id}"] { animation: ${animationName} var(--faolla-card-intro-duration, ${fallbackMs}ms) ${easing} both; }\n  ${keyframes}`;
+    const imageCss = `  .faolla-card-intro-img[data-intro-image-effect="${id}"] { animation: ${animationName} var(--faolla-card-intro-duration, ${fallbackMs}ms) ${easing} both; }\n  ${keyframes}`;
+    const layers = "decoration" in animation ? animation.decoration : undefined;
+    if (!layers?.length) return imageCss;
+    const overlay = `.faolla-card-intro-decoration[data-intro-image-effect="${id}"]`;
+    return `${imageCss}\n  ${overlay} { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }\n${
+      layers.slice(0, 2).map((layer, index) => {
+        const name = `${animationName}-decoration-${index + 1}`;
+        return `  ${overlay}::${index === 0 ? "before" : "after"} { content: ""; position: absolute; inset: 0; z-index: 2; opacity: 0; background: ${layer.background};${
+          layer.size ? ` background-size: ${layer.size};` : ""
+        } mix-blend-mode: ${layer.blendMode ?? "screen"}; animation: ${name} var(--faolla-card-intro-duration, ${fallbackMs}ms) ${layer.easing ?? easing} both; }\n  @keyframes ${name} { ${layer.frames} }`;
+      }).join("\n")}`;
   }).join("\n")}\n}`;
 }
 
 // Test the whole allowlist, but send only the selected definition to a visitor.
 // Card-supplied values only select an entry; they never enter CSS syntax.
-export const MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_CSS = renderEffectCss(MERCHANT_BUSINESS_CARD_INTRO_ANIMATIONS);
+export const MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_CSS = /* @__PURE__ */ renderEffectCss(MERCHANT_BUSINESS_CARD_INTRO_ANIMATIONS);
 
 export function merchantBusinessCardIntroImageEffectCss(effect: MerchantBusinessCardIntroImageEffect) {
   const animation = MERCHANT_BUSINESS_CARD_INTRO_ANIMATIONS.find(({ id }) => id === effect);

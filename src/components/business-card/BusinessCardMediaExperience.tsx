@@ -107,8 +107,10 @@ export default function BusinessCardMediaExperience({
   const startIntroImageEffect = useCallback((image: HTMLImageElement) => {
     if (introImageRef.current !== image || introCompletedRef.current || normalizedIntroImageEffect === "none" ||
       !image.complete || !image.naturalWidth || image.hasAttribute("data-intro-image-effect")) return;
+    const decoration = image.nextElementSibling?.matches(".faolla-card-intro-decoration") ? image.nextElementSibling : null;
     if (normalizedIntroImageEffectDurationMs !== undefined) {
       image.setAttribute("data-intro-effect-duration-ms", String(normalizedIntroImageEffectDurationMs));
+      decoration?.setAttribute("data-intro-effect-duration-ms", String(normalizedIntroImageEffectDurationMs));
       if (window.matchMedia?.("(prefers-reduced-motion: no-preference)")?.matches) {
         const now = window.performance.now();
         const minVisibleDelay = normalizedIntroImageEffectDurationMs + MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_MIN_FULLY_VISIBLE_MS;
@@ -121,6 +123,7 @@ export default function BusinessCardMediaExperience({
       }
     }
     image.setAttribute("data-intro-image-effect", normalizedIntroImageEffect);
+    decoration?.setAttribute("data-intro-image-effect", normalizedIntroImageEffect);
   }, [armIntroImageCloseTimer, normalizedIntroImageEffect, normalizedIntroImageEffectDurationMs]);
 
   const attachIntroImage = useCallback((image: HTMLImageElement | null) => {
@@ -264,14 +267,19 @@ export default function BusinessCardMediaExperience({
                 onError={finishIntro}
               />
             ) : null}
-            {normalizedIntroImageEffect !== "none" ? <style>{merchantBusinessCardIntroImageEffectCss(normalizedIntroImageEffect)}</style> : null}
+            {normalizedIntroImageEffect !== "none" ? (
+              <>
+                <span key={JSON.stringify([normalizedIntroImageUrl, normalizedIntroImageEffect, normalizedIntroImageEffectDurationMs]) + ":decoration"} aria-hidden="true" className="faolla-card-intro-decoration" />
+                <style>{merchantBusinessCardIntroImageEffectCss(normalizedIntroImageEffect)}</style>
+              </>
+            ) : null}
             {normalizedIntroMusicUrl ? (
               <audio ref={introMusicRef} src={normalizedIntroMusicUrl} preload="auto" />
             ) : null}
             <button
               type="button"
               onClick={finishIntro}
-              className="absolute right-[max(14px,calc(env(safe-area-inset-right)+14px))] top-[max(14px,calc(env(safe-area-inset-top)+14px))] rounded-full border border-white/30 bg-slate-900/70 px-4 py-2 text-sm text-white shadow-xl backdrop-blur"
+              className="absolute right-[max(14px,calc(env(safe-area-inset-right)+14px))] top-[max(14px,calc(env(safe-area-inset-top)+14px))] z-[3] rounded-full border border-white/30 bg-slate-900/70 px-4 py-2 text-sm text-white shadow-xl backdrop-blur"
             >
               跳过
             </button>
@@ -279,7 +287,7 @@ export default function BusinessCardMediaExperience({
               <button
                 type="button"
                 onClick={() => void playIntroSound()}
-                className="absolute bottom-[max(28px,calc(env(safe-area-inset-bottom)+28px))] left-1/2 -translate-x-1/2 rounded-full border border-white/30 bg-slate-900/75 px-5 py-2.5 text-sm text-white shadow-xl backdrop-blur"
+                className="absolute bottom-[max(28px,calc(env(safe-area-inset-bottom)+28px))] left-1/2 z-[3] -translate-x-1/2 rounded-full border border-white/30 bg-slate-900/75 px-5 py-2.5 text-sm text-white shadow-xl backdrop-blur"
               >
                 开启声音
               </button>

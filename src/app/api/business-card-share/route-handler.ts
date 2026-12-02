@@ -9,6 +9,7 @@ import {
   createMerchantBusinessCardShareKey,
   resolveMerchantBusinessCardShareOrigin,
   buildMerchantBusinessCardShareUrl,
+  MERCHANT_BUSINESS_CARD_SHARE_RECOVERY_VERSION,
   normalizeMerchantBusinessCardSharePayload,
   normalizeMerchantBusinessCardShareContact,
   normalizeMerchantBusinessCardShareAudioUrl,
@@ -20,7 +21,11 @@ import {
   type MerchantBusinessCardSharePayload,
 } from "@/lib/merchantBusinessCardShare";
 import { type MerchantAuthUserSummary } from "@/lib/merchantAuthIdentity";
-import { resolveMerchantBusinessCardIntroImageFieldsForWrite } from "@/lib/merchantBusinessCardIntroImageEffect";
+import {
+  MERCHANT_BUSINESS_CARD_INTRO_RICH_WRITES_ENABLED,
+  isMerchantBusinessCardRichIntroImageEffect,
+  resolveMerchantBusinessCardIntroImageFieldsForWrite,
+} from "@/lib/merchantBusinessCardIntroImageEffect";
 import { readPersonalAccountServiceConfigFromMetadata } from "@/lib/personalAccountServiceConfig";
 import {
   normalizeMerchantBusinessCardContactFieldOrder,
@@ -82,6 +87,7 @@ type BusinessCardShareRequestBody = {
   introImageEffect?: unknown;
   introImageEffectDurationMs?: unknown;
   introImageEffectEditVersion?: unknown;
+  reuseOrCreateOnly?: unknown;
   introMusicUrl?: unknown;
   backgroundMusicUrl?: unknown;
   contactPageSectionOrder?: unknown;
@@ -838,6 +844,11 @@ export async function POST(request: Request) {
   if (actor.kind === "personal" && !actor.allowLinkMode) {
     return jsonError(403, "share_link_mode_not_allowed");
   }
+  const reuseOrCreateOnly = body?.reuseOrCreateOnly === true;
+  if ((body?.reuseOrCreateOnly !== undefined && !reuseOrCreateOnly) ||
+      (reuseOrCreateOnly && body?.introImageEffectEditVersion !== undefined)) {
+    return jsonError(400, "invalid_share_write_intent");
+  }
 
   const shareKey = normalizeMerchantBusinessCardShareKey(normalizeText(body?.key)) || createShareKey(body);
   const name = normalizeText(body?.name).slice(0, 80);
@@ -951,11 +962,23 @@ export async function POST(request: Request) {
       preferredOrigin: request.url,
     }));
 
-  if (existingManifest && existingOwnerMerchantId && !canActorManageShare(actor, existingOwnerMerchantId)) {
+  if ((existingManifest || reuseOrCreateOnly) && existingOwnerMerchantId &&
+      !canActorManageShare(actor, existingOwnerMerchantId)) {
     return jsonError(403, "share_forbidden", { shareKey });
   }
-  if (existingManifest && !existingOwnerMerchantId && actor.kind !== "super-admin") {
+  if (existingManifest && !existingOwnerMerchantId && (actor.kind !== "super-admin" || reuseOrCreateOnly)) {
     return jsonError(403, "share_owner_not_found", { shareKey });
+  }
+  if (reuseOrCreateOnly && existingManifest) {
+    // Sharing a card in a conversation is not an edit. Return the existing
+    // owner's canonical link without republishing the caller's card snapshot.
+    return NextResponse.json({
+      ok: true,
+      shareKey,
+      shareUrl: buildMerchantBusinessCardShareUrl({
+        origin: request.url, shareKey, targetUrl: existingManifest.targetUrl,
+      }),
+    });
   }
 
   // The client marker only selects new edit semantics after the owner check.
@@ -965,6 +988,12 @@ export async function POST(request: Request) {
   );
   if (body?.introImageEffectEditVersion === 2 && !explicitExpandedEdit) {
     return jsonError(403, "share_intro_edit_forbidden");
+  }
+  if (explicitExpandedEdit && !MERCHANT_BUSINESS_CARD_INTRO_RICH_WRITES_ENABLED && (
+    isMerchantBusinessCardRichIntroImageEffect(normalizedPayload?.introImageEffect) ||
+    isMerchantBusinessCardRichIntroImageEffect(existingManifest?.introImageEffect)
+  )) {
+    return jsonError(409, "share_rich_intro_edit_unavailable");
   }
   if (explicitExpandedEdit && (!normalizedPayload || body?.introImageEffect !== (normalizedPayload.introImageEffect ?? "none") ||
       (body?.introImageEffectDurationMs ?? null) !== (normalizedPayload.introImageEffectDurationMs ?? null))) {
@@ -1004,7 +1033,7 @@ export async function POST(request: Request) {
       : {}),
     ...resolveBusinessCardSharePollManifestFields(body, existingManifest),
     ...resolveBusinessCardShareContactActionManifestFields(body, existingManifest),
-    updatedAt: new Date().toISOString(),
+    updatedAt: reuseOrCreateOnly ? MERCHANT_BUSINESS_CARD_SHARE_RECOVERY_VERSION : new Date().toISOString(),
     targetUrl,
     ...(imageWidth ? { imageWidth } : {}),
     ...(imageHeight ? { imageHeight } : {}),
@@ -1016,7 +1045,7 @@ export async function POST(request: Request) {
 
   const blob = createJsonBlob(payload);
   const revocationKeyObjectPath = buildMerchantBusinessCardShareRevocationByKeyObjectPath(shareKey);
-  if (revocationKeyObjectPath) {
+  if (!reuseOrCreateOnly && revocationKeyObjectPath) {
     await supabase.storage.from(PRIMARY_SHARE_BUCKET).remove([revocationKeyObjectPath]).catch(() => null);
   }
 
@@ -1024,7 +1053,7 @@ export async function POST(request: Request) {
     const uploaded = await supabase.storage.from(bucket).upload(objectPath, blob, {
       contentType: "application/json; charset=utf-8",
       cacheControl: "31536000",
-      upsert: true,
+      upsert: !reuseOrCreateOnly,
     });
     if (uploaded.error) {
       throw {
@@ -1035,7 +1064,11 @@ export async function POST(request: Request) {
     return { bucket };
   };
 
-  const uploadPromises = BUCKET_CANDIDATES.map((bucket) => uploadManifestToBucket(bucket));
+  // A chat may create a missing manifest in the canonical bucket, but a
+  // concurrent save or revocation must not turn it into an update or a
+  // competing record in another bucket. The editor retains its normal policy.
+  const uploadBuckets = reuseOrCreateOnly ? [PRIMARY_SHARE_BUCKET] : BUCKET_CANDIDATES;
+  const uploadPromises = uploadBuckets.map((bucket) => uploadManifestToBucket(bucket));
   let firstUploadedBucket = "";
   let failedBuckets: Array<{ bucket: string; message: string }> = [];
   try {

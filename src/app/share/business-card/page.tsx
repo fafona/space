@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
+import Script from "next/script";
 import ServiceMaintenancePage from "@/components/ServiceMaintenancePage";
 import PollBlock from "@/components/blocks/PollBlock";
 import { SignedPublicTrafficProvider } from "@/components/PublicTrafficProvider";
@@ -13,9 +14,11 @@ import {
   buildMerchantBusinessCardShareDescription,
   buildMerchantBusinessCardShareTitle,
   buildMerchantBusinessCardShareUrl,
+  mergeMerchantBusinessCardSharePollFallback,
   normalizeMerchantBusinessCardShareKey,
   readMerchantBusinessCardShareKey,
   resolveMerchantBusinessCardSharePayload,
+  type MerchantBusinessCardSharePayload,
 } from "@/lib/merchantBusinessCardShare";
 import { normalizeMerchantBusinessCardContactSectionOrder } from "@/lib/merchantBusinessCards";
 import { collectPublishedPollBlocks, findPublishedPollConfig } from "@/lib/merchantPolls";
@@ -35,15 +38,78 @@ function looksLikeMobileRequest(requestHeaders: Headers) {
   return /android|iphone|ipad|ipod|mobile|micromessenger|wechat/i.test(userAgent);
 }
 
+async function loadSharePageContactPresentation(
+  payload: MerchantBusinessCardSharePayload,
+  shareKey: string,
+  origin: string,
+) {
+  const ownerId = payload.ownerMerchantId;
+  const needsOwnedSnapshot = Boolean(
+    ownerId && shareKey &&
+      (payload.showContactPoll === undefined ||
+        payload.showContactSaveButton === undefined ||
+        payload.showContactWebsiteButton === undefined),
+  );
+  const [snapshotSite, storedPollPayload] = await Promise.all([
+    needsOwnedSnapshot
+      ? loadCurrentMerchantSnapshotSiteBySiteId(ownerId).catch(() => null)
+      : Promise.resolve(null),
+    payload.showContactPoll && payload.contactPagePollId && ownerId
+      ? fetchPublishedSiteBlocksFromSupabase(ownerId).catch(() => null)
+      : Promise.resolve(null),
+  ]);
+  // Only an authoritative keyed payload can borrow its own card's fields.
+  // Never publish the inferred presentation back to the public manifest.
+  const snapshotCard = shareKey && ownerId && snapshotSite?.id === ownerId
+    ? snapshotSite.businessCards?.find((card) =>
+        normalizeMerchantBusinessCardShareKey(card.shareKey) === shareKey,
+      )
+    : undefined;
+  const presentation = snapshotCard
+    ? mergeMerchantBusinessCardSharePollFallback(payload, {
+        name: payload.name,
+        targetUrl: payload.targetUrl,
+        showContactPoll: snapshotCard.showContactPoll,
+        contactPagePollId: snapshotCard.contactPagePollId,
+        contactPagePollBlockId: snapshotCard.contactPagePollBlockId,
+        contactPageSectionOrder: snapshotCard.contactPageSectionOrder,
+        showContactSaveButton: snapshotCard.showContactSaveButton,
+        showContactWebsiteButton: snapshotCard.showContactWebsiteButton,
+      }, origin) ?? payload
+    : payload;
+  const publishedPollPayload =
+    payload.showContactPoll === undefined && presentation.showContactPoll && presentation.contactPagePollId && ownerId
+      ? await fetchPublishedSiteBlocksFromSupabase(ownerId).catch(() => null)
+      : storedPollPayload;
+  return { presentation, publishedPollPayload, snapshotSite };
+}
+
+function renderCopyableContactValue(value: string, label?: string) {
+  return (
+    <div className="flex min-w-0 items-center gap-1">
+      {label ? <span className="max-w-[55%] shrink-0 truncate">{label}:</span> : null}
+      <button
+        type="button"
+        className="min-w-0 cursor-pointer select-none truncate text-start focus-visible:outline focus-visible:outline-blue-500"
+        style={{ WebkitTouchCallout: "none" }}
+        title={value}
+        data-contact-copy={value}
+      >
+        {value}
+      </button>
+    </div>
+  );
+}
+
 function renderContactSummary(payload: NonNullable<Awaited<ReturnType<typeof resolveMerchantBusinessCardSharePayload>>>) {
   const primaryRows = [
-    payload.contact?.title || "",
-    payload.contact?.displayName || "",
-    payload.contact?.phone || "",
-    payload.contact?.phones?.filter(Boolean).join(" / ") || "",
-    payload.contact?.email || "",
-    payload.contact?.address || "",
-  ].filter(Boolean);
+    { text: payload.contact?.title },
+    { text: payload.contact?.displayName },
+    { text: payload.contact?.phone, copy: true },
+    { text: payload.contact?.phones?.filter(Boolean).join(" / "), copy: true },
+    { text: payload.contact?.email, copy: true },
+    { text: payload.contact?.address, copy: true },
+  ].filter(({ text }) => Boolean(text));
   const invoiceRows = [
     payload.contact?.invoiceName ? `开票名称: ${payload.contact.invoiceName}` : "",
     payload.contact?.invoiceTaxNumber ? `税号: ${payload.contact.invoiceTaxNumber}` : "",
@@ -52,15 +118,20 @@ function renderContactSummary(payload: NonNullable<Awaited<ReturnType<typeof res
   const extraRows = (payload.contact?.note || "")
     .split("\n")
     .map((row) => row.trim())
-    .filter(Boolean);
+    .filter(Boolean)
+    .map((text) => {
+      const field = text.match(/^(电话|工作\d*|邮箱|地址|微信|WhatsApp|Twitter|微博|Telegram|LinkedIn|Discord|Facebook|Instagram|TikTok|抖音|小红书)\s*[:：]\s*(.+)$/iu);
+      return { text, label: field?.[1], value: field?.[2] };
+    });
   const customRows = (payload.contact?.customLinks ?? [])
     .map((item, index) => {
       const label = String(item.label || `自定义${index + 1}`).trim();
       const value = String(item.displayText || item.url || "").trim();
-      return value ? `${label}: ${value}` : "";
+      return { text: value ? `${label}: ${value}` : "", value, label };
     })
-    .filter(Boolean);
-  const mergedExtraRows = [...invoiceRows, ...extraRows, ...customRows].filter((row, index, rows) => rows.indexOf(row) === index);
+    .filter(({ text }) => Boolean(text));
+  const mergedExtraRows = [...invoiceRows.map((text) => ({ text, value: undefined, label: undefined })), ...extraRows, ...customRows]
+    .filter(({ text }, index, rows) => rows.findIndex((row) => row.text === text) === index);
 
   if (primaryRows.length === 0 && mergedExtraRows.length === 0) return null;
 
@@ -70,20 +141,21 @@ function renderContactSummary(payload: NonNullable<Awaited<ReturnType<typeof res
       data-no-translate="1"
       translate="no"
     >
+      <Script src="/contact-card-assets/value-copy.v1.js" strategy="afterInteractive" />
       <div className="space-y-4 text-slate-800">
         {primaryRows.map((row, index) => (
           <div
-            key={`${index}-${row}`}
+            key={`${index}-${row.text}`}
             className={index < 2 ? "text-[15px] font-medium leading-7 text-slate-900" : "text-sm leading-7 text-slate-700"}
           >
-            {row}
+            {row.copy && row.text ? renderCopyableContactValue(row.text) : row.text}
           </div>
         ))}
 
         {mergedExtraRows.length > 0 ? (
           <div className="grid gap-x-6 gap-y-2 pt-1 text-sm leading-7 text-slate-700 sm:grid-cols-2">
-            {mergedExtraRows.map((row) => (
-              <div key={row}>{row}</div>
+            {mergedExtraRows.map(({ text, value, label }) => (
+              <div key={text} className="min-w-0">{value ? renderCopyableContactValue(value, label) : text}</div>
             ))}
           </div>
         ) : null}
@@ -197,22 +269,6 @@ export default async function ShareBusinessCardPage({ searchParams }: ShareBusin
   const resolvedSearchParams = await searchParams;
   const shareKey = readMerchantBusinessCardShareKey(resolvedSearchParams);
   const payload = await resolveMerchantBusinessCardSharePayload(resolvedSearchParams, origin);
-  const shouldLoadSnapshotCard = Boolean(
-    payload?.ownerMerchantId &&
-      shareKey &&
-      (payload.showContactSaveButton === undefined || payload.showContactWebsiteButton === undefined),
-  );
-  const [serviceState, publishedPollPayload, snapshotSite] = payload
-    ? await Promise.all([
-        loadPublishedMerchantServiceStateByTargetUrl(payload.targetUrl).catch(() => null),
-        payload.showContactPoll && payload.contactPagePollId && payload.ownerMerchantId
-          ? fetchPublishedSiteBlocksFromSupabase(payload.ownerMerchantId).catch(() => null)
-          : Promise.resolve(null),
-        shouldLoadSnapshotCard
-          ? loadCurrentMerchantSnapshotSiteBySiteId(payload.ownerMerchantId).catch(() => null)
-          : Promise.resolve(null),
-      ])
-    : [null, null, null];
   const isMobileRequest = looksLikeMobileRequest(requestHeaders);
 
   if (!payload) {
@@ -226,6 +282,10 @@ export default async function ShareBusinessCardPage({ searchParams }: ShareBusin
     );
   }
 
+  const [serviceState, { presentation, publishedPollPayload, snapshotSite }] = await Promise.all([
+    loadPublishedMerchantServiceStateByTargetUrl(payload.targetUrl).catch(() => null),
+    loadSharePageContactPresentation(payload, shareKey, origin),
+  ]);
   if (serviceState?.maintenance) {
     return (
       <ServiceMaintenancePage
@@ -237,13 +297,8 @@ export default async function ShareBusinessCardPage({ searchParams }: ShareBusin
   }
 
   const title = buildMerchantBusinessCardShareTitle(payload.name);
-  const snapshotCard = snapshotSite?.businessCards?.find(
-    (card) => normalizeMerchantBusinessCardShareKey(card.shareKey) === shareKey,
-  );
-  const showContactSaveButton =
-    payload.showContactSaveButton ?? snapshotCard?.showContactSaveButton ?? true;
-  const showContactWebsiteButton =
-    payload.showContactWebsiteButton ?? snapshotCard?.showContactWebsiteButton ?? true;
+  const showContactSaveButton = presentation.showContactSaveButton ?? true;
+  const showContactWebsiteButton = presentation.showContactWebsiteButton ?? true;
   const contactUrl =
     (shareKey
       ? buildMerchantBusinessCardContactDownloadUrl({
@@ -260,7 +315,7 @@ export default async function ShareBusinessCardPage({ searchParams }: ShareBusin
       targetUrl: payload.targetUrl,
       contact: payload.contact,
     });
-  const contactSections = normalizeMerchantBusinessCardContactSectionOrder(payload.contactPageSectionOrder);
+  const contactSections = normalizeMerchantBusinessCardContactSectionOrder(presentation.contactPageSectionOrder);
   const contactImageSection = payload.detailImageUrl ? (
     <div
       className="overflow-hidden rounded-[28px] border border-slate-200 bg-slate-50 shadow-[0_16px_42px_rgba(15,23,42,.08)]"
@@ -276,11 +331,11 @@ export default async function ShareBusinessCardPage({ searchParams }: ShareBusin
   ) : null;
   const contactSummarySection = renderContactSummary(payload);
   const selectedPollMatch =
-    payload.showContactPoll && payload.contactPagePollId && publishedPollPayload?.blocks
+    presentation.showContactPoll && presentation.contactPagePollId && publishedPollPayload?.blocks
       ? findPublishedPollConfig(
           publishedPollPayload.blocks,
-          payload.contactPagePollId,
-          payload.contactPagePollBlockId,
+          presentation.contactPagePollId,
+          presentation.contactPagePollBlockId,
         )
       : null;
   const selectedPollBlock = selectedPollMatch

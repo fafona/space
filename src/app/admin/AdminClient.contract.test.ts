@@ -145,6 +145,85 @@ async function readBusinessCardChangeHandler() {
   return { source, handler: source.slice(start, end) };
 }
 
+test("merchant and personal conversation reuse a saved contact link and only request creation for a missing link", async () => {
+  for (const [file, name, merchant] of [
+    [sourceUrl, "ensureSupportBusinessCardShareBundle", true],
+    [new URL("../me/page.tsx", import.meta.url), "ensurePersonalBusinessCardShareBundle", false],
+  ] as const) {
+    const source = await readFile(file, "utf8");
+    const parsed = ts.createSourceFile(file.pathname, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    let handler: ts.ArrowFunction | ts.FunctionDeclaration | undefined;
+    const visit = (node: ts.Node) => {
+      if (ts.isVariableDeclaration(node) && node.name.getText(parsed) === name && node.initializer &&
+          ts.isCallExpression(node.initializer) && ts.isArrowFunction(node.initializer.arguments[0])) {
+        handler = node.initializer.arguments[0];
+      }
+      if (ts.isFunctionDeclaration(node) && node.name?.text === name) handler = node;
+      ts.forEachChild(node, visit);
+    };
+    visit(parsed);
+    assert.ok(handler, name);
+    const executable = ts.transpileModule(`(${handler.getText(parsed)});`, {
+      compilerOptions: { target: ts.ScriptTarget.ES2022 },
+    }).outputText;
+    const existingLink = "https://example.test/card/existing";
+    const createdLink = "https://example.test/card/created";
+    const imageUrl = "https://example.test/card.png";
+    const normalizeText = (value: string | null | undefined) => value?.trim() ?? "";
+    for (const scenario of merchant ? ["saved", "no-key", "unavailable"] : ["saved", "no-key"]) {
+      const posts: Record<string, unknown>[] = [];
+      const checked: string[] = [];
+      const card = { id: "fixture", mode: "link", shareKey: scenario === "no-key" ? "" : "existing", imageUrl };
+      const buildShareInput = () => ({ ...card, targetUrl: "https://example.test/", introImageEffect: "none" });
+      const buildShareUrl = () => card.shareKey ? existingLink : "https://example.test/share/business-card";
+      const post = async (endpoint: string, init: RequestInit) => {
+        assert.equal(endpoint, "/api/business-card-share");
+        assert.equal(init.method, "POST");
+        posts.push(JSON.parse(String(init.body)));
+        return { json: async () => ({ shareKey: "created", shareUrl: createdLink }) };
+      };
+      const run = runInNewContext(executable, {
+        supportSelfCardShareBundleRef: { current: {} },
+        normalizeSupportDetailText: normalizeText,
+        normalizeConversationDetailText: normalizeText,
+        normalizePublicAssetUrl: normalizeText,
+        getSupportPreferredBusinessCardPreviewUrl: () => imageUrl,
+        isSupportImageAssetUrl: () => true,
+        isSupportShortMerchantCardLink: (url: string) => url.startsWith("https://example.test/card/"),
+        verifySupportShortMerchantCardLink: async (url: string) => {
+          checked.push(url);
+          return url !== existingLink || scenario !== "unavailable";
+        },
+        buildSupportMerchantCardShareInput: buildShareInput,
+        buildConversationMerchantCardShareInput: buildShareInput,
+        buildSupportMerchantCardLink: buildShareUrl,
+        buildConversationMerchantCardLink: buildShareUrl,
+        requestMerchantChatWithSessionRecovery: post,
+        editingSiteId: "10000000",
+        fetch: post,
+      }) as (asset: typeof card, checkedUnavailableShareUrl?: string) => Promise<{ shareUrl: string; imageUrl: string }>;
+      // The merchant mount already checked an unavailable saved link; reuse that
+      // result rather than making a second public verification request.
+      const bundle = await run(card, scenario === "unavailable" ? existingLink : undefined);
+      assert.equal(bundle.imageUrl, imageUrl, `${name}: ${scenario}`);
+      if (scenario === "saved") {
+        assert.equal(bundle.shareUrl, existingLink);
+        assert.deepEqual(posts, [], `${name} must not POST stale effect data for a saved link`);
+        assert.deepEqual(checked, merchant ? [existingLink] : []);
+      } else {
+        assert.equal(bundle.shareUrl, createdLink);
+        assert.equal(posts.length, 1);
+        assert.equal(posts[0].reuseOrCreateOnly, true);
+        assert.equal(posts[0].key, card.shareKey);
+        assert.deepEqual(checked, merchant ? [createdLink] : []);
+      }
+    }
+    if (merchant) {
+      assert.match(source, /if \(fallbackHref\) \{\s*setSupportSelfResolvedCardHref\(fallbackHref\);\s*setSupportSelfResolvedCardId\(activeCard.id\);\s*return;\s*\}\s*const shareBundle = await ensureSupportBusinessCardShareBundle\(activeCard, builtHref\)/);
+    }
+  }
+});
+
 test("business-card logging compares the persisted current site and skips no-op writes", async () => {
   const { handler } = await readBusinessCardChangeHandler();
   const noOpGuard = handler.indexOf(

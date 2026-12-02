@@ -1,15 +1,19 @@
+import { MERCHANT_BUSINESS_CARD_INTRO_ATMOSPHERE_GROUPS } from "./merchantBusinessCardIntroImageAtmosphereCatalog";
+import type { MerchantBusinessCardIntroImageDecorationLayer } from "./merchantBusinessCardIntroImageDecoration";
+
 /** One-shot motion presets. Only literal catalog entries are used to generate CSS. */
 function entrance<const Id extends string, const Label extends string>(
   id: Id,
   label: Label,
   easing: string,
   frames: string,
+  decoration?: readonly MerchantBusinessCardIntroImageDecorationLayer[],
 ) {
   const animationName = `faolla-card-intro-${id}` as const;
-  return { id, label, animationName, easing, keyframes: `@keyframes ${animationName} { ${frames} }` } as const;
+  return { id, label, animationName, easing, keyframes: `@keyframes ${animationName} { ${frames} }`, decoration } as const;
 }
 
-export const MERCHANT_BUSINESS_CARD_INTRO_ANIMATION_GROUPS = [
+const ORIGINAL_ANIMATION_GROUPS = [
   {
     id: "classic",
     label: "经典入场",
@@ -159,6 +163,184 @@ export const MERCHANT_BUSINESS_CARD_INTRO_ANIMATION_GROUPS = [
         "0% { opacity: .16; clip-path: inset(3% round 4%); transform: perspective(740px) translate(12%, -6%) rotateZ(9deg) rotateX(32deg) scale(.78); } 53% { opacity: .9; clip-path: inset(1% round 2%); transform: perspective(740px) translate(-1%, 1%) rotateZ(-3deg) rotateX(13deg) scale(.97); } 78% { opacity: 1; clip-path: inset(0 round 0); transform: perspective(740px) translate(0, 0) rotateZ(1deg) rotateX(-4deg) scale(1.012); } 100% { opacity: 1; clip-path: inset(0 round 0); transform: perspective(740px) translate(0, 0) rotateZ(0) rotateX(0) scale(1); }"),
     ],
   },
+] as const;
+
+export const MERCHANT_BUSINESS_CARD_INTRO_RICH_ANIMATION_GROUPS = [
+  {
+    id: "neon-field",
+    label: "霓虹与光场",
+    effects: [
+      entrance("spectrum-beam", "彩棱折光", "cubic-bezier(.2,.65,.25,1)",
+        "0% { opacity: .14; filter: saturate(.35); transform: scale(1.13) skewY(-6deg); } 55% { opacity: .9; filter: saturate(1.23); transform: scale(1.03) skewY(1deg); } 100% { opacity: 1; filter: saturate(1); transform: scale(1) skewY(0); }", [{
+          background: "linear-gradient(116deg, transparent 26%, #723bff 41%, #e240ff 46%, #ffbc66 50%, #56f1e8 55%, #5b7df8 61%, transparent 76%)",
+          frames: "0% { opacity: 0; transform: translate(-78%, 23%) scale(1.4); } 24% { opacity: .56; } 60% { opacity: .49; } 100% { opacity: 0; transform: translate(82%, -21%) scale(1.28); }",
+          blendMode: "screen",
+        }]),
+      entrance("neon-crossing", "双霓虹交汇", "cubic-bezier(.21,.56,.27,1)",
+        "0% { opacity: .2; clip-path: polygon(0 28%, 42% 42%, 71% 71%, 0 62%); transform: scale(.99) rotate(5deg); } 55% { opacity: .94; clip-path: polygon(0 3%, 81% 0, 100% 100%, 0 96%); transform: scale(1.035) rotate(-1deg); } 100% { opacity: 1; clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%); transform: scale(1) rotate(0); }", [{
+          background: "linear-gradient(36deg, transparent 44%, #10c9ff55 47%, #38e8ff 50%, #10c9ff55 53%, transparent 57%)",
+          frames: "0% { opacity: 0; transform: translateY(60%); } 32% { opacity: .56; } 58% { opacity: .48; } 100% { opacity: 0; transform: translateY(-57%); }",
+          blendMode: "screen",
+        }, {
+          background: "linear-gradient(-38deg, transparent 44%, #ff1ca855 47%, #ff84d6 50%, #ff1ca855 53%, transparent 57%)",
+          frames: "0% { opacity: 0; transform: translateX(62%); } 38% { opacity: .5; } 62% { opacity: .42; } 100% { opacity: 0; transform: translateX(-58%); }",
+          blendMode: "screen",
+        }]),
+      entrance("violet-portal", "紫光传送门", "cubic-bezier(.24,.58,.28,1)",
+        "0% { opacity: .3; clip-path: ellipse(4% 19% at 51% 48%); transform: rotate(-17deg) scale(1.22); } 52% { opacity: .98; clip-path: ellipse(53% 61% at 51% 49%); transform: rotate(4deg) scale(1.06); } 100% { opacity: 1; clip-path: ellipse(80% 80% at 50% 50%); transform: rotate(0) scale(1); }", [{
+          background: "radial-gradient(ellipse at center, transparent 12%, #32165f55 18%, #d2bcff 25%, #8a45ff99 28%, transparent 37%, #6f44ff66 45%, transparent 51%)",
+          frames: "0% { opacity: 0; transform: scale(.24, .7) rotate(-22deg); } 24% { opacity: .63; } 55% { opacity: .56; } 100% { opacity: 0; transform: scale(2.35) rotate(18deg); }",
+          blendMode: "screen",
+        }]),
+      entrance("light-rail", "光轨疾驰", "cubic-bezier(.14,.66,.23,1)",
+        "0% { opacity: .39; filter: blur(7px) contrast(1.14); transform: translate(-15%, 6%) scale(1.37, .98); } 45% { opacity: .92; filter: blur(3px) contrast(1.05); transform: translate(3%, -1%) scale(1.07, 1.015); } 74% { opacity: 1; filter: blur(0) contrast(1); transform: translate(-.5%, 0) scale(1.016, 1); } 100% { opacity: 1; filter: blur(0) contrast(1); transform: translate(0, 0) scale(1, 1); }", [{
+          background: "repeating-linear-gradient(169deg, transparent 0 12%, #5ee4ff72 12.6%, transparent 13.3% 18%, #d4fffc 18.4%, transparent 18.8% 29%)",
+          frames: "0% { opacity: 0; transform: translate(-65%, 15%) scaleX(1.8); } 27% { opacity: .48; } 55% { opacity: .2; } 100% { opacity: 0; transform: translate(81%, -16%) scaleX(1.27); }",
+          blendMode: "screen",
+        }]),
+      entrance("theatre-spot", "舞台追光", "ease-in-out",
+        "0% { opacity: .2; filter: brightness(.57) sepia(.35); transform: scale(1.04); } 58% { opacity: .88; filter: brightness(.87) sepia(.14); transform: scale(1.02); } 100% { opacity: 1; filter: brightness(1) sepia(0); transform: scale(1); }", [{
+          background: "radial-gradient(ellipse at center, #fff4bdab 0%, #ffc55b66 15%, transparent 58%)",
+          frames: "0% { opacity: 0; transform: translate(-56%, -30%) scale(.67); } 24% { opacity: .62; transform: translate(18%, -17%) scale(.92); } 57% { opacity: .59; transform: translate(-5%, 12%) scale(1.02); } 100% { opacity: 0; transform: translate(31%, 28%) scale(1.23); }",
+          blendMode: "screen",
+        }]),
+      entrance("sunset-leak", "日落漏光", "ease-out",
+        "0% { opacity: .24; filter: brightness(.9) sepia(.6) blur(4px); } 43% { opacity: .82; filter: brightness(1.08) sepia(.22) blur(1.8px); } 100% { opacity: 1; filter: brightness(1) sepia(0) blur(0); }", [{
+          background: "radial-gradient(ellipse at 16% 57%, #fff8cca8 2%, #ffa44b92 14%, #ff5f5077 22%, transparent 50%), linear-gradient(103deg, transparent 9%, #ffb26a66 28%, #ff5d6444 37%, transparent 52%)",
+          frames: "0% { opacity: 0; transform: translateX(-24%) scale(1.3); } 27% { opacity: .67; transform: translateX(1%) scale(1.14); } 57% { opacity: .49; transform: translateX(8%) scale(1); } 100% { opacity: 0; transform: translateX(26%) scale(1.05); }",
+          blendMode: "screen",
+        }]),
+      entrance("laser-matrix", "激光方阵", "cubic-bezier(.26,.65,.25,1)",
+        "0% { opacity: .16; filter: contrast(1.35) saturate(.54); transform: perspective(570px) translateY(10%) rotateX(28deg) scale(.8); } 48% { opacity: .85; filter: contrast(1.12) saturate(1.14); transform: perspective(570px) translateY(-3%) rotateX(-7deg) scale(1.04); } 100% { opacity: 1; filter: contrast(1) saturate(1); transform: perspective(570px) translateY(0) rotateX(0) scale(1); }", [{
+          background: "linear-gradient(#35ffbc60 1px, transparent 2px), linear-gradient(90deg, #35ffbc60 1px, transparent 2px), radial-gradient(ellipse at 50% 73%, #25fba254, transparent 72%)",
+          size: "11% 11%, 11% 11%, 100% 100%",
+          frames: "0% { opacity: 0; transform: perspective(460px) rotateX(58deg) translateY(30%) scale(1.6); } 34% { opacity: .65; } 65% { opacity: .42; } 100% { opacity: 0; transform: perspective(460px) rotateX(0) translateY(-14%) scale(1.05); }",
+          blendMode: "screen",
+        }]),
+      entrance("aurora-ribbon", "极光丝带", "ease-in-out",
+        "0% { opacity: .14; transform: translateY(5%) scale(1.025); filter: hue-rotate(-48deg) saturate(.58); } 54% { opacity: .86; transform: translateY(-1.5%) scale(1.012); filter: hue-rotate(19deg) saturate(1.29); } 100% { opacity: 1; transform: translateY(0) scale(1); filter: hue-rotate(0) saturate(1); }", [{
+          background: "radial-gradient(ellipse at 21% 37%, #5effcbb5, transparent 42%), radial-gradient(ellipse at 52% 56%, #4ca9ffa8, transparent 48%), radial-gradient(ellipse at 82% 66%, #bd6cff9c, transparent 48%)",
+          frames: "0% { opacity: 0; transform: translate(-26%, 54%) skewX(26deg) rotate(-13deg); } 27% { opacity: .54; transform: translate(4%, 9%) skewX(-14deg) rotate(2deg); } 57% { opacity: .49; transform: translate(-8%, -12%) skewX(9deg) rotate(-5deg); } 100% { opacity: 0; transform: translate(38%, -43%) skewX(-20deg) rotate(14deg); }",
+          blendMode: "screen",
+        }]),
+    ],
+  },
+  {
+    id: "digital-glitch",
+    label: "数字故障",
+    effects: [
+      entrance("rgb-offset", "三色错位", "cubic-bezier(.21,.58,.25,1)",
+        "0% { opacity: .55; filter: drop-shadow(-8px 0 #f05c95) drop-shadow(8px 0 #3bd7ff); transform: translateX(9%) skewX(-12deg) scale(.98); } 26% { opacity: .78; filter: drop-shadow(7px 0 #f05c95) drop-shadow(-6px 0 #3bd7ff); transform: translateX(-4%) skewX(6deg) scale(1.045); } 67% { opacity: .97; filter: drop-shadow(-2px 0 #f05c95a6) drop-shadow(2px 0 #3bd7ffa6); transform: translateX(1%) skewX(-1deg) scale(1.008); } 100% { opacity: 1; filter: drop-shadow(0 0 #f05c9500) drop-shadow(0 0 #3bd7ff00); transform: translateX(0) skewX(0) scale(1); }", [{
+          background: "linear-gradient(90deg, #fe3f9111, #ff3f8888 19%, transparent 45%, #00b3e780 80%, #00d9f611)",
+          frames: "0% { opacity: 0; transform: translateX(-14%); } 30% { opacity: .53; transform: translateX(11%); } 64% { opacity: .28; transform: translateX(-3%); } 100% { opacity: 0; transform: translateX(0); }",
+          blendMode: "screen",
+        }]),
+      entrance("raster-scan", "栅格扫描", "cubic-bezier(.3,.57,.29,1)",
+        "0% { opacity: .68; filter: saturate(.5); clip-path: inset(0 0 98% 0); } 49% { opacity: .9; filter: saturate(.84); clip-path: inset(0 0 47% 0); } 100% { opacity: 1; filter: saturate(1); clip-path: inset(0); }", [{
+          background: "linear-gradient(to bottom, transparent 38%, #23ffbf31 44%, #64ffdebf 48%, #9dffec88 50%, transparent 65%), repeating-linear-gradient(to bottom, transparent 0 8px, #24ffb731 8px 9px)",
+          frames: "0% { opacity: 0; transform: translateY(-63%); } 20% { opacity: .53; } 75% { opacity: .55; } 100% { opacity: 0; transform: translateY(68%); }",
+          blendMode: "screen",
+        }]),
+      entrance("pixel-reassemble", "像素拼装", "steps(5, end)",
+        "0% { opacity: .4; filter: blur(7px) contrast(1.35); clip-path: polygon(0 0, 20% 0, 20% 20%, 39% 20%, 39% 37%, 56% 37%, 56% 55%, 100% 55%, 100% 100%, 0 100%); } 46% { opacity: .75; filter: blur(3px) contrast(1.16); clip-path: polygon(0 0, 54% 0, 54% 11%, 65% 11%, 65% 18%, 79% 18%, 79% 26%, 100% 26%, 100% 100%, 0 100%); } 100% { opacity: 1; filter: blur(0) contrast(1); clip-path: polygon(0 0, 54% 0, 54% 0, 65% 0, 65% 0, 79% 0, 79% 0, 100% 0, 100% 100%, 0 100%); }", [{
+          background: "conic-gradient(#2f56d368 25%, #dccbffb5 0 50%, #6253c39c 0 75%, transparent 0)",
+          size: "17% 13%",
+          frames: "0% { opacity: 0; transform: scale(1.38); } 19% { opacity: .43; } 59% { opacity: .31; transform: scale(1.07); } 100% { opacity: 0; transform: scale(1); }",
+          blendMode: "screen",
+        }]),
+      entrance("packet-recovery", "数据丢帧", "linear",
+        "0% { opacity: .54; clip-path: inset(13% 22% 47% 16%); transform: translate(-13%, 7%) scale(1.16); } 24% { opacity: .59; clip-path: inset(13% 22% 47% 16%); transform: translate(-13%, 7%) scale(1.16); } 26% { opacity: .7; clip-path: inset(40% 4% 15% 13%); transform: translate(10%, -5%) scale(1.09); } 47% { opacity: .77; clip-path: inset(40% 4% 15% 13%); transform: translate(10%, -5%) scale(1.09); } 50% { opacity: .86; clip-path: inset(6% 3% 9% 6%); transform: translate(-3%, 1%) scale(1.03); } 100% { opacity: 1; clip-path: inset(0); transform: translate(0, 0) scale(1); }", [{
+          background: "linear-gradient(0deg, transparent 0 12%, #a693ed75 12% 15%, transparent 15% 32%, #48d8db66 32% 38%, transparent 38% 63%, #e88bff64 63% 65%, transparent 65% 88%, #9be0f360 88% 93%, transparent 93%)",
+          frames: "0% { opacity: 0; transform: translateY(-6%); } 23% { opacity: .41; transform: translateY(4%); } 48% { opacity: .34; transform: translateY(-3%); } 100% { opacity: 0; transform: translateY(1%); }",
+          blendMode: "screen",
+        }]),
+      entrance("binary-lock", "数字双门", "cubic-bezier(.28,.65,.27,1)",
+        "0% { opacity: .32; filter: grayscale(.85) contrast(1.28); clip-path: inset(35% 46% round 8%); transform: scale(.85); } 31% { opacity: .69; filter: grayscale(.59) contrast(1.21); clip-path: inset(35% 6% round 3%); transform: scale(.93); } 69% { opacity: .93; filter: grayscale(.14) contrast(1.04); clip-path: inset(10% 2% round 1%); transform: scale(1.02); } 100% { opacity: 1; filter: grayscale(0) contrast(1); clip-path: inset(0 round 0); transform: scale(1); }", [{
+          background: "conic-gradient(at 75% 73%, transparent 25%, #33fcb672 0 45%, transparent 0 80%, #5afef24f 0)",
+          size: "7% 9%",
+          frames: "0% { opacity: 0; clip-path: inset(38% 41%); } 25% { opacity: .5; clip-path: inset(27% 8%); } 65% { opacity: .29; clip-path: inset(7% 1%); } 100% { opacity: 0; clip-path: inset(0); }",
+          blendMode: "screen",
+        }]),
+      entrance("compression-smear", "压缩拖影", "cubic-bezier(.14,.64,.27,1)",
+        "0% { opacity: .26; filter: blur(8px) sepia(.23); transform-origin: 78% 49%; transform: translateX(-5%) scale(.22, 1.13) skewY(13deg); } 37% { opacity: .78; filter: blur(3px) sepia(.17); transform-origin: 78% 49%; transform: translateX(9%) scale(1.18, .93) skewY(-5deg); } 67% { opacity: .94; filter: blur(.5px) sepia(.04); transform-origin: 78% 49%; transform: translateX(-3%) scale(.93, 1.02) skewY(2deg); } 100% { opacity: 1; filter: blur(0) sepia(0); transform-origin: 78% 49%; transform: translateX(0) scale(1, 1) skewY(0); }", [{
+          background: "repeating-linear-gradient(0deg, transparent 0 7%, #73e7ff60 7% 8.6%, transparent 9% 14%, #913fff35 14% 16%, transparent 17% 25%)",
+          frames: "0% { opacity: 0; transform: translateX(-39%) scaleX(1.7); } 37% { opacity: .43; transform: translateX(24%) scaleX(1.33); } 66% { opacity: .22; transform: translateX(-8%) scaleX(1.08); } 100% { opacity: 0; transform: translateX(0) scaleX(1); }",
+          blendMode: "screen",
+        }]),
+      entrance("frequency-wave", "频谱干扰", "ease-out",
+        "0% { opacity: .31; filter: hue-rotate(100deg) saturate(1.35); transform: skewY(-12deg) scaleY(.85) translateX(-6%); } 36% { opacity: .85; filter: hue-rotate(-40deg) saturate(1.31); transform: skewY(6deg) scaleY(1.12) translateX(4%); } 67% { opacity: .98; filter: hue-rotate(12deg) saturate(1.12); transform: skewY(-2deg) scaleY(.98) translateX(-1%); } 100% { opacity: 1; filter: hue-rotate(0) saturate(1); transform: skewY(0) scaleY(1) translateX(0); }", [{
+          background: "repeating-radial-gradient(ellipse at 70% 22%, transparent 0 7%, #d075ff69 8%, #53b9eb67 9%, transparent 11% 16%)",
+          frames: "0% { opacity: 0; transform: translateX(-33%) scaleY(.7) rotate(-6deg); } 35% { opacity: .46; transform: translateX(6%) scaleY(1.08) rotate(4deg); } 71% { opacity: .22; } 100% { opacity: 0; transform: translateX(23%) scaleY(1.23) rotate(0); }",
+          blendMode: "screen",
+        }]),
+      entrance("terminal-outline", "终端描边", "cubic-bezier(.28,.59,.22,1)",
+        "0% { opacity: .19; filter: grayscale(1) contrast(1.52); clip-path: inset(18% 44% 17% 44%); } 43% { opacity: .70; filter: grayscale(.86) contrast(1.33); clip-path: inset(13% 9% 12% 9%); } 100% { opacity: 1; filter: grayscale(0) contrast(1); clip-path: inset(0); }", [{
+          background: "linear-gradient(90deg, transparent 9%, #5dfebfba 9.5% 10.1%, transparent 10.6% 89.4%, #5dfebfba 89.9% 90.5%, transparent 91%), linear-gradient(0deg, transparent 13%, #4af8dec0 13.5% 14%, transparent 14.5% 85.5%, #4af8dec0 86% 86.5%, transparent 87%)",
+          frames: "0% { opacity: 0; clip-path: inset(18% 44%); transform: scale(.9); } 37% { opacity: .59; clip-path: inset(8% 9%); transform: scale(.97); } 69% { opacity: .38; clip-path: inset(0); transform: scale(1.08); } 100% { opacity: 0; clip-path: inset(0); transform: scale(1.24); }",
+          blendMode: "screen",
+        }]),
+    ],
+  },
+  {
+    id: "spatial-scene",
+    label: "空间转场",
+    effects: [
+      entrance("cube-corner", "立方体转角", "cubic-bezier(.23,.68,.22,1)",
+        "0% { opacity: .24; transform-origin: 94% 74%; transform: perspective(620px) translateX(-12%) rotateY(-79deg) rotateX(18deg) scale(.85); } 55% { opacity: .95; transform-origin: 94% 74%; transform: perspective(620px) translateX(2%) rotateY(8deg) rotateX(-3deg) scale(1.02); } 100% { opacity: 1; transform-origin: 94% 74%; transform: perspective(620px) translateX(0) rotateY(0) rotateX(0) scale(1); }", [{
+          background: "linear-gradient(111deg, transparent 37%, #6981d631 52%, #8babff9c 68%, transparent 77%)",
+          frames: "0% { opacity: 0; transform: perspective(550px) rotateY(-61deg) translateX(-27%); } 43% { opacity: .38; } 100% { opacity: 0; transform: perspective(550px) rotateY(0) translateX(55%); }",
+          blendMode: "screen",
+        }]),
+      entrance("perspective-louvers", "立体百叶", "cubic-bezier(.26,.65,.22,1)",
+        "0% { opacity: .4; mask-image: repeating-linear-gradient(90deg, #000 0 .8%, transparent .8% 12.5%); transform: perspective(700px) rotateY(17deg) scaleX(.9); } 48% { opacity: .8; mask-image: repeating-linear-gradient(90deg, #000 0 8.6%, transparent 8.6% 12.5%); transform: perspective(700px) rotateY(-5deg) scaleX(1.02); } 100% { opacity: 1; mask-image: none; transform: perspective(700px) rotateY(0) scaleX(1); }", [{
+          background: "repeating-linear-gradient(90deg, #0d1020ad 0 2%, #c3d8fb60 3%, transparent 4.5% 12.5%)",
+          frames: "0% { opacity: 0; transform: perspective(680px) rotateY(26deg) translateX(-11%); } 33% { opacity: .58; } 65% { opacity: .36; } 100% { opacity: 0; transform: perspective(680px) rotateY(0) translateX(14%); }",
+          blendMode: "normal",
+        }]),
+      entrance("gravity-dive", "重力下潜", "cubic-bezier(.15,.64,.26,1)",
+        "0% { opacity: .16; clip-path: inset(40% 0 0 0); filter: blur(6px); transform-origin: 51% 13%; transform: perspective(740px) translateY(-32%) rotateX(-40deg) scale(1.22); } 50% { opacity: .95; clip-path: inset(0 0 3% 0); filter: blur(1px); transform-origin: 51% 13%; transform: perspective(740px) translateY(5%) rotateX(9deg) scale(.96); } 100% { opacity: 1; clip-path: inset(0); filter: blur(0); transform-origin: 51% 13%; transform: perspective(740px) translateY(0) rotateX(0) scale(1); }", [{
+          background: "linear-gradient(0deg, transparent 23%, #6699f0a8 47%, transparent 64%)",
+          frames: "0% { opacity: 0; transform: translateY(-66%) scale(1.15); } 29% { opacity: .5; } 53% { opacity: .33; } 100% { opacity: 0; transform: translateY(75%) scale(1.15); }",
+          blendMode: "screen",
+        }]),
+      entrance("floor-lift", "地面升起", "cubic-bezier(.22,.58,.29,1)",
+        "0% { opacity: .25; transform-origin: 50% 100%; transform: perspective(490px) translateY(19%) rotateX(78deg) scaleX(.8); } 49% { opacity: .9; transform-origin: 50% 100%; transform: perspective(490px) translateY(0) rotateX(23deg) scaleX(.96); } 76% { opacity: 1; transform-origin: 50% 100%; transform: perspective(490px) translateY(-1%) rotateX(-5deg) scaleX(1.025); } 100% { opacity: 1; transform-origin: 50% 100%; transform: perspective(490px) translateY(0) rotateX(0) scaleX(1); }", [{
+          background: "linear-gradient(0deg, #6ea1ffb0 0, #637be34c 18%, transparent 36%), repeating-linear-gradient(86deg, transparent 0 9%, #778dc48a 9.2%, transparent 9.6% 13%)",
+          frames: "0% { opacity: 0; transform-origin: center bottom; transform: perspective(420px) rotateX(73deg) scale(1.2); } 27% { opacity: .55; } 65% { opacity: .39; } 100% { opacity: 0; transform-origin: center bottom; transform: perspective(420px) rotateX(39deg) translateY(37%) scale(1.25); }",
+          blendMode: "screen",
+        }]),
+      entrance("mirror-bridge", "镜面折返", "cubic-bezier(.29,.64,.25,1)",
+        "0% { opacity: .21; filter: brightness(1.18) saturate(.4); transform: perspective(510px) rotate3d(1, .6, 0, 86deg) translateX(16%); } 45% { opacity: .9; filter: brightness(1.12) saturate(1.16); transform: perspective(510px) rotate3d(1, .6, 0, -22deg) translateX(-4%); } 72% { opacity: 1; filter: brightness(1.025) saturate(1.04); transform: perspective(510px) rotate3d(1, .6, 0, 4deg) translateX(.6%); } 100% { opacity: 1; filter: brightness(1) saturate(1); transform: perspective(510px) rotate3d(1, .6, 0, 0) translateX(0); }", [{
+          background: "linear-gradient(128deg, transparent 37%, #a0b7df49 42%, #ebfcff84 48%, transparent 52% 56%, #83b4f263 59%, transparent 64%)",
+          frames: "0% { opacity: 0; transform: translate(25%, -31%) rotate(9deg); } 42% { opacity: .47; } 100% { opacity: 0; transform: translate(-44%, 45%) rotate(-7deg); }",
+          blendMode: "screen",
+        }]),
+      entrance("gateway-parallax", "纵深穿门", "cubic-bezier(.19,.62,.22,1)",
+        "0% { opacity: .29; clip-path: polygon(35% 19%, 65% 24%, 65% 76%, 35% 89%); transform: perspective(805px) translateX(-15%) translateZ(-290px); } 57% { opacity: .93; clip-path: polygon(8% 0, 90% 4%, 97% 98%, 6% 100%); transform: perspective(805px) translateX(2%) translateZ(30px); } 100% { opacity: 1; clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%); transform: perspective(805px) translateX(0) translateZ(0); }", [{
+          background: "repeating-radial-gradient(ellipse at 46% 52%, transparent 0 22%, #67b5fd44 23%, #94b5fb69 24%, transparent 25% 35%)",
+          frames: "0% { opacity: 0; transform: translateX(-9%) scale(.58); } 34% { opacity: .48; } 69% { opacity: .33; } 100% { opacity: 0; transform: translateX(11%) scale(1.89); }",
+          blendMode: "screen",
+        }]),
+      entrance("kaleido-window", "万花筒开窗", "cubic-bezier(.22,.57,.31,1)",
+        "0% { opacity: .25; clip-path: polygon(50% 23%, 62% 39%, 71% 49%, 62% 59%, 50% 77%, 38% 61%, 28% 50%, 38% 37%); transform: rotate(46deg) scale(.98); filter: saturate(1.5); } 52% { opacity: .89; clip-path: polygon(50% -11%, 78% 8%, 100% 49%, 83% 92%, 50% 110%, 18% 91%, 0 50%, 19% 7%); transform: rotate(-8deg) scale(1.05); filter: saturate(1.2); } 100% { opacity: 1; clip-path: polygon(50% 0, 100% 0, 100% 50%, 100% 100%, 50% 100%, 0 100%, 0 50%, 0 0); transform: rotate(0) scale(1); filter: saturate(1); }", [{
+          background: "conic-gradient(from 25deg, transparent 0 9%, #fd58ba76 10% 13%, transparent 14% 32%, #8bbeff91 33% 37%, transparent 38% 56%, #5af1df83 57% 62%, transparent 63% 79%, #c69bff86 80% 85%, transparent 86%)",
+          frames: "0% { opacity: 0; transform: scale(.66) rotate(47deg); } 32% { opacity: .47; } 63% { opacity: .38; } 100% { opacity: 0; transform: scale(1.42) rotate(-8deg); }",
+          blendMode: "screen",
+        }]),
+      entrance("wraparound-plane", "环幕展开", "ease-in-out",
+        "0% { opacity: .18; transform-origin: 87% 68%; transform: perspective(800px) rotateY(61deg) rotateZ(-27deg) scaleX(.51) translateY(14%); } 39% { opacity: .68; transform-origin: 87% 68%; transform: perspective(800px) rotateY(-26deg) rotateZ(9deg) scaleX(.9) translateY(-3%); } 70% { opacity: .96; transform-origin: 87% 68%; transform: perspective(800px) rotateY(8deg) rotateZ(-2deg) scaleX(1.03) translateY(.5%); } 100% { opacity: 1; transform-origin: 87% 68%; transform: perspective(800px) rotateY(0) rotateZ(0) scaleX(1) translateY(0); }", [{
+          background: "radial-gradient(ellipse at 78% 69%, transparent 18%, #8298ed45 39%, #8bd1f56b 52%, transparent 65%)",
+          frames: "0% { opacity: 0; transform-origin: 88% 69%; transform: rotate(38deg) scaleX(.64); } 41% { opacity: .46; transform-origin: 88% 69%; transform: rotate(-17deg) scaleX(.88); } 73% { opacity: .28; } 100% { opacity: 0; transform-origin: 88% 69%; transform: rotate(0) scaleX(1.26); }",
+          blendMode: "screen",
+        }]),
+    ],
+  },
+  ...MERCHANT_BUSINESS_CARD_INTRO_ATMOSPHERE_GROUPS,
+] as const;
+
+export const MERCHANT_BUSINESS_CARD_INTRO_ANIMATION_GROUPS = [
+  ...ORIGINAL_ANIMATION_GROUPS,
+  ...MERCHANT_BUSINESS_CARD_INTRO_RICH_ANIMATION_GROUPS,
 ] as const;
 
 export type MerchantBusinessCardIntroImageAnimation =

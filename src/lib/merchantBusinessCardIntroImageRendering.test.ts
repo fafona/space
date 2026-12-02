@@ -42,6 +42,7 @@ function imageRuntime(html: string, complete = false, naturalWidth = 0, allowMot
   assert.ok(script);
   const imageEvents = new Map<string, () => void>();
   const attributes = new Map<string, string>();
+  const decorationAttributes = new Map<string, string>();
   const events: string[] = [];
   let skip: () => void = () => { throw Error("missing skip callback"); };
   let timeout = { close: skip, ms: 0 };
@@ -54,7 +55,9 @@ function imageRuntime(html: string, complete = false, naturalWidth = 0, allowMot
   };
   const overlay = {
     classList: { add: (name: string) => events.push(name) },
-    querySelector: (selector: string) => selector === ".intro-image" ? image : { addEventListener: (_: string, fn: typeof skip) => { skip = fn; } },
+    querySelector: (selector: string) => selector === ".intro-image" ? image : selector === ".faolla-card-intro-decoration"
+      ? { setAttribute: (name: string, value: string) => decorationAttributes.set(name, value) }
+      : { addEventListener: (_: string, fn: typeof skip) => { skip = fn; } },
   };
   const window = {
     setTimeout: (close: () => void, ms: number) => { timeout = { close, ms }; return timerDelays.push(ms); },
@@ -65,7 +68,7 @@ function imageRuntime(html: string, complete = false, naturalWidth = 0, allowMot
     dispatchEvent: (event: Event) => events.push(event.type),
   };
   runInNewContext(script, { document: { querySelector: () => overlay }, window, Event });
-  return { image, attributes, imageEvents, events, skip, timerDelays, get timeout() { return timeout; }, advance: (ms: number) => { now += ms; } };
+  return { image, attributes, decorationAttributes, imageEvents, events, skip, timerDelays, get timeout() { return timeout; }, advance: (ms: number) => { now += ms; } };
 }
 
 test("public intro animates a loaded image only, including the already-cached image", () => {
@@ -76,9 +79,11 @@ test("public intro animates a loaded image only, including the already-cached im
     const current = imageRuntime(html);
     assert.equal(current.timeout.ms, 3000);
     assert.equal(current.attributes.size, 0);
+    assert.equal(current.decorationAttributes.size, 0);
     current.image.naturalWidth = 120;
     current.imageEvents.get("load")?.();
     assert.equal(current.attributes.get("data-intro-image-effect"), value);
+    assert.deepEqual(current.decorationAttributes, current.attributes);
     assert.equal(imageRuntime(html, true, 120).attributes.get("data-intro-image-effect"), value);
     assert.equal(imageRuntime(html, true).attributes.size, 0);
   }
@@ -95,6 +100,7 @@ test("exit paths keep their original order and never start late or failed motion
     current.timeout.close();
     assert.deepEqual(current.events, ["clear-timeout", "stop-music", "is-hidden", "faolla:intro-complete"]);
     assert.equal(current.attributes.size, 0);
+    assert.equal(current.decorationAttributes.size, 0);
   }
 });
 
@@ -107,6 +113,7 @@ test("an explicit effect preset holds a loaded image for the effect plus 500 ms,
   current.image.naturalWidth = 120;
   current.imageEvents.get("load")?.();
   assert.equal(current.attributes.get("data-intro-effect-duration-ms"), "3000");
+  assert.deepEqual(current.decorationAttributes, current.attributes);
   assert.deepEqual(current.timerDelays, [1000, 3500]);
   current.imageEvents.get("load")?.();
   assert.deepEqual(current.timerDelays, [1000, 3500]);

@@ -7,6 +7,7 @@ import sharp from "sharp";
 const origin = "https://card-effects.invalid";
 const modes = ["none", "fade", "rise", "zoom", "slide", "wipe"];
 const legacyDurations = { none: "0s", fade: "0.48s", rise: "0.52s", zoom: "0.56s", slide: "0.51s", wipe: "0.56s" };
+const decoratedChoice = "ember-lift";
 
 // The legacy share page uses this actual React renderer. No merchant
 // credentials, real cards, remote requests or mutations are used.
@@ -82,32 +83,50 @@ test("opening image effects render on desktop/mobile and never trap visitors", {
         const catalog = await page.evaluate((legacy) => {
           const sheet = document.createElement("style");
           const image = document.createElement("img");
+          const decoration = document.createElement("span");
           image.className = "faolla-card-intro-img";
+          decoration.className = "faolla-card-intro-decoration";
           document.head.append(sheet);
-          document.body.append(image);
+          document.body.append(image, decoration);
           try {
             return window.__cardFixtureStyles.filter(({ value }) => !legacy.includes(value)).map(({ value, css }) => {
               // Evaluate each independently, as the visitor receives only its selected effect CSS.
               sheet.textContent = css;
               image.dataset.introImageEffect = value;
+              decoration.dataset.introImageEffect = value;
               const media = Array.from(sheet.sheet.cssRules).find((rule) => rule.type === CSSRule.MEDIA_RULE);
               const keyframes = Array.from(media?.cssRules ?? []).filter((rule) => rule.type === CSSRule.KEYFRAMES_RULE);
               const { animationName, animationIterationCount, animationDuration } = getComputedStyle(image);
-              return { value, keyframes: keyframes.map(({ name }) => name), animationName, animationIterationCount, animationDuration };
+              return { value, keyframes: keyframes.map(({ name }) => name), animationName, animationIterationCount, animationDuration,
+                decorativeAnimation: getComputedStyle(decoration, "::before").animationName };
             });
           } finally {
             sheet.remove();
             image.remove();
+            decoration.remove();
           }
         }, modes);
-        assert.equal(catalog.length, 45);
-        assert.equal(new Set(catalog.map(({ value }) => value)).size, 45);
-        for (const { value, keyframes, animationName, animationIterationCount, animationDuration } of catalog) {
-          assert.deepEqual(keyframes, ["faolla-card-intro-" + value], "only the requested keyframes are emitted");
-          assert.equal(animationName, reducedMotion === "reduce" ? "none" : "faolla-card-intro-" + value);
+        assert.ok(catalog.length >= 85, "the grouped library adds dozens of new effects");
+        assert.equal(new Set(catalog.map(({ value }) => value)).size, catalog.length);
+        for (const { value, keyframes, animationName, animationIterationCount, animationDuration, decorativeAnimation } of catalog) {
+          const name = "faolla-card-intro-" + value;
+          assert.equal(keyframes[0], name);
+          assert.ok(keyframes.length <= 3 && keyframes.slice(1).every((key, index) => key === `${name}-decoration-${index + 1}`),
+            "only the selected effect's image and decorative keyframes are emitted");
+          assert.equal(animationName, reducedMotion === "reduce" ? "none" : name);
+          assert.equal(decorativeAnimation, reducedMotion === "reduce" || keyframes.length === 1 ? "none" : keyframes[1]);
           assert.equal(animationIterationCount, "1");
           assert.equal(animationDuration, reducedMotion === "reduce" ? "0s" : "2s", value);
         }
+
+        await mount(`?effect=${decoratedChoice}&effectMs=2500`);
+        const liveDecoration = page.locator(`.faolla-card-intro-decoration[data-intro-image-effect="${decoratedChoice}"]`);
+        await liveDecoration.waitFor({ state: "attached" });
+        assert.equal(await liveDecoration.getAttribute("data-intro-effect-duration-ms"), "2500");
+        assert.equal(await liveDecoration.evaluate(layer => getComputedStyle(layer, "::before").animationDuration),
+          reducedMotion === "reduce" ? "0s" : "2.5s");
+        await skip.click();
+        await liveDecoration.waitFor({ state: "detached" });
 
         await mount("?effect=fade&seconds=1");
         await opening.waitFor({ state: "attached" });
@@ -172,15 +191,21 @@ test("the editor chooses and saves distinct effect timing presets on desktop and
       contents: `import React,{useCallback,useState} from 'react';import{createRoot}from'react-dom/client';
         import MerchantBusinessCardManager from './src/components/admin/MerchantBusinessCardManager';
         import {createDefaultMerchantBusinessCardDraft} from './src/lib/merchantBusinessCards';
-        import {MERCHANT_BUSINESS_CARD_INTRO_EXPANDED_WRITES_ENABLED} from './src/lib/merchantBusinessCardIntroImageEffect';
+        import {MERCHANT_BUSINESS_CARD_INTRO_EXPANDED_WRITES_ENABLED,MERCHANT_BUSINESS_CARD_INTRO_RICH_WRITES_ENABLED,
+          MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_OPTIONS} from './src/lib/merchantBusinessCardIntroImageEffect';
         window.__cardFixtureExpandedWrites = MERCHANT_BUSINESS_CARD_INTRO_EXPANDED_WRITES_ENABLED;
+        window.__cardFixtureRichWrites = MERCHANT_BUSINESS_CARD_INTRO_RICH_WRITES_ENABLED;
+        window.__cardFixtureEffectOptions = MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_OPTIONS;
         const profile = { merchantName:'Synthetic stadium', domainPrefix:'fixture' };
         const imageUrl = location.origin + '/image.webp';
         const targetUrl = location.origin + '/site';
-        const existingExpanded = new URLSearchParams(location.search).has('existingExpanded');
+        const fixtureMode = new URLSearchParams(location.search);
+        const existingRich = fixtureMode.has('existingRich');
+        const existingExpanded = fixtureMode.has('existingExpanded') || existingRich;
         const card = {...createDefaultMerchantBusinessCardDraft(profile),
           id:'fixture',createdAt:'2026-01-01T00:00:00.000Z',name:'Synthetic stadium',
-          mode:'link',showQr:false,imageUrl,targetUrl,contactIntroImageUrl:imageUrl,contactIntroImageEffect:existingExpanded?'lens-focus':'fade',
+          mode:'link',showQr:false,imageUrl,targetUrl,contactIntroImageUrl:imageUrl,
+          contactIntroImageEffect:existingRich?'ember-lift':existingExpanded?'lens-focus':'fade',
           contactIntroImageEffectDurationMs:existingExpanded?5000:2500,shareKey:'fixture-abc123',showInChat:true,chatDisplayDisabled:false};
         function App() {
           const [cards, setCards] = useState([card]);
@@ -234,22 +259,34 @@ test("the editor chooses and saves distinct effect timing presets on desktop and
         const open = page.getByRole("button", { name: "修改", exact: true });
         const close = page.getByRole("button", { name: "关闭", exact: true });
         await open.click();
-        const effect = page.getByLabel("开场图片特效");
+        const effect = page.getByRole("button", { name: /选择特效/ });
+        const picker = page.getByRole("region", { name: "开场图片特效" });
+        const search = picker.getByRole("searchbox", { name: "搜索特效" });
+        const choice = (value) => picker.locator(`[data-intro-effect-option="${value}"]`);
+        const options = await page.evaluate(() => window.__cardFixtureEffectOptions);
+        const label = (value) => options.find(option => option.value === value)?.label;
+        const reveal = async () => { if (!await picker.isVisible()) await effect.click(); };
+        const select = async (value) => {
+          await reveal();
+          await search.fill(value);
+          await choice(value).click();
+        };
         const timing = page.getByLabel(/特效时长/);
-        assert.equal(await effect.inputValue(), "fade");
-        const choices = await effect.evaluate(select => Array.from(select.options, option => option.value));
+        assert.ok((await effect.textContent()).includes(label("fade")));
         if (!(await page.evaluate(() => window.__cardFixtureExpandedWrites))) {
-          assert.deepEqual(choices, modes, "compatible reader keeps the existing selector on legacy choices");
+          await reveal();
+          assert.deepEqual(await picker.locator("[data-intro-effect-option]").evaluateAll(nodes => nodes.map(node => node.getAttribute("data-intro-effect-option"))), modes,
+            "compatible reader keeps the existing selector on legacy choices");
           assert.equal(await timing.inputValue(), "2500");
           assert.equal(await timing.locator('option[value="5000"]').count(), 0);
-          await effect.selectOption("slide");
+          await select("slide");
           assert.equal(await timing.inputValue(), "", "old defaults stay unchanged until expansion is enabled");
           await timing.selectOption("3000");
           assert.equal(await timing.inputValue(), "3000", "the compatibility reader still allows legacy presets");
           await page.goto(origin + "/editor?existingExpanded=1");
           await page.addScriptTag({ content: js.outputFiles[0].text });
           await open.click();
-          assert.equal(await effect.inputValue(), "lens-focus");
+          assert.ok((await effect.textContent()).includes(label("lens-focus")));
           assert.equal(await timing.inputValue(), "5000");
           assert.equal(await effect.isDisabled(), true);
           assert.equal(await timing.isDisabled(), true);
@@ -257,36 +294,53 @@ test("the editor chooses and saves distinct effect timing presets on desktop and
           assert.deepEqual(errors, []);
           continue;
         }
-        const groups = await effect.evaluate(select => Array.from(select.querySelectorAll("optgroup"), group => ({
-          label: group.label, values: Array.from(group.querySelectorAll("option"), option => option.value),
-        })));
-        assert.equal(choices.length, 51);
-        assert.equal(choices[0], "none");
-        assert.equal(new Set(choices).size, 51);
-        assert.ok(groups.length > 1 && groups.every(({ label, values }) => label.trim() && values.length));
-        assert.deepEqual(groups.flatMap(({ values }) => values), choices.slice(1));
-        const expandedEffect = choices.find(value => !modes.includes(value));
-        assert.ok(expandedEffect);
+        await reveal();
+        const pageValues = () => picker.locator("[data-intro-effect-option]").evaluateAll(nodes => nodes.map(node => node.getAttribute("data-intro-effect-option")));
+        const firstPage = await pageValues();
+        assert.ok(firstPage.length > 0 && firstPage.length <= 6);
+        assert.equal(firstPage[0], "none");
+        await picker.getByRole("button", { name: "下一页", exact: true }).click();
+        const secondPage = await pageValues();
+        assert.ok(secondPage.length > 0 && secondPage.every(value => !firstPage.includes(value)));
+        await picker.getByRole("button", { name: "上一页", exact: true }).click();
+        assert.deepEqual(await pageValues(), firstPage);
+        const category = picker.getByLabel("特效分类");
+        await category.selectOption("classic");
+        assert.deepEqual((await pageValues()).filter(value => value !== "none"), modes.slice(1));
+        await category.selectOption("");
+        await search.fill("no-such-effect");
+        assert.deepEqual(await pageValues(), []);
+        const richWrites = await page.evaluate(() => window.__cardFixtureRichWrites);
+        if (!richWrites) {
+          await search.fill(decoratedChoice);
+          assert.deepEqual(await pageValues(), [], "reader-first mode does not offer unready rich effects");
+        }
+        const expandedEffect = richWrites ? decoratedChoice : "lens-focus";
+        await search.fill(expandedEffect);
+        assert.deepEqual(await pageValues(), [expandedEffect]);
+        await picker.getByRole("button", { name: `预览：${label(expandedEffect)}`, exact: true }).click();
+        await picker.locator(`.faolla-card-intro-img[data-intro-image-effect="${expandedEffect}"]`).waitFor();
+        assert.ok((await effect.textContent()).includes(label("fade")), "playing a sample must not edit the draft");
         const activePreview = (name) => page.locator(`img[alt="开场图片预览"][data-intro-image-effect="${name}"]`).first();
         await activePreview("fade").waitFor();
         assert.equal(await activePreview("fade").getAttribute("data-intro-effect-duration-ms"), "2500");
         assert.equal(await activePreview("fade").evaluate(image => window.getComputedStyle(image).animationDuration), "2.5s");
         assert.equal(await timing.inputValue(), "2500");
 
-        await effect.selectOption("slide");
+        await select("slide");
         await activePreview("slide").waitFor();
         assert.equal(await activePreview("slide").getAttribute("data-intro-effect-duration-ms"), "2000");
         assert.equal(await activePreview("slide").evaluate(image => window.getComputedStyle(image).animationDuration), "2s");
         assert.equal(await timing.inputValue(), "2000", "a different effect starts at the new default");
         assert.equal(await timing.locator('option[value=""]').evaluate(option => option.disabled), true);
 
-        await effect.selectOption("fade");
+        await select("fade");
         await activePreview("fade").waitFor();
         assert.equal(await activePreview("fade").getAttribute("data-intro-effect-duration-ms"), "2500",
           "returning to the already-saved effect without saving the change retains the original duration");
         assert.equal(await timing.inputValue(), "2500");
 
-        await effect.selectOption(expandedEffect);
+        await select(expandedEffect);
         await activePreview(expandedEffect).waitFor();
         assert.equal(await timing.inputValue(), "2000");
         assert.equal(await timing.locator('option[value="2000"]').textContent(), "默认（2 秒）");
@@ -321,7 +375,7 @@ test("the editor chooses and saves distinct effect timing presets on desktop and
         assert.deepEqual(await page.evaluate(() => window.__cardFixtureIntents.at(-1)), savedIntent);
         await close.click();
         await open.click();
-        assert.equal(await effect.inputValue(), expandedEffect);
+        assert.ok((await effect.textContent()).includes(label(expandedEffect)));
         assert.equal(await timing.inputValue(), "5000", "the explicit maximum survives reopening");
 
         const [unchangedShare] = await Promise.all([
@@ -334,7 +388,7 @@ test("the editor chooses and saves distinct effect timing presets on desktop and
         assert.equal(await page.evaluate(() => window.__cardFixtureIntents.at(-1)), null);
         await close.click();
         await open.click();
-        await effect.selectOption("none");
+        await select("none");
         assert.equal(await timing.count(), 0);
         const [shareClear] = await Promise.all([
           page.waitForRequest(request => request.url() === origin + "/api/business-card-share" && request.method() === "POST"),
@@ -348,6 +402,16 @@ test("the editor chooses and saves distinct effect timing presets on desktop and
           return card?.contactIntroImageEffect === "none" && !Object.hasOwn(card, "contactIntroImageEffectDurationMs");
         });
         assert.deepEqual(await page.evaluate(() => window.__cardFixtureIntents.at(-1)), savedIntent);
+        // A reader-first build can still display a stored rich effect on
+        // rollback, but must not silently change its effect or duration.
+        await page.goto(origin + "/editor?existingRich=1");
+        await page.addScriptTag({ content: js.outputFiles[0].text });
+        await open.click();
+        await activePreview(decoratedChoice).waitFor();
+        assert.ok((await effect.textContent()).includes(label(decoratedChoice)));
+        assert.equal(await timing.inputValue(), "5000");
+        assert.equal(await effect.isDisabled(), !richWrites);
+        assert.equal(await timing.isDisabled(), !richWrites);
         assert.deepEqual(errors, []);
       } finally {
         await context.close();

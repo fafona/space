@@ -11,6 +11,7 @@ import {
   buildMerchantBusinessCardShareUrl,
   MERCHANT_BUSINESS_CARD_SHARE_KEY_PARAM,
   MERCHANT_BUSINESS_CARD_SHARE_PATH,
+  MERCHANT_BUSINESS_CARD_SHARE_RECOVERY_VERSION,
   isMerchantBusinessCardShareRevoked,
   loadMerchantBusinessCardSharePayloadByKey,
   mergeMerchantBusinessCardSharePollFallback,
@@ -131,7 +132,7 @@ function buildFastMerchantSiteUrl(input: { ownerMerchantId?: string | null; orig
   }
 }
 
-const BUSINESS_CARD_SHARE_MANIFEST_BUCKETS = ["page-assets", "assets", "uploads", "public"] as const;
+const BUSINESS_CARD_SHARE_MANIFEST_BUCKET = "page-assets";
 const CONTACT_CARD_PAYLOAD_CACHE_TTL_MS = 45_000;
 const CONTACT_CARD_REVOCATION_NEGATIVE_CACHE_TTL_MS = 5_000;
 const CONTACT_CARD_REVOCATION_POSITIVE_CACHE_TTL_MS = 60_000;
@@ -486,21 +487,23 @@ function buildInvoiceSummaryRows(contact?: MerchantBusinessCardShareContact): Su
   ].filter((item): item is SummaryRow => !!item);
 }
 
-function buildSummaryRowsHtml(rows: SummaryRow[]) {
+function buildSummaryRowsHtml(rows: SummaryRow[], compactContactValues = false) {
   return rows
     .map((row) => {
       const isAddress = row.key === "address";
-      const rowClass = isAddress ? "summary-row summary-row-address" : "summary-row";
-      const valueClass = isAddress ? "summary-value summary-value-address" : "summary-value";
-      const fullAddressAttrs = isAddress
-        ? ` role="button" tabindex="0" title="${escapeHtml(row.value)}" data-full-address="${escapeHtml(row.value)}"`
-        : "";
+      const compact = compactContactValues && !row.translateValue &&
+        (Boolean(row.actionHtml) || (row.key !== undefined && row.key !== "contactName"));
+      const rowClass = compact ? "summary-row summary-row-compact" : "summary-row";
+      const value = escapeHtml(row.value);
       const valueTranslateAttrs = row.translateValue ? "" : ` data-no-translate="1" translate="no"`;
+      const valueHtml = compact
+        ? `<button type="button" class="summary-value summary-value-compact"${valueTranslateAttrs} title="${value}" data-contact-copy="${value}"${isAddress ? ` data-full-address="${value}"` : ""}>${value}</button>`
+        : `<span class="summary-value"${valueTranslateAttrs}>${value}</span>`;
       return `
         <div class="${rowClass}">
           <div class="summary-copy">
             <strong class="summary-label">${escapeHtml(row.label)}：</strong>
-            <span class="${valueClass}"${valueTranslateAttrs}${fullAddressAttrs}>${escapeHtml(row.value)}</span>
+            ${valueHtml}
           </div>
           ${row.actionHtml ? `<div class="summary-action">${row.actionHtml}</div>` : ""}
         </div>`;
@@ -1696,10 +1699,6 @@ function buildInlineI18nScript() {
         showWechatToast(fullAddress, 5200);
       };
       valueEl.addEventListener("click", showFullAddress);
-      valueEl.addEventListener("keydown", (event) => {
-        if (event.key !== "Enter" && event.key !== " ") return;
-        showFullAddress(event);
-      });
     });
 
     const claimButtons = Array.from(document.querySelectorAll("[data-claim-coupon-id]"));
@@ -1999,7 +1998,7 @@ function buildContactSummaryHtmlLegacy(input: {
     return `<div class="summary-row"><span class="summary-value"${name ? ' data-no-translate="1" translate="no"' : ''}>${escapeHtml(name || "电子名片")}</span></div>`;
   }
 
-  return `${buildSummaryRowsHtml(contactRows)}${buildInvoiceSummarySectionHtml(invoiceRows)}`;
+  return `${buildSummaryRowsHtml(contactRows, true)}${buildInvoiceSummarySectionHtml(invoiceRows)}`;
 }
 
 function buildContactSummaryHtml(input: {
@@ -2602,7 +2601,7 @@ function buildSharePayloadFromSnapshotMatch(
   );
 }
 
-async function repairShareManifestFromSnapshot(input: {
+async function createMissingShareManifestFromSnapshot(input: {
   shareKey: string;
   snapshotMatch: ContactCardSnapshotMatch | null;
   payload: MerchantBusinessCardSharePayload | null;
@@ -2624,21 +2623,18 @@ async function repairShareManifestFromSnapshot(input: {
 
   const payloadToStore = {
     ...normalizedPayload,
-    updatedAt: new Date().toISOString(),
+    updatedAt: MERCHANT_BUSINESS_CARD_SHARE_RECOVERY_VERSION,
   } satisfies MerchantBusinessCardSharePayload;
   const blob = createJsonBlob(payloadToStore);
-  let repaired = false;
-  for (const bucket of BUSINESS_CARD_SHARE_MANIFEST_BUCKETS) {
-    const uploaded = await supabase.storage.from(bucket).upload(objectPath, blob, {
-      contentType: "application/json; charset=utf-8",
-      cacheControl: "31536000",
-      upsert: true,
-    });
-    if (!uploaded.error) {
-      repaired = true;
-    }
-  }
-  return repaired;
+  // Populate only the canonical bucket. A legacy replica created separately
+  // could otherwise look newer than an authenticated save in the primary bucket.
+  const uploaded = await supabase.storage.from(BUSINESS_CARD_SHARE_MANIFEST_BUCKET).upload(objectPath, blob, {
+    contentType: "application/json; charset=utf-8",
+    cacheControl: "31536000",
+    // The presence probe is only an optimization; a save can win this race.
+    upsert: false,
+  });
+  return !uploaded.error;
 }
 
 async function hasExistingShareManifestObject(
@@ -2993,7 +2989,7 @@ function buildOrderedContactSummaryHtml(input: {
     return `<div class="summary-row"><span class="summary-value"${name ? ' data-no-translate="1" translate="no"' : ''}>${escapeHtml(name || "电子名片")}</span></div>`;
   }
 
-  return `${buildSummaryRowsHtml(rows)}${buildInvoiceSummarySectionHtml(invoiceRows)}`;
+  return `${buildSummaryRowsHtml(rows, true)}${buildInvoiceSummarySectionHtml(invoiceRows)}`;
 }
 
 function buildShareCardHtml(input: {
@@ -3681,25 +3677,35 @@ function buildShareCardHtml(input: {
         color: #334155;
         word-break: break-word;
       }
-      .summary-row-address .summary-copy {
+      .summary-row-compact .summary-copy {
         flex: 1 1 auto;
         flex-wrap: nowrap;
         align-items: center;
-        overflow: hidden;
       }
-      .summary-row-address .summary-label {
-        flex: 0 0 auto;
-      }
-      .summary-value-address {
-        display: block;
+      .summary-row-compact .summary-label {
+        flex: 0 1 auto;
         min-width: 0;
-        max-width: 100%;
+        max-width: 55%;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
-        cursor: pointer;
       }
-      .summary-value-address:focus {
+      .summary-value-compact {
+        display: block;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        border: 0;
+        background: none;
+        padding: 0;
+        font: inherit;
+        text-align: start;
+        cursor: pointer;
+        -webkit-touch-callout: none;
+        user-select: none;
+      }
+      .summary-value-compact:focus-visible {
         outline: 2px solid rgba(37,99,235,.35);
         outline-offset: 2px;
         border-radius: 6px;
@@ -3820,6 +3826,7 @@ function buildShareCardHtml(input: {
               ${introPosterUrl ? `<img class="intro-poster" src="${introPosterUrl}" alt="" aria-hidden="true" decoding="async" fetchpriority="high" />` : ""}
               ${introVideoUrl ? `<video class="intro-video"${introPosterUrl ? ` poster="${introPosterUrl}"` : ""} src="${introVideoUrl}" autoplay="autoplay"${introVideoMuted ? ` muted="muted"` : ""} playsinline="playsinline" webkit-playsinline="webkit-playsinline" preload="auto" crossorigin="anonymous" data-intro-src="${introVideoUrl}"></video>` : ""}
               ${introImageUrl ? `<img class="intro-image faolla-card-intro-img" src="${introImageUrl}" alt="" decoding="async" fetchpriority="high" />` : ""}
+              ${introImageUrl && introImageEffect !== "none" ? `<span class="faolla-card-intro-decoration" aria-hidden="true"></span>` : ""}
               ${introMusicUrl ? `<audio data-intro-music src="${introMusicUrl}" preload="auto" crossorigin="anonymous"></audio>` : ""}
         <button class="intro-unmute-button" type="button" data-intro-unmute>开启声音</button>
         <button class="intro-skip" type="button" data-intro-skip>跳过</button>
@@ -3843,6 +3850,7 @@ function buildShareCardHtml(input: {
     ${backgroundMusicUrl ? `<audio data-background-music src="${backgroundMusicUrl}" preload="metadata" loop="loop" crossorigin="anonymous"></audio>
     <button class="contact-music-toggle is-paused" type="button" data-background-music-toggle title="背景音乐" aria-label="播放背景音乐">&#9835;</button>` : ""}
     <script>${inlineI18nScript}</script>
+    <script defer src="/contact-card-assets/value-copy.v1.js"></script>
     ${publishedSiteWarmupScript}
     ${
       hasIntroMedia && introMusicUrl
@@ -3913,11 +3921,13 @@ function buildShareCardHtml(input: {
       timer = window.setTimeout(closeIntro, ${introImageDurationSeconds * 1000});
       ${introImageEffect !== "none" ? `
       let animationStarted = false;
+      const decoration = overlay.querySelector(".faolla-card-intro-decoration");
       const startImageEffect = () => {
         if (closed || animationStarted || !image.naturalWidth) return;
         animationStarted = true;
         ${introImageEffectDurationMs !== undefined ? `
         image.setAttribute("data-intro-effect-duration-ms", "${introImageEffectDurationMs}");
+        decoration?.setAttribute("data-intro-effect-duration-ms", "${introImageEffectDurationMs}");
         if (window.matchMedia?.("(prefers-reduced-motion: no-preference)")?.matches) {
           const now = window.performance.now();
           const minVisibleDelay = ${introImageEffectDurationMs + MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_MIN_FULLY_VISIBLE_MS};
@@ -3927,6 +3937,7 @@ function buildShareCardHtml(input: {
           }
         }` : ""}
         image.setAttribute("data-intro-image-effect", ${serializeInlineScriptValue(introImageEffect)});
+        decoration?.setAttribute("data-intro-image-effect", ${serializeInlineScriptValue(introImageEffect)});
       };
       image.addEventListener("load", startImageEffect, { once: true });
       if (image.complete) startImageEffect();` : ""}
@@ -4604,20 +4615,8 @@ export async function GET(
   }
   const snapshotPayload = buildSharePayloadFromSnapshotMatch(snapshotMatch, requestOrigin);
   const preferredPayload = storedPayload ?? cachedPayload;
-  const restoredPollFromSnapshot = Boolean(
-    preferredPayload &&
-      preferredPayload.showContactPoll === undefined &&
-      snapshotPayload?.showContactPoll &&
-      snapshotPayload.contactPagePollId,
-  );
-  const restoredContactActionsFromSnapshot = Boolean(
-    preferredPayload &&
-      snapshotPayload &&
-      ((preferredPayload.showContactSaveButton === undefined &&
-        snapshotPayload.showContactSaveButton !== undefined) ||
-        (preferredPayload.showContactWebsiteButton === undefined &&
-          snapshotPayload.showContactWebsiteButton !== undefined)),
-  );
+  // Recover legacy presentation for this response only. A public read must
+  // never publish stale snapshot or manifest fields over an authenticated save.
   const payload = mergeMerchantBusinessCardSharePollFallback(
     preferredPayload,
     snapshotPayload,
@@ -4641,7 +4640,7 @@ export async function GET(
   if (!storedPayload && snapshotPayload) {
     void withContactCardTimeout(hasExistingShareManifestObject(shareKey, requestOrigin, storedPayloadPromise), true, 1200).then((exists) => {
       if (exists) return;
-      void repairShareManifestFromSnapshot({
+      void createMissingShareManifestFromSnapshot({
         shareKey,
         snapshotMatch,
         payload: snapshotPayload,
@@ -4649,15 +4648,6 @@ export async function GET(
       }).catch(() => false);
     });
   }
-  if ((restoredPollFromSnapshot || restoredContactActionsFromSnapshot) && snapshotMatch) {
-    void repairShareManifestFromSnapshot({
-      shareKey,
-      snapshotMatch,
-      payload,
-      preferredOrigin: requestOrigin,
-    }).catch(() => false);
-  }
-
   if (payload.showContactPoll && payload.contactPagePollId && payload.ownerMerchantId) {
     const contactCardUrl = buildContactPollRedirectUrl(shareKey, requestOrigin, payload.targetUrl);
     const response = NextResponse.redirect(forwardTrafficTags(contactCardUrl, requestUrl), 307);
@@ -4696,7 +4686,7 @@ export async function GET(
     snapshots: [snapshotCard, websiteSnapshot?.card],
     origin: publicOrigin,
   });
-  const htmlVersion = `${payload.updatedAt ?? ""}|website:${websiteUrl}|contact-guide:v1|intro-image-effect:${introImageEffect}${introImageEffectDurationMs === undefined ? "" : `|intro-effect-ms:${introImageEffectDurationMs}`}`;
+  const htmlVersion = `${payload.updatedAt ?? ""}|website:${websiteUrl}|contact-guide:v1|contact-values:v1|intro-image-effect:${introImageEffect}${introImageEffectDurationMs === undefined ? "" : `|intro-effect-ms:${introImageEffectDurationMs}`}`;
   const cachedHtml = introDebug
     ? ""
     : readCachedContactCardHtml(shareKey, requestOrigin, htmlVersion);
