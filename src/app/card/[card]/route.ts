@@ -487,21 +487,23 @@ function buildInvoiceSummaryRows(contact?: MerchantBusinessCardShareContact): Su
   ].filter((item): item is SummaryRow => !!item);
 }
 
-function buildSummaryRowsHtml(rows: SummaryRow[]) {
+function buildSummaryRowsHtml(rows: SummaryRow[], compactContactValues = false) {
   return rows
     .map((row) => {
       const isAddress = row.key === "address";
-      const rowClass = isAddress ? "summary-row summary-row-address" : "summary-row";
-      const valueClass = isAddress ? "summary-value summary-value-address" : "summary-value";
-      const fullAddressAttrs = isAddress
-        ? ` role="button" tabindex="0" title="${escapeHtml(row.value)}" data-full-address="${escapeHtml(row.value)}"`
-        : "";
+      const compact = compactContactValues && !row.translateValue &&
+        (Boolean(row.actionHtml) || (row.key !== undefined && row.key !== "contactName"));
+      const rowClass = compact ? "summary-row summary-row-compact" : "summary-row";
+      const value = escapeHtml(row.value);
       const valueTranslateAttrs = row.translateValue ? "" : ` data-no-translate="1" translate="no"`;
+      const valueHtml = compact
+        ? `<button type="button" class="summary-value summary-value-compact"${valueTranslateAttrs} title="${value}" data-contact-copy="${value}"${isAddress ? ` data-full-address="${value}"` : ""}>${value}</button>`
+        : `<span class="summary-value"${valueTranslateAttrs}>${value}</span>`;
       return `
         <div class="${rowClass}">
           <div class="summary-copy">
             <strong class="summary-label">${escapeHtml(row.label)}：</strong>
-            <span class="${valueClass}"${valueTranslateAttrs}${fullAddressAttrs}>${escapeHtml(row.value)}</span>
+            ${valueHtml}
           </div>
           ${row.actionHtml ? `<div class="summary-action">${row.actionHtml}</div>` : ""}
         </div>`;
@@ -1697,10 +1699,6 @@ function buildInlineI18nScript() {
         showWechatToast(fullAddress, 5200);
       };
       valueEl.addEventListener("click", showFullAddress);
-      valueEl.addEventListener("keydown", (event) => {
-        if (event.key !== "Enter" && event.key !== " ") return;
-        showFullAddress(event);
-      });
     });
 
     const claimButtons = Array.from(document.querySelectorAll("[data-claim-coupon-id]"));
@@ -2000,7 +1998,7 @@ function buildContactSummaryHtmlLegacy(input: {
     return `<div class="summary-row"><span class="summary-value"${name ? ' data-no-translate="1" translate="no"' : ''}>${escapeHtml(name || "电子名片")}</span></div>`;
   }
 
-  return `${buildSummaryRowsHtml(contactRows)}${buildInvoiceSummarySectionHtml(invoiceRows)}`;
+  return `${buildSummaryRowsHtml(contactRows, true)}${buildInvoiceSummarySectionHtml(invoiceRows)}`;
 }
 
 function buildContactSummaryHtml(input: {
@@ -2991,7 +2989,7 @@ function buildOrderedContactSummaryHtml(input: {
     return `<div class="summary-row"><span class="summary-value"${name ? ' data-no-translate="1" translate="no"' : ''}>${escapeHtml(name || "电子名片")}</span></div>`;
   }
 
-  return `${buildSummaryRowsHtml(rows)}${buildInvoiceSummarySectionHtml(invoiceRows)}`;
+  return `${buildSummaryRowsHtml(rows, true)}${buildInvoiceSummarySectionHtml(invoiceRows)}`;
 }
 
 function buildShareCardHtml(input: {
@@ -3679,25 +3677,35 @@ function buildShareCardHtml(input: {
         color: #334155;
         word-break: break-word;
       }
-      .summary-row-address .summary-copy {
+      .summary-row-compact .summary-copy {
         flex: 1 1 auto;
         flex-wrap: nowrap;
         align-items: center;
-        overflow: hidden;
       }
-      .summary-row-address .summary-label {
-        flex: 0 0 auto;
-      }
-      .summary-value-address {
-        display: block;
+      .summary-row-compact .summary-label {
+        flex: 0 1 auto;
         min-width: 0;
-        max-width: 100%;
+        max-width: 55%;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
-        cursor: pointer;
       }
-      .summary-value-address:focus {
+      .summary-value-compact {
+        display: block;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        border: 0;
+        background: none;
+        padding: 0;
+        font: inherit;
+        text-align: start;
+        cursor: pointer;
+        -webkit-touch-callout: none;
+        user-select: none;
+      }
+      .summary-value-compact:focus-visible {
         outline: 2px solid rgba(37,99,235,.35);
         outline-offset: 2px;
         border-radius: 6px;
@@ -3842,6 +3850,7 @@ function buildShareCardHtml(input: {
     ${backgroundMusicUrl ? `<audio data-background-music src="${backgroundMusicUrl}" preload="metadata" loop="loop" crossorigin="anonymous"></audio>
     <button class="contact-music-toggle is-paused" type="button" data-background-music-toggle title="背景音乐" aria-label="播放背景音乐">&#9835;</button>` : ""}
     <script>${inlineI18nScript}</script>
+    <script defer src="/contact-card-assets/value-copy.v1.js"></script>
     ${publishedSiteWarmupScript}
     ${
       hasIntroMedia && introMusicUrl
@@ -4677,7 +4686,7 @@ export async function GET(
     snapshots: [snapshotCard, websiteSnapshot?.card],
     origin: publicOrigin,
   });
-  const htmlVersion = `${payload.updatedAt ?? ""}|website:${websiteUrl}|contact-guide:v1|intro-image-effect:${introImageEffect}${introImageEffectDurationMs === undefined ? "" : `|intro-effect-ms:${introImageEffectDurationMs}`}`;
+  const htmlVersion = `${payload.updatedAt ?? ""}|website:${websiteUrl}|contact-guide:v1|contact-values:v1|intro-image-effect:${introImageEffect}${introImageEffectDurationMs === undefined ? "" : `|intro-effect-ms:${introImageEffectDurationMs}`}`;
   const cachedHtml = introDebug
     ? ""
     : readCachedContactCardHtml(shareKey, requestOrigin, htmlVersion);

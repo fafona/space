@@ -215,6 +215,9 @@ jobs:
       - name: Business Card QR Image Upload Browser Journeys
         run: node --test scripts/business-card-qr-image-browser-acceptance.mjs
 
+      - name: Contact Card Value Copy Browser Journeys
+        run: node --test scripts/contact-card-values-browser-acceptance.mjs
+
   qr-database:
     name: QR Atomic PostgreSQL Acceptance
     runs-on: ubuntu-latest
