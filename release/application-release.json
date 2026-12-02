@@ -22,6 +22,18 @@
       ]
     },
     {
+      "file": "scripts/merchant-business-card-change-meta-contract.test.mjs",
+      "role": "verification",
+      "before": [
+        "100644",
+        "789dea7bfa4d219e040ae841285fd7f1bf945416"
+      ],
+      "after": [
+        "100644",
+        "6a75a69e21760b2f24fcb7019b83ba6432329ab2"
+      ]
+    },
+    {
       "file": "src/app/admin/AdminClient.contract.test.ts",
       "role": "verification",
       "before": [
@@ -202,6 +214,18 @@
       ]
     },
     {
+      "file": "src/lib/merchantStaffPrincipal.server.test.ts",
+      "role": "verification",
+      "before": [
+        "100644",
+        "4bf3d80af2a8ac5ace09aee3317a191007fdf658"
+      ],
+      "after": [
+        "100644",
+        "393f1e997edd313cf724bbc2243662491ce5da46"
+      ]
+    },
+    {
       "file": "src/lib/personalBusinessCardStore.test.ts",
       "role": "verification",
       "before": [
@@ -287,11 +311,13 @@
     }
   ],
   "focusedTests": [
+    "scripts/merchant-business-card-change-meta-contract.test.mjs",
     "src/app/admin/AdminClient.contract.test.ts",
     "src/app/api/business-card-share/route.test.ts",
     "src/app/api/merchant-chat-business-card/route.test.ts",
     "src/app/api/personal-profile/route.test.ts",
     "src/lib/merchantBusinessCardIntroImageEffect.test.ts",
+    "src/lib/merchantStaffPrincipal.server.test.ts",
     "src/lib/personalBusinessCardStore.test.ts",
     "src/lib/platformMerchantSnapshotStore.test.ts",
     "src/lib/platformMerchantUserManageAtomic.server.test.ts"
