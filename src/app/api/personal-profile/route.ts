@@ -2,10 +2,15 @@ import { NextResponse } from "next/server";
 import { boundedPersonalAvatarDataUrl } from "@/lib/personalAvatarValue";
 import { getMerchantBusinessCardPermissionViolation } from "@/lib/merchantPermissionGuards";
 import { type MerchantAuthUserSummary } from "@/lib/merchantAuthIdentity";
+import {
+  matchesMerchantBusinessCardIntroImageEditIntent,
+  normalizeMerchantBusinessCardIntroImageEditIntent,
+} from "@/lib/merchantBusinessCardIntroImageEffect";
 import { normalizeMerchantBusinessCards, type MerchantBusinessCardAsset } from "@/lib/merchantBusinessCards";
 import {
   loadStoredPersonalBusinessCards,
   saveStoredPersonalBusinessCards,
+  type PersonalBusinessCardIntroImageEditAcknowledgment,
   type PersonalBusinessCardStoreClient,
 } from "@/lib/personalBusinessCardStore";
 import { resolvePersonalAccountSessionFromRequest } from "@/lib/personalAccountSession.server";
@@ -32,6 +37,7 @@ type PersonalProfilePatch = {
 type PersonalProfileRequestPayload = {
   profile?: PersonalProfilePatch;
   businessCards?: unknown;
+  introImageEffectEdit?: unknown;
   favoriteSites?: unknown;
 };
 
@@ -222,6 +228,20 @@ export async function POST(request: Request) {
   const normalizedBusinessCards = payload && "businessCards" in payload
     ? normalizeMerchantBusinessCards(payload.businessCards)
     : null;
+  const introImageEffectEdit = normalizeMerchantBusinessCardIntroImageEditIntent(payload?.introImageEffectEdit);
+  if (introImageEffectEdit) {
+    // Normalization can discard a duplicate row or supply a missing identity.
+    // Neither outcome can turn a list replacement into a scoped edit.
+    const rawMatches = Array.isArray(payload?.businessCards) ? payload.businessCards.filter((item): item is Record<string, unknown> =>
+      !!item && typeof item === "object" && !Array.isArray(item) && typeof item.id === "string" && item.id.trim() === introImageEffectEdit.cardId,
+    ) : [];
+    const normalizedMatches = normalizedBusinessCards?.filter(({ id }) => id === introImageEffectEdit.cardId) ?? [];
+    if (rawMatches.length !== 1 || rawMatches[0].id !== introImageEffectEdit.cardId ||
+        rawMatches[0].createdAt !== introImageEffectEdit.createdAt || (rawMatches[0].shareKey === undefined ? "" : rawMatches[0].shareKey) !== introImageEffectEdit.shareKey ||
+        normalizedMatches.length !== 1 || !matchesMerchantBusinessCardIntroImageEditIntent(introImageEffectEdit, normalizedMatches[0])) {
+      return noStoreJson({ ok: false, error: "personal_business_cards_intro_edit_invalid" }, { status: 400 });
+    }
+  }
   const normalizedFavoriteSites = payload && "favoriteSites" in payload
     ? normalizePersonalFavoriteSites(payload.favoriteSites)
     : null;
@@ -272,6 +292,7 @@ export async function POST(request: Request) {
   }
 
   let savedBusinessCards: MerchantBusinessCardAsset[] = [];
+  let introImageEffectEditApplied: PersonalBusinessCardIntroImageEditAcknowledgment | undefined;
   if (normalizedBusinessCards) {
     const violation = getMerchantBusinessCardPermissionViolation(session.permissionConfig, normalizedBusinessCards);
     if (violation) {
@@ -285,15 +306,26 @@ export async function POST(request: Request) {
       {
         accountId: session.accountId,
         cards: normalizedBusinessCards,
+        introImageEffectEdit,
       },
     );
     if (savedCardsResult.error) {
       return noStoreJson(
         { ok: false, error: "personal_business_cards_save_failed", message: savedCardsResult.error },
-        { status: 500 },
+        { status: savedCardsResult.code === "conflict" ? 409 : 500 },
       );
     }
     savedBusinessCards = savedCardsResult.cards ?? normalizedBusinessCards;
+    if (introImageEffectEdit) {
+      introImageEffectEditApplied = savedCardsResult.introImageEffectEditApplied;
+      const appliedCard = savedBusinessCards.find((card) => card.id === introImageEffectEdit.cardId);
+      if (!appliedCard || !introImageEffectEditApplied || !matchesMerchantBusinessCardIntroImageEditIntent(introImageEffectEditApplied, appliedCard) ||
+          !matchesMerchantBusinessCardIntroImageEditIntent(introImageEffectEdit, appliedCard) ||
+          introImageEffectEditApplied.effect !== appliedCard.contactIntroImageEffect ||
+          introImageEffectEditApplied.durationMs !== (appliedCard.contactIntroImageEffectDurationMs ?? null)) {
+        return noStoreJson({ ok: false, error: "personal_business_cards_intro_edit_unconfirmed" }, { status: 503 });
+      }
+    }
   } else {
     const cardsPayload = await loadStoredPersonalBusinessCards(
       session.adminSupabase as unknown as PersonalBusinessCardStoreClient,
@@ -310,6 +342,7 @@ export async function POST(request: Request) {
     personalServiceConfig: session.serviceConfig,
     personalServicePaused: session.servicePaused,
     businessCards: savedBusinessCards,
+    ...(introImageEffectEditApplied ? { introImageEffectEditApplied } : {}),
     favoriteSites: normalizePersonalFavoriteSites(personalProfile.favoriteSites),
   });
 }

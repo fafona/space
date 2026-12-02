@@ -14,9 +14,11 @@ import {
   buildPlatformMerchantSnapshotBlocks,
   createPlatformMerchantSnapshotRevision,
   guardSnapshotCardIntroDurationsForWrite,
+  isSnapshotCardIntroImageEditApplicable,
   mergePlatformMerchantConfigHistoryBySiteId,
   normalizePlatformMerchantSnapshotPayload,
   type PlatformMerchantSnapshotPayload,
+  type ScopedSnapshotCardIntroImageEdit,
 } from "@/lib/platformMerchantSnapshot";
 import { mergePublishedMerchantSnapshots } from "@/lib/platformPublished";
 import {
@@ -95,19 +97,23 @@ export async function savePlatformMerchantUserManageAtomic(
   client: PlatformSnapshotAtomicClient,
   payload: PlatformMerchantSnapshotPayload,
   expectedRevision: string | null | undefined,
+  scopedEdit?: ScopedSnapshotCardIntroImageEdit,
 ): Promise<PlatformMerchantUserManageAtomicSaveResult> {
   if (expectedRevision === undefined || (expectedRevision !== null && typeof expectedRevision !== "string")) {
     throw new PlatformSnapshotAtomicError("platform_snapshot_atomic_invalid_request");
   }
   let incoming: PlatformMerchantSnapshotPayload;
+  let introImageEffectEdit: ScopedSnapshotCardIntroImageEdit | undefined;
   try {
     assertPlatformAdminBackupMerchantSnapshot(payload);
     // Capture caller input before awaiting the read: no delayed caller mutation can change this plan.
     incoming = normalizePlatformMerchantSnapshotPayload(structuredClone(payload));
+    introImageEffectEdit = scopedEdit ? structuredClone(scopedEdit) : undefined;
   } catch { throw new PlatformSnapshotAtomicError("platform_snapshot_atomic_invalid_request"); }
   const state = await readPlatformMerchantUserManageAtomic(client);
   const existing = state.snapshot;
-  if (String(expectedRevision ?? "").trim() !== String(existing?.revision ?? "").trim()) {
+  if (String(expectedRevision ?? "").trim() !== String(existing?.revision ?? "").trim() ||
+      (introImageEffectEdit && !isSnapshotCardIntroImageEditApplicable(incoming.snapshot, existing?.snapshot ?? [], introImageEffectEdit))) {
     return { error: "platform_merchant_snapshot_conflict", code: "conflict", payload: existing ?? undefined };
   }
   const current = existing ? mergePublishedMerchantSnapshots(incoming.snapshot, existing.snapshot) : incoming.snapshot;
@@ -118,6 +124,7 @@ export async function savePlatformMerchantUserManageAtomic(
     snapshot: guardSnapshotCardIntroDurationsForWrite(
       [...current, ...(existing?.snapshot.filter((site) => !ids.has(site.id)) ?? [])],
       existing,
+      { introImageEffectEdit },
     ),
     defaultSortRule: incoming.defaultSortRule || existing?.defaultSortRule,
     merchantConfigHistoryBySiteId: mergePlatformMerchantConfigHistoryBySiteId(

@@ -1,10 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  canWriteBusinessCardShareExpandedIntroImageEdit,
   findShareOwnerMerchantIdInSnapshotPayload,
   isStorageObjectMissingError,
   loadStoredShareManifestForMutation,
   resolveBusinessCardShareContactActionManifestFields,
+  resolveBusinessCardShareIntroImageEditAcknowledgment,
   resolveBusinessCardShareIntroImageManifestFields,
   resolveBusinessCardSharePollManifestFields,
 } from "@/app/api/business-card-share/route-handler";
@@ -45,7 +47,7 @@ test("enabled share manifest writer changes explicit presets and preserves a mat
   assert.deepEqual(fields({ introImageEffectDurationMs: 1500, introVideoUrl: `${origin}/storage/v1/object/public/page-assets/intro.mp4` }), {});
 });
 
-test("bridge share writes preserve verified expanded motion only on the same owned still image", () => {
+test("unmarked share writes preserve verified expanded motion only on the same owned still image", () => {
   const origin = "https://faolla.com";
   const introImageUrl = `${origin}/storage/v1/object/public/page-assets/intro.webp`;
   const still = { targetUrl: "https://fafona.faolla.com", introImageUrl, introImageDurationSeconds: 6 };
@@ -77,6 +79,52 @@ test("bridge share writes preserve verified expanded motion only on the same own
   ), { introImageUrl, introImageDurationSeconds: 6, ...legacyPreset });
   assert.deepEqual(fields({ ...expanded, introImageUrl: "" }), {});
   assert.deepEqual(fields({ ...expanded, introVideoUrl: `${origin}/storage/v1/object/public/page-assets/intro.mp4` }), {});
+});
+
+test("expanded share edits require an exact protocol marker and an authorized resolved owner", () => {
+  const owner = "12345678";
+  const actor = { kind: "merchant", merchantId: owner } as const;
+  const another = { kind: "personal", merchantId: "87654321", allowLinkMode: true } as const;
+  const administrator = { kind: "super-admin", merchantId: "" } as const;
+  for (const badMarker of [undefined, null, "2", true, [2], { version: 2 }, 1, 3]) {
+    assert.equal(canWriteBusinessCardShareExpandedIntroImageEdit(badMarker, actor, owner, true), false);
+  }
+  assert.equal(canWriteBusinessCardShareExpandedIntroImageEdit(2, actor, owner, true), true);
+  assert.equal(canWriteBusinessCardShareExpandedIntroImageEdit(2, actor, owner, false), true);
+  assert.equal(canWriteBusinessCardShareExpandedIntroImageEdit(2, another, owner, true), false);
+  assert.equal(canWriteBusinessCardShareExpandedIntroImageEdit(2, another, owner, false), false);
+  assert.equal(canWriteBusinessCardShareExpandedIntroImageEdit(2, actor, "", false), true);
+  assert.equal(canWriteBusinessCardShareExpandedIntroImageEdit(2, administrator, owner, true), true);
+  assert.equal(canWriteBusinessCardShareExpandedIntroImageEdit(2, administrator, "", true), false);
+  assert.equal(canWriteBusinessCardShareExpandedIntroImageEdit(2, administrator, "", false), false);
+});
+
+test("authorized explicit share edits can set 5s, replace a still's effect, or select no effect", () => {
+  const origin = "https://faolla.com";
+  const introImageUrl = `${origin}/storage/v1/object/public/page-assets/intro.webp`;
+  const replacementUrl = `${origin}/storage/v1/object/public/page-assets/replaced.webp`;
+  const image = { introImageUrl, introImageDurationSeconds: 6 };
+  const expand = { introImageEffect: "lens-focus", introImageEffectDurationMs: 5000 };
+  const normalize = (patch: Record<string, unknown> = {}) =>
+    normalizeMerchantBusinessCardSharePayload({ targetUrl: "https://fafona.faolla.com", ...image, ...patch }, origin);
+  const actor = { kind: "merchant", merchantId: "12345678" } as const;
+  const option = (version: unknown, hasExistingManifest: boolean) => ({
+    explicitExpandedEdit: canWriteBusinessCardShareExpandedIntroImageEdit(
+      version, actor, hasExistingManifest ? actor.merchantId : "", hasExistingManifest,
+    ),
+  });
+  const stored = normalize(expand);
+  assert.ok(stored);
+  assert.deepEqual(resolveBusinessCardShareIntroImageManifestFields(stored, null, option(2, false)), { ...image, ...expand });
+  assert.deepEqual(resolveBusinessCardShareIntroImageManifestFields(stored, null, option("2", false)), { ...image, introImageEffect: "none" });
+
+  const replacement = { ...expand, introImageUrl: replacementUrl, introImageEffect: "light-sweep" };
+  assert.deepEqual(resolveBusinessCardShareIntroImageManifestFields(normalize(replacement), stored, option(2, true)), {
+    ...image, ...replacement,
+  });
+  const disabled = normalize({ introImageEffect: "none", introImageEffectDurationMs: 5000 });
+  assert.deepEqual(resolveBusinessCardShareIntroImageManifestFields(disabled, stored, option(2, true)), { ...image, introImageEffect: "none" });
+  assert.deepEqual(resolveBusinessCardShareIntroImageManifestFields(disabled, stored, option("2", true)), { ...image, ...expand });
 });
 
 const mutationStorageInput = {
@@ -115,6 +163,38 @@ function mutationStorageFixture(overrides: Record<string, () => Response | Promi
   };
   return { fetchImpl, reads };
 }
+
+test("the expanded share acknowledgment requires the exact persisted owned mutation", async () => {
+  const requested = { introImageEffect: "lens-focus", introImageEffectDurationMs: 5000 } as const;
+  const origin = mutationStorageInput.preferredOrigin;
+  const normalized = normalizeMerchantBusinessCardSharePayload({ ...storedShareBase, ...requested }, origin);
+  assert.ok(normalized);
+  const written = { ...normalized, ownerMerchantId: storedShareBase.ownerMerchantId, updatedAt: storedShareBase.updatedAt };
+  const confirmation = async (persisted: Record<string, unknown>) => {
+    const fixture = mutationStorageFixture({ "page-assets": () => Response.json(persisted) });
+    return loadStoredShareManifestForMutation(mutationStorageInput, fixture);
+  };
+  const acknowledge = (prior: Awaited<ReturnType<typeof confirmation>>) =>
+    resolveBusinessCardShareIntroImageEditAcknowledgment(mutationStorageInput.shareKey, requested, written, prior, origin);
+  assert.deepEqual(acknowledge(await confirmation(written)), {
+    version: 2, shareKey: mutationStorageInput.shareKey, effect: "lens-focus", durationMs: 5000,
+  });
+  for (const mismatch of [
+    { updatedAt: "2026-07-17T00:00:00.000Z" }, { ownerMerchantId: "87654321" },
+    { introImageEffectDurationMs: 3000 }, { introImageEffect: "light-sweep" }, { introImageDurationSeconds: 30 },
+  ]) {
+    assert.equal(acknowledge(await confirmation({ ...written, ...mismatch })), undefined);
+  }
+  assert.equal(acknowledge({ state: "absent" }), undefined);
+  assert.equal(acknowledge({ state: "unavailable" }), undefined);
+  assert.equal(resolveBusinessCardShareIntroImageEditAcknowledgment(
+    mutationStorageInput.shareKey, { introImageEffect: "zoom" }, written, await confirmation(written), origin,
+  ), undefined);
+  const disabled = { ...written, introImageEffect: "none" as const, introImageEffectDurationMs: undefined };
+  assert.deepEqual(resolveBusinessCardShareIntroImageEditAcknowledgment(
+    mutationStorageInput.shareKey, disabled, disabled, await confirmation(disabled), origin,
+  ), { version: 2, shareKey: mutationStorageInput.shareKey, effect: "none", durationMs: null });
+});
 
 test("manifest mutation reads private authority and distinguishes true absence from unavailable", async () => {
   const missing = mutationStorageFixture({

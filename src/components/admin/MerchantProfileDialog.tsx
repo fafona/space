@@ -68,7 +68,7 @@ type MerchantProfileDialogProps = {
   businessCardContactImageLimitKb?: number;
   businessCardExportImageLimitKb?: number;
   onClose: () => void;
-  onCardsChange?: (cards: MerchantBusinessCardAsset[], meta?: BusinessCardChangeMeta) => void;
+  onCardsChange?: (cards: MerchantBusinessCardAsset[], meta?: BusinessCardChangeMeta) => void | Promise<void>;
   onSave: (input: {
     merchantName: string;
     domainPrefix: string;
@@ -1305,9 +1305,16 @@ export default function MerchantProfileDialog({
             contactPageImageLimitKb={businessCardContactImageLimitKb}
             exportImageLimitKb={businessCardExportImageLimitKb}
             introVideoLimitMb={businessCardIntroVideoLimitMb}
-            onCardsChange={(cards, meta) => {
-              setBusinessCards(cards);
-              onCardsChange?.(cards, meta);
+            onCardsChange={async (cards, meta) => {
+              const markedEdit = (meta?.type === "create" || meta?.type === "update") && !!meta.introImageEffectEdit;
+              if (!markedEdit) {
+                setBusinessCards(cards);
+                await onCardsChange?.(cards, meta);
+                return;
+              }
+              if (!onCardsChange) throw new Error("business_card_save_unavailable");
+              await onCardsChange(cards, meta);
+              if (mountedRef.current) setBusinessCards(cards);
             }}
           />
         ) : null}

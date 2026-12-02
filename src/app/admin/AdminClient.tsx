@@ -184,6 +184,7 @@ import {
   type MerchantBusinessCardPollOption,
   type MerchantBusinessCardProfileInput,
 } from "@/lib/merchantBusinessCards";
+import { matchesMerchantBusinessCardIntroImageEditIntent, matchesMerchantBusinessCardIntroImageEditReceipt } from "@/lib/merchantBusinessCardIntroImageEffect";
 import { type PlatformSupportMessage, type PlatformSupportThread } from "@/lib/platformSupportInbox";
 import {
   findMerchantPeerThreadForMerchants,
@@ -16224,17 +16225,54 @@ function buildSupportSelfBusinessCardLinkMessageText(input: {
     [isPlatformEditor, planTemplateDialogOpen, planTemplateFilter, planTemplateKeyword, planTemplates],
   );
   const handleMerchantBusinessCardsChange = useCallback(
-    (cards: MerchantBusinessCardAsset[], meta?: BusinessCardChangeMeta) => {
+    async (cards: MerchantBusinessCardAsset[], meta?: BusinessCardChangeMeta) => {
       const siteId = editingSiteId.trim();
-      if (!siteId) return;
+      const introImageEffectEdit = meta?.type === "create" || meta?.type === "update"
+        ? meta.introImageEffectEdit
+        : undefined;
+      if (!siteId) {
+        if (introImageEffectEdit) throw new Error("business_card_save_unavailable");
+        return;
+      }
 
-      const platformState = loadPlatformState();
-      const currentSite = platformState.sites.find((item) => item.id === siteId) ?? null;
-      if (!currentSite) return;
+      let platformState = loadPlatformState();
+      let currentSite = platformState.sites.find((item) => item.id === siteId) ?? null;
+      if (!currentSite) {
+        if (introImageEffectEdit) throw new Error("business_card_save_unavailable");
+        return;
+      }
 
       const previousCards = normalizeMerchantBusinessCards(currentSite.businessCards ?? []);
       const normalizedCards = normalizeMerchantBusinessCards(cards);
-      if (JSON.stringify(previousCards) === JSON.stringify(normalizedCards)) return;
+      const normalizedCardsJson = JSON.stringify(normalizedCards);
+      if (!introImageEffectEdit && JSON.stringify(previousCards) === normalizedCardsJson) return;
+
+      if (introImageEffectEdit) {
+        const editedCard = normalizedCards.find((card) => matchesMerchantBusinessCardIntroImageEditIntent(introImageEffectEdit, card));
+        if (!editedCard) throw new Error("business_card_save_unavailable");
+        const syncPayload = {
+          merchantId: siteId,
+          businessCards: normalizedCards,
+          chatBusinessCard: resolveMerchantBusinessCardForChatDisplay(normalizedCards),
+        };
+        if (merchantChatBusinessCardSyncTimerRef.current) {
+          clearTimeout(merchantChatBusinessCardSyncTimerRef.current);
+          merchantChatBusinessCardSyncTimerRef.current = null;
+        }
+        const response = await enqueueMerchantChatBusinessCardSync(JSON.stringify({ ...syncPayload, introImageEffectEdit }));
+        const result = await response?.json().catch(() => null);
+        if (!response?.ok || result?.ok !== true || result.merchantId !== siteId ||
+            !matchesMerchantBusinessCardIntroImageEditReceipt(result.introImageEffectEditApplied, introImageEffectEdit,
+              editedCard.contactIntroImageEffect, editedCard.contactIntroImageEffectDurationMs)) {
+          throw new Error("business_card_save_unavailable");
+        }
+        merchantChatBusinessCardSyncPayloadRef.current = JSON.stringify(syncPayload);
+        // Keep unrelated site/profile updates received while the exact save was in flight.
+        platformState = loadPlatformState();
+        currentSite = platformState.sites.find((item) => item.id === siteId) ?? null;
+        if (!currentSite) return;
+        if (JSON.stringify(normalizeMerchantBusinessCards(currentSite.businessCards ?? [])) === normalizedCardsJson) return;
+      }
 
       const nextUpdatedAt = new Date().toISOString();
       const nextSite = {
@@ -16256,7 +16294,7 @@ function buildSupportSelfBusinessCardLinkMessageText(input: {
         ...current,
         [siteId]: nextProfile.chatBusinessCard ?? null,
       }));
-      scheduleMerchantChatBusinessCardSync(siteId, normalizedCards);
+      if (!introImageEffectEdit) scheduleMerchantChatBusinessCardSync(siteId, normalizedCards);
 
       if (meta?.type === "system_sync" || meta?.type === "normalize") return;
 
@@ -16316,7 +16354,7 @@ function buildSupportSelfBusinessCardLinkMessageText(input: {
         status: "success",
       });
     },
-    [editingSiteId, scheduleMerchantChatBusinessCardSync],
+    [editingSiteId, enqueueMerchantChatBusinessCardSync, scheduleMerchantChatBusinessCardSync],
   );
 
   // The desktop workspace starts with the editor sentinel, then its effect resolves

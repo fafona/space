@@ -5,6 +5,10 @@ import { readMerchantRequestAccessTokens } from "@/lib/merchantAuthSession";
 import { assertLegacyMerchantIdentityAllowed } from "@/lib/merchantStaffPrincipal.server";
 import { getMerchantBusinessCardPermissionViolation } from "@/lib/merchantPermissionGuards";
 import { normalizeMerchantBusinessCards, resolveMerchantBusinessCardForChatDisplay } from "@/lib/merchantBusinessCards";
+import {
+  matchesMerchantBusinessCardIntroImageEditIntent,
+  normalizeMerchantBusinessCardIntroImageEditIntent,
+} from "@/lib/merchantBusinessCardIntroImageEffect";
 import { listMerchantPeerContactsForMerchant } from "@/lib/merchantPeerInbox";
 import {
   loadStoredMerchantPeerInbox,
@@ -13,6 +17,7 @@ import {
 import {
   buildPlatformMerchantSnapshotSite,
   upsertPlatformMerchantSnapshotSite,
+  type ScopedSnapshotCardIntroImageEdit,
 } from "@/lib/platformMerchantSnapshot";
 import {
   loadStoredPlatformMerchantSnapshot,
@@ -255,8 +260,9 @@ async function isAuthorizedForMerchant(
   merchantId: string,
   access: "read" | "write",
   dependencies: MerchantChatBusinessCardDependencies,
+  superAdminAuthorized?: boolean,
 ) {
-  if (await dependencies.authorizeSuperAdmin(request)) {
+  if (superAdminAuthorized ?? await dependencies.authorizeSuperAdmin(request)) {
     return true;
   }
 
@@ -386,6 +392,7 @@ export async function handleMerchantChatBusinessCardPost(
         merchantId?: unknown;
         businessCards?: unknown;
         chatBusinessCard?: unknown;
+        introImageEffectEdit?: unknown;
       }
     | null;
   const merchantId = normalizeMerchantId(body?.merchantId);
@@ -394,19 +401,36 @@ export async function handleMerchantChatBusinessCardPost(
   }
 
   try {
-    const authorized = await isAuthorizedForMerchant(request, supabase, merchantId, "write", dependencies);
+    const isSuperAdminActor = await dependencies.authorizeSuperAdmin(request);
+    const authorized = await isAuthorizedForMerchant(request, supabase, merchantId, "write", dependencies, isSuperAdminActor);
     if (!authorized) {
       return NextResponse.json({ error: "unauthorized" }, { status: 401 });
     }
-    const isSuperAdminActor = await dependencies.authorizeSuperAdmin(request);
+    let introImageEffectEdit: ScopedSnapshotCardIntroImageEdit | undefined;
+    const hasSubmittedCards = Object.prototype.hasOwnProperty.call(body ?? {}, "businessCards");
+    const submittedCards = hasSubmittedCards ? normalizeMerchantBusinessCards(body?.businessCards) : undefined;
+    if (!isSuperAdminActor && Object.prototype.hasOwnProperty.call(body ?? {}, "introImageEffectEdit")) {
+      const intent = normalizeMerchantBusinessCardIntroImageEditIntent(body?.introImageEffectEdit);
+      // Check the raw input too: normalization can synthesize missing IDs/timestamps
+      // or discard an invalid duplicate card. Such a request must not gain edit scope.
+      const rawMatches = intent && Array.isArray(body?.businessCards)
+        ? body.businessCards.filter((item): item is Record<string, unknown> => !!item && typeof item === "object" &&
+          !Array.isArray(item) && normalizeText((item as { id?: unknown }).id) === intent.cardId)
+        : [];
+      const matches = submittedCards?.filter(({ id }) => id === intent?.cardId) ?? [];
+      if (!intent || rawMatches.length !== 1 || rawMatches[0].id !== intent.cardId ||
+          rawMatches[0].createdAt !== intent.createdAt || (rawMatches[0].shareKey === undefined ? "" : rawMatches[0].shareKey) !== intent.shareKey ||
+          matches.length !== 1 || !matchesMerchantBusinessCardIntroImageEditIntent(intent, matches[0])) {
+        return NextResponse.json({ error: "merchant_chat_business_card_intro_edit_invalid" }, { status: 400 });
+      }
+      introImageEffectEdit = { merchantId, intent };
+    }
 
     const snapshotStore = supabase as unknown as PlatformMerchantSnapshotStoreClient;
-    const existingPayload = await dependencies.loadSnapshot(snapshotStore);
+    const existingPayload = await dependencies.loadSnapshot(snapshotStore, introImageEffectEdit ? { bypassCache: true } : undefined);
     const existingSite = existingPayload?.snapshot.find((site) => site.id === merchantId) ?? null;
     const merchantName = existingSite?.merchantName || (await resolveMerchantName(supabase, merchantId));
-    const normalizedBusinessCards = Object.prototype.hasOwnProperty.call(body ?? {}, "businessCards")
-      ? normalizeMerchantBusinessCards(body?.businessCards)
-      : normalizeMerchantBusinessCards(existingSite?.businessCards);
+    const normalizedBusinessCards = submittedCards ?? normalizeMerchantBusinessCards(existingSite?.businessCards);
     if (!isSuperAdminActor) {
       const permissionViolation = getMerchantBusinessCardPermissionViolation(
         existingSite?.permissionConfig,
@@ -461,6 +485,7 @@ export async function handleMerchantChatBusinessCardPost(
       merchantConfigHistoryBySiteId: existingPayload?.merchantConfigHistoryBySiteId ?? {},
     }, {
       expectedRevision: existingPayload?.revision ?? "",
+      ...(introImageEffectEdit ? { introImageEffectEdit } : {}),
     });
     if (saveResult.code === "conflict") {
       return NextResponse.json(
@@ -475,10 +500,36 @@ export async function handleMerchantChatBusinessCardPost(
       );
     }
 
-    return NextResponse.json({
+    const savedResponse = {
       ok: true,
       merchantId,
       hasChatBusinessCard: !!snapshotSite.chatBusinessCard,
+    };
+    if (!introImageEffectEdit) return NextResponse.json(savedResponse);
+
+    const { intent } = introImageEffectEdit;
+    const submitted = snapshotSite.businessCards?.find((card) => matchesMerchantBusinessCardIntroImageEditIntent(intent, card));
+    const savedSites = saveResult.payload?.snapshot.filter((site) => site.id === merchantId) ?? [];
+    const savedMatches = savedSites.length === 1
+      ? savedSites[0].businessCards?.filter(({ id }) => id === intent.cardId) ?? [] : [];
+    const persisted = savedMatches[0];
+    if (!submitted || savedMatches.length !== 1 || !matchesMerchantBusinessCardIntroImageEditIntent(intent, persisted) ||
+        persisted.contactIntroImageUrl !== submitted.contactIntroImageUrl ||
+        persisted.contactIntroVideoUrl !== submitted.contactIntroVideoUrl ||
+        persisted.contactIntroImageEffect !== submitted.contactIntroImageEffect ||
+        persisted.contactIntroImageEffectDurationMs !== submitted.contactIntroImageEffectDurationMs) {
+      return NextResponse.json({ error: "merchant_chat_business_card_intro_edit_unconfirmed" }, { status: 503 });
+    }
+    return NextResponse.json({
+      ...savedResponse,
+      introImageEffectEditApplied: {
+        version: 2,
+        cardId: persisted.id,
+        createdAt: persisted.createdAt,
+        shareKey: persisted.shareKey ?? "",
+        effect: persisted.contactIntroImageEffect,
+        durationMs: persisted.contactIntroImageEffectDurationMs ?? null,
+      },
     });
   } catch (error) {
     return NextResponse.json(

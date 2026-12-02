@@ -7,6 +7,7 @@ import {
   normalizeMerchantBusinessCardIntroImageEffect,
   normalizeMerchantBusinessCardIntroImageEffectDurationMs,
   type MerchantBusinessCardIntroImageEffect,
+  type MerchantBusinessCardIntroImageEditIntent,
 } from "@/lib/merchantBusinessCardIntroImageEffect";
 
 export const MERCHANT_BUSINESS_CARD_RATIO_OPTIONS = [
@@ -24,6 +25,7 @@ export type BusinessCardChangeMeta = {
   type: BusinessCardChangeType;
   cardId?: string;
   cardName?: string;
+  introImageEffectEdit?: MerchantBusinessCardIntroImageEditIntent;
 };
 
 export type MerchantBusinessCardRatioOptionId =

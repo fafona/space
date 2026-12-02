@@ -136,6 +136,7 @@ test("enabled personal card writes save explicit presets and carry old-client om
       cards: [createCard("other-account", { contactIntroImageEffect: "lens-focus", contactIntroImageEffectDurationMs: 5000 })],
     } },
   ];
+  let ignorePrimaryUpdate = false;
   const query = () => {
     const filters = new Map<string, unknown>();
     const builder = {
@@ -149,7 +150,9 @@ test("enabled personal card writes save explicit presets and carry old-client om
       limit(count: number) {
         const matches = rows.filter((row) => [...filters].every(([field, value]) => row[field] === value)).slice(0, count);
         return Object.assign(Promise.resolve({ data: matches, error: null }), {
-          maybeSingle: async () => ({ data: matches[0] ?? null, error: null }),
+          maybeSingle: async () => matches.length > 1
+            ? { data: null, error: { message: "expected at most one row" } }
+            : { data: matches[0] ?? null, error: null },
         });
       },
     };
@@ -163,8 +166,8 @@ test("enabled personal card writes save explicit presets and carry old-client om
         update: (body) => ({
           async eq(field, id) {
             const row = rows.find((item) => item[field] === id);
-            assert.equal(row?.slug, primarySlug);
-            Object.assign(row!, structuredClone(body));
+            assert.ok([primarySlug, historySlug, historyBackupSlug].includes(String(row?.slug)));
+            if (!ignorePrimaryUpdate || row?.slug !== primarySlug) Object.assign(row!, structuredClone(body));
             return { error: null };
           },
         }),
@@ -228,4 +231,78 @@ test("enabled personal card writes save explicit presets and carry old-client om
   assert.deepEqual(bySlug(otherSlug), {
     cards: [createCard("other-account", { contactIntroImageEffect: "lens-focus", contactIntroImageEffectDurationMs: 5000 })],
   });
+
+  const saved = result.cards ?? [];
+  const getCard = (cards: MerchantBusinessCardAsset[] | undefined, id: string) => cards?.find((card) => card.id === id);
+  const marker = (card: MerchantBusinessCardAsset) => ({
+    version: 2 as const,
+    cardId: card.id,
+    createdAt: card.createdAt,
+    shareKey: card.shareKey ?? "",
+  });
+  const selected = getCard(saved, "expanded-hidden");
+  assert.ok(selected);
+  const disabled = await saveStoredPersonalBusinessCards(client, {
+    accountId,
+    cards: saved.map((card) => card.id === selected.id
+      ? { ...card, contactIntroImageEffect: "none" }
+      : card.id === "choose" ? { ...card, contactIntroImageEffect: "light-sweep", contactIntroImageEffectDurationMs: 5000 } : card),
+    introImageEffectEdit: marker(selected),
+  });
+  assert.equal(disabled.error, null);
+  assert.equal(getCard(disabled.cards, selected.id)?.contactIntroImageEffect, "none");
+  assert.equal(getCard(disabled.cards, selected.id)?.contactIntroImageEffectDurationMs, undefined);
+  assert.deepEqual(disabled.introImageEffectEditApplied, { ...marker(selected), effect: "none", durationMs: null });
+  assert.equal(getCard(disabled.cards, "choose")?.contactIntroImageEffect, "zoom");
+  assert.equal(getCard(disabled.cards, "choose")?.contactIntroImageEffectDurationMs, 1500);
+
+  const unlinked = createCard("new-unlinked", { shareKey: undefined, contactIntroImageEffect: "light-sweep", contactIntroImageEffectDurationMs: 5000 });
+  const created = await saveStoredPersonalBusinessCards(client, {
+    accountId,
+    cards: [...(disabled.cards ?? []), unlinked],
+    introImageEffectEdit: marker(unlinked),
+  });
+  assert.equal(created.error, null);
+  assert.equal(getCard(created.cards, unlinked.id)?.contactIntroImageEffect, "light-sweep");
+  assert.equal(getCard(created.cards, unlinked.id)?.contactIntroImageEffectDurationMs, 5000);
+  assert.deepEqual(created.introImageEffectEditApplied, { ...marker(unlinked), effect: "light-sweep", durationMs: 5000 });
+  assert.deepEqual(bySlug(primarySlug), { type: "personal_business_cards", version: 1, cards: created.cards });
+  assert.doesNotMatch(JSON.stringify(rows), /introImageEffectEdit/);
+
+  ignorePrimaryUpdate = true;
+  const unconfirmed = await saveStoredPersonalBusinessCards(client, {
+    accountId,
+    cards: (created.cards ?? []).map((card) => card.id === unlinked.id ? { ...card, contactIntroImageEffect: "none" } : card),
+    introImageEffectEdit: marker(unlinked),
+  });
+  assert.equal(unconfirmed.error, "personal_business_cards_intro_edit_unconfirmed");
+  assert.equal(unconfirmed.introImageEffectEditApplied, undefined);
+  ignorePrimaryUpdate = false;
+
+  const replaced = { ...selected, createdAt: "2026-07-20T00:00:00.000Z", contactIntroImageEffect: "light-sweep" as const, contactIntroImageEffectDurationMs: 5000 };
+  const beforeWrongIdentity = structuredClone(rows);
+  const wrongIdentity = await saveStoredPersonalBusinessCards(client, {
+    accountId,
+    cards: (created.cards ?? []).map((card) => card.id === selected.id ? replaced : card),
+    introImageEffectEdit: marker(replaced),
+  });
+  assert.equal(wrongIdentity.code, "conflict");
+  assert.equal(wrongIdentity.introImageEffectEditApplied, undefined);
+  assert.deepEqual(rows, beforeWrongIdentity);
+
+  const duplicated = await saveStoredPersonalBusinessCards(client, {
+    accountId,
+    cards: [...(created.cards ?? []).filter((card) => card.id !== unlinked.id), unlinked, unlinked],
+    introImageEffectEdit: marker(unlinked),
+  });
+  assert.equal(duplicated.code, "conflict");
+  assert.equal(duplicated.introImageEffectEditApplied, undefined);
+  assert.deepEqual(rows, beforeWrongIdentity);
+
+  rows.push({ id: "ambiguous-account", slug: primarySlug, merchant_id: null, blocks: { cards: [] } });
+  const before = structuredClone(rows);
+  await assert.rejects(saveStoredPersonalBusinessCards(client, {
+    accountId, cards: [unlinked], introImageEffectEdit: marker(unlinked),
+  }), /personal_business_cards_load_failed:expected at most one row/);
+  assert.deepEqual(rows, before);
 });

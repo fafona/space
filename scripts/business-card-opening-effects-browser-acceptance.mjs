@@ -188,6 +188,7 @@ test("the editor chooses and saves distinct effect timing presets on desktop and
             setCards(nextCards);
             if (meta?.type === 'update') {
               window.__cardFixtureWrites = [...(window.__cardFixtureWrites ?? []), JSON.parse(JSON.stringify(nextCards[0]))];
+              window.__cardFixtureIntents = [...(window.__cardFixtureIntents ?? []), meta.introImageEffectEdit ?? null];
             }
           }, []);
           return <MerchantBusinessCardManager profile={profile} siteBaseDomain="card-effects.invalid" folderViewMode="page"
@@ -208,12 +209,18 @@ test("the editor chooses and saves distinct effect timing presets on desktop and
         reducedMotion: "no-preference", serviceWorkers: "block" });
       const page = await context.newPage();
       const errors = [];
+      let legacyServer = false;
       page.on("pageerror", error => errors.push(error.message));
       await context.route("**/*", route => {
         const request = route.request(), url = new URL(request.url());
         if (url.origin !== origin) return route.abort();
         if (url.pathname === "/api/business-card-share" && request.method() === "POST") {
-          return route.fulfill({ json: { ok: true, shareKey: "fixture-abc123", shareUrl: origin + "/card/fixture-abc123" } });
+          const submitted = request.postDataJSON();
+          return route.fulfill({ json: { ok: true, shareKey: "fixture-abc123", shareUrl: origin + "/card/fixture-abc123",
+            ...(submitted.introImageEffectEditVersion === 2 && !legacyServer ? { introImageEffectEditApplied: {
+              version: 2, shareKey: "fixture-abc123", effect: submitted.introImageEffect, durationMs: submitted.introImageEffectDurationMs ?? null,
+            } } : {}),
+          } });
         }
         if (request.method() !== "GET") return route.abort();
         if (url.pathname === "/image.webp") return route.fulfill({ contentType: "image/webp", body: art });
@@ -288,20 +295,45 @@ test("the editor chooses and saves distinct effect timing presets on desktop and
         assert.equal(await activePreview(expandedEffect).getAttribute("data-intro-effect-duration-ms"), "5000");
         assert.equal(await activePreview(expandedEffect).evaluate(image => window.getComputedStyle(image).animationDuration), "5s");
         const save = page.getByRole("button", { name: "保存", exact: true });
+        legacyServer = true;
+        await Promise.all([
+          page.waitForResponse(response => response.url() === origin + "/api/business-card-share" && response.request().method() === "POST"),
+          save.click(),
+        ]);
+        await save.waitFor();
+        await page.waitForFunction(() => Array.from(document.querySelectorAll('button')).some(button => button.textContent.trim() === '保存' && !button.disabled));
+        assert.equal(await page.evaluate(() => (window.__cardFixtureWrites ?? []).length), 0,
+          "a rollback server's generic OK must not mark the new effect as saved");
+        assert.equal(await timing.inputValue(), "5000", "the unsaved edit remains available to retry");
+        legacyServer = false;
         const [shareSave] = await Promise.all([
           page.waitForRequest(request => request.url() === origin + "/api/business-card-share" && request.method() === "POST"),
           save.click(),
         ]);
         assert.equal(shareSave.postDataJSON().introImageEffect, expandedEffect);
         assert.equal(shareSave.postDataJSON().introImageEffectDurationMs, 5000, "the short link sync includes the explicit preset");
+        assert.equal(shareSave.postDataJSON().introImageEffectEditVersion, 2);
         await page.waitForFunction(expected => {
           const card = window.__cardFixtureWrites?.at(-1);
           return card?.contactIntroImageEffect === expected && card.contactIntroImageEffectDurationMs === 5000;
         }, expandedEffect);
+        const savedIntent = { version: 2, cardId: "fixture", createdAt: "2026-01-01T00:00:00.000Z", shareKey: "fixture-abc123" };
+        assert.deepEqual(await page.evaluate(() => window.__cardFixtureIntents.at(-1)), savedIntent);
         await close.click();
         await open.click();
         assert.equal(await effect.inputValue(), expandedEffect);
         assert.equal(await timing.inputValue(), "5000", "the explicit maximum survives reopening");
+
+        const [unchangedShare] = await Promise.all([
+          page.waitForRequest(request => request.url() === origin + "/api/business-card-share" && request.method() === "POST"),
+          save.click(),
+        ]);
+        assert.equal(Object.hasOwn(unchangedShare.postDataJSON(), "introImageEffectEditVersion"), false,
+          "saving without changing the existing effect must not authorize its replacement");
+        await page.waitForFunction(() => window.__cardFixtureIntents?.length === 2);
+        assert.equal(await page.evaluate(() => window.__cardFixtureIntents.at(-1)), null);
+        await close.click();
+        await open.click();
         await effect.selectOption("none");
         assert.equal(await timing.count(), 0);
         const [shareClear] = await Promise.all([
@@ -309,11 +341,13 @@ test("the editor chooses and saves distinct effect timing presets on desktop and
           save.click(),
         ]);
         assert.equal(shareClear.postDataJSON().introImageEffect, "none");
+        assert.equal(shareClear.postDataJSON().introImageEffectEditVersion, 2);
         assert.equal(Object.hasOwn(shareClear.postDataJSON(), "introImageEffectDurationMs"), false);
         await page.waitForFunction(() => {
           const card = window.__cardFixtureWrites?.at(-1);
           return card?.contactIntroImageEffect === "none" && !Object.hasOwn(card, "contactIntroImageEffectDurationMs");
         });
+        assert.deepEqual(await page.evaluate(() => window.__cardFixtureIntents.at(-1)), savedIntent);
         assert.deepEqual(errors, []);
       } finally {
         await context.close();

@@ -6,6 +6,8 @@ import React from "react";
 import ts from "typescript";
 import { renderToStaticMarkup } from "react-dom/server";
 import DeferredFaollaFrame from "../../components/admin/DeferredFaollaFrame";
+import { createDefaultMerchantBusinessCardDraft, normalizeMerchantBusinessCards } from "../../lib/merchantBusinessCards";
+import { matchesMerchantBusinessCardIntroImageEditIntent, matchesMerchantBusinessCardIntroImageEditReceipt } from "../../lib/merchantBusinessCardIntroImageEffect";
 import { canShowMerchantWorkspaceBeforeEditor } from "../../lib/merchantWorkspaceLoading";
 
 const sourceUrl = new URL("./AdminClient.tsx", import.meta.url);
@@ -146,16 +148,94 @@ async function readBusinessCardChangeHandler() {
 test("business-card logging compares the persisted current site and skips no-op writes", async () => {
   const { handler } = await readBusinessCardChangeHandler();
   const noOpGuard = handler.indexOf(
-    "if (JSON.stringify(previousCards) === JSON.stringify(normalizedCards)) return;",
+    "if (!introImageEffectEdit && JSON.stringify(previousCards) === normalizedCardsJson) return;",
   );
   const stateWrite = handler.indexOf("savePlatformState");
 
-  assert.match(handler, /const currentSite = platformState\.sites\.find/);
+  assert.match(handler, /(?:const|let) currentSite = platformState\.sites\.find/);
   assert.match(handler, /normalizeMerchantBusinessCards\(currentSite\.businessCards \?\? \[\]\)/);
   assert.match(handler, /const normalizedCards = normalizeMerchantBusinessCards\(cards\)/);
+  assert.match(handler, /const normalizedCardsJson = JSON\.stringify\(normalizedCards\)/);
   assert.ok(noOpGuard >= 0, "equal normalized card lists should be recognized");
   assert.ok(stateWrite > noOpGuard, "no-op changes should return before writing state");
   assert.doesNotMatch(handler, /editingSite\?\.businessCards/);
+});
+
+test("an unchanged local cache cannot acknowledge an explicit business-card opening effect edit", async () => {
+  const { source } = await readBusinessCardChangeHandler();
+  const parsed = ts.createSourceFile("AdminClient.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  let handler: ts.ArrowFunction | undefined;
+  const visit = (node: ts.Node) => {
+    if (ts.isVariableDeclaration(node) && node.name.getText(parsed) === "handleMerchantBusinessCardsChange" &&
+        node.initializer && ts.isCallExpression(node.initializer) &&
+        node.initializer.expression.getText(parsed) === "useCallback") {
+      const callback = node.initializer.arguments[0];
+      assert.ok(callback && ts.isArrowFunction(callback));
+      handler = callback;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(parsed);
+  assert.ok(handler, "the real Admin callback must remain mounted by useCallback");
+  const executable = ts.transpileModule(`(${handler.getText(parsed)});`, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+
+  const merchantId = "10000000";
+  const cards = normalizeMerchantBusinessCards([{
+    ...createDefaultMerchantBusinessCardDraft({}), mode: "image", id: "opening-effect-fixture",
+    createdAt: "2026-09-08T00:00:00.000Z", imageUrl: "https://example.invalid/card.webp",
+    contactIntroImageUrl: "https://example.invalid/intro.webp", contactIntroImageEffect: "lens-focus",
+    contactIntroImageEffectDurationMs: 5000,
+  }]);
+  assert.equal(cards.length, 1);
+  const [card] = cards;
+  assert.equal(card.contactIntroImageEffect, "lens-focus");
+  assert.equal(card.contactIntroImageEffectDurationMs, 5000);
+  const intent = { version: 2, cardId: card.id, createdAt: card.createdAt, shareKey: "" };
+  const meta = { type: "update", introImageEffectEdit: intent };
+  const receipt = { ...intent, effect: card.contactIntroImageEffect, durationMs: card.contactIntroImageEffectDurationMs };
+  const submitted: string[] = [];
+  const syncPayload = { current: "" };
+  let localWrites = 0;
+  let responseBody: object = { ok: true, merchantId };
+  const save = runInNewContext(executable, {
+    editingSiteId: merchantId,
+    loadPlatformState: () => ({ sites: [{ id: merchantId, businessCards: structuredClone(cards) }] }),
+    normalizeMerchantBusinessCards,
+    matchesMerchantBusinessCardIntroImageEditIntent,
+    matchesMerchantBusinessCardIntroImageEditReceipt,
+    resolveMerchantBusinessCardForChatDisplay: () => null,
+    merchantChatBusinessCardSyncTimerRef: { current: null },
+    merchantChatBusinessCardSyncPayloadRef: syncPayload,
+    enqueueMerchantChatBusinessCardSync: async (body: string) => {
+      submitted.push(body);
+      return Response.json(responseBody);
+    },
+    savePlatformState: () => { localWrites++; },
+  }) as (value: typeof cards, details?: typeof meta) => Promise<void>;
+
+  await save(cards);
+  assert.equal(submitted.length, 0, "unchanged legacy saves must not send a request");
+  assert.equal(localWrites, 0);
+
+  await assert.rejects(save(cards, meta), /business_card_save_unavailable/);
+  assert.equal(submitted.length, 1, "equal cached card data does not replace the exact server request");
+  assert.deepEqual(JSON.parse(submitted[0]).introImageEffectEdit, intent);
+  assert.equal(syncPayload.current, "", "a legacy OK cannot acknowledge the request");
+
+  responseBody = { ok: true, merchantId, introImageEffectEditApplied: { ...receipt, durationMs: 4500 } };
+  await assert.rejects(save(cards, meta), /business_card_save_unavailable/);
+  assert.equal(submitted.length, 2);
+  assert.equal(syncPayload.current, "", "a receipt for different settings does not acknowledge the request");
+
+  responseBody = { ok: true, merchantId, introImageEffectEditApplied: receipt };
+  await save(cards, meta);
+  assert.equal(submitted.length, 3);
+  assert.deepEqual(JSON.parse(submitted[2]).introImageEffectEdit, intent);
+  assert.equal(JSON.parse(syncPayload.current).merchantId, merchantId);
+  assert.equal(Object.hasOwn(JSON.parse(syncPayload.current), "introImageEffectEdit"), false);
+  assert.equal(localWrites, 0, "an already identical cache needs no duplicate state write or user audit");
 });
 
 test("business-card system synchronization is persisted without an artificial user log", async () => {

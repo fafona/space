@@ -97,9 +97,11 @@ import {
 } from "@/lib/personalGuestSession";
 import {
   normalizeMerchantBusinessCards,
+  type BusinessCardChangeMeta,
   type MerchantBusinessCardAsset,
   type MerchantBusinessCardProfileInput,
 } from "@/lib/merchantBusinessCards";
+import { matchesMerchantBusinessCardIntroImageEditIntent, matchesMerchantBusinessCardIntroImageEditReceipt } from "@/lib/merchantBusinessCardIntroImageEffect";
 import {
   findMerchantPeerThreadForMerchants,
   mergeMerchantPeerInboxPayloads,
@@ -310,6 +312,7 @@ type PersonalFavoritePublishedSite = {
 
 type PersonalProfileResponsePayload = {
   ok?: unknown;
+  introImageEffectEditApplied?: unknown;
   error?: unknown;
   message?: unknown;
   user?: MeSessionPayload["user"] | null;
@@ -2917,9 +2920,19 @@ export default function MePage() {
     [personalServiceConfig],
   );
   const persistPersonalBusinessCards = useCallback(
-    async (cards: MerchantBusinessCardAsset[]) => {
-      if (!accountId) return;
+    async (cards: MerchantBusinessCardAsset[], meta?: BusinessCardChangeMeta) => {
+      const introImageEffectEdit = meta?.type === "create" || meta?.type === "update"
+        ? meta.introImageEffectEdit
+        : undefined;
+      if (!accountId) {
+        if (introImageEffectEdit) throw new Error("business_card_save_unavailable");
+        return;
+      }
       const normalizedCards = normalizeMerchantBusinessCards(cards);
+      const editedCard = introImageEffectEdit
+        ? normalizedCards.find((card) => matchesMerchantBusinessCardIntroImageEditIntent(introImageEffectEdit, card))
+        : undefined;
+      if (introImageEffectEdit && !editedCard) throw new Error("business_card_save_unavailable");
       personalBusinessCardsRef.current = normalizedCards;
       setPersonalBusinessCards(normalizedCards);
       setPersonalProfileMessage("");
@@ -2942,11 +2955,17 @@ export default function MePage() {
             },
             body: JSON.stringify({
               businessCards: normalizedCards,
+              ...(introImageEffectEdit ? { introImageEffectEdit } : {}),
             }),
           });
           const result = (await response.json().catch(() => null)) as PersonalProfileResponsePayload | null;
           if (!response.ok || !result || result.ok !== true) {
             throw new Error(readPayloadMessage(result?.message, "名片保存失败，请稍后重试"));
+          }
+          if (introImageEffectEdit && editedCard &&
+              !matchesMerchantBusinessCardIntroImageEditReceipt(result.introImageEffectEditApplied, introImageEffectEdit,
+                editedCard.contactIntroImageEffect, editedCard.contactIntroImageEffectDurationMs)) {
+            throw new Error("business_card_save_unavailable");
           }
           return normalizeMerchantBusinessCards(result.businessCards);
         });

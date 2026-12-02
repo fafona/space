@@ -81,6 +81,7 @@ type BusinessCardShareRequestBody = {
   introImageDurationSeconds?: unknown;
   introImageEffect?: unknown;
   introImageEffectDurationMs?: unknown;
+  introImageEffectEditVersion?: unknown;
   introMusicUrl?: unknown;
   backgroundMusicUrl?: unknown;
   contactPageSectionOrder?: unknown;
@@ -240,6 +241,7 @@ export function resolveBusinessCardShareContactActionManifestFields(
 export function resolveBusinessCardShareIntroImageManifestFields(
   payload: MerchantBusinessCardSharePayload | null,
   previousOwnedManifest?: MerchantBusinessCardSharePayload | null,
+  { explicitExpandedEdit = false }: { explicitExpandedEdit?: boolean } = {},
 ): Pick<MerchantBusinessCardSharePayload, "introImageUrl" | "introImageDurationSeconds" | "introImageEffect" | "introImageEffectDurationMs"> {
   if (!payload?.introImageUrl) return {};
   const toIntro = (value: MerchantBusinessCardSharePayload) => ({
@@ -251,6 +253,7 @@ export function resolveBusinessCardShareIntroImageManifestFields(
   const { effect, durationMs } = resolveMerchantBusinessCardIntroImageFieldsForWrite(
     toIntro(payload),
     previousOwnedManifest ? toIntro(previousOwnedManifest) : null,
+    { explicitExpandedEdit },
   );
   return {
     introImageUrl: payload.introImageUrl,
@@ -258,6 +261,22 @@ export function resolveBusinessCardShareIntroImageManifestFields(
     ...(effect === undefined ? {} : { introImageEffect: effect }),
     ...(durationMs === undefined ? {} : { introImageEffectDurationMs: durationMs }),
   };
+}
+
+export function resolveBusinessCardShareIntroImageEditAcknowledgment(
+  shareKey: string,
+  requested: Pick<MerchantBusinessCardSharePayload, "introImageEffect" | "introImageEffectDurationMs">,
+  written: StoredShareManifest,
+  readBack: StoredShareManifestRead,
+  preferredOrigin: string,
+) {
+  const expected = normalizeStoredShareManifest(written, preferredOrigin);
+  if (!expected?.ownerMerchantId || !expected.updatedAt || readBack.state !== "present" ||
+      JSON.stringify(readBack.manifest) !== JSON.stringify(expected)) return undefined;
+  const effect = expected.introImageEffect ?? "none";
+  const durationMs = expected.introImageEffectDurationMs ?? null;
+  if (effect !== (requested.introImageEffect ?? "none") || durationMs !== (requested.introImageEffectDurationMs ?? null)) return undefined;
+  return { version: 2 as const, shareKey, effect, durationMs };
 }
 
 function normalizeMerchantId(value: unknown) {
@@ -768,6 +787,17 @@ function canActorManageShare(actor: ShareActorContext, ownerMerchantId: string) 
   return actor.merchantId === ownerMerchantId;
 }
 
+export function canWriteBusinessCardShareExpandedIntroImageEdit(
+  version: unknown,
+  actor: ShareActorContext,
+  existingOwnerMerchantId: string,
+  hasExistingManifest: boolean,
+) {
+  if (version !== 2) return false;
+  if (existingOwnerMerchantId) return canActorManageShare(actor, existingOwnerMerchantId);
+  return !hasExistingManifest && normalizeMerchantId(actor.merchantId) !== "";
+}
+
 function jsonError(status: number, error: string, extra?: Record<string, unknown>) {
   return NextResponse.json(
     {
@@ -928,6 +958,19 @@ export async function POST(request: Request) {
     return jsonError(403, "share_owner_not_found", { shareKey });
   }
 
+  // The client marker only selects new edit semantics after the owner check.
+  // It is not share data, and does not authorize an update to another card.
+  const explicitExpandedEdit = canWriteBusinessCardShareExpandedIntroImageEdit(
+    body?.introImageEffectEditVersion, actor, existingOwnerMerchantId, existingManifest !== null,
+  );
+  if (body?.introImageEffectEditVersion === 2 && !explicitExpandedEdit) {
+    return jsonError(403, "share_intro_edit_forbidden");
+  }
+  if (explicitExpandedEdit && (!normalizedPayload || body?.introImageEffect !== (normalizedPayload.introImageEffect ?? "none") ||
+      (body?.introImageEffectDurationMs ?? null) !== (normalizedPayload.introImageEffectDurationMs ?? null))) {
+    return jsonError(400, "share_intro_edit_invalid");
+  }
+
   const payload = {
     name,
     imageUrl,
@@ -950,6 +993,7 @@ export async function POST(request: Request) {
     ...resolveBusinessCardShareIntroImageManifestFields(
       normalizedPayload,
       existingOwnerMerchantId ? existingManifest : null,
+      { explicitExpandedEdit },
     ),
     ...(normalizedPayload?.introMusicUrl ? { introMusicUrl: normalizedPayload.introMusicUrl } : {}),
     ...(normalizedPayload?.backgroundMusicUrl
@@ -1020,12 +1064,23 @@ export async function POST(request: Request) {
   });
 
   if (succeededBuckets.length > 0 && shareUrl) {
+    const introImageEffectEditApplied = explicitExpandedEdit && normalizedPayload
+      ? resolveBusinessCardShareIntroImageEditAcknowledgment(
+        shareKey, normalizedPayload, payload, await loadStoredShareManifestForMutation({
+          supabaseUrl, serviceRoleKey, shareKey, preferredOrigin: request.url,
+        }), request.url,
+      )
+      : undefined;
+    if (explicitExpandedEdit && !introImageEffectEditApplied) {
+      return jsonError(503, "share_intro_edit_unconfirmed");
+    }
     return NextResponse.json({
       ok: true,
       shareKey,
       shareUrl,
       buckets: succeededBuckets,
       objectPath,
+      ...(introImageEffectEditApplied ? { introImageEffectEditApplied } : {}),
     });
   }
 

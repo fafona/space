@@ -53,6 +53,8 @@ import {
   MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_GROUPS,
   MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_OPTIONS,
   isMerchantBusinessCardExpandedIntroImageEffect,
+  merchantBusinessCardNeedsIntroImageEditIntent,
+  matchesMerchantBusinessCardIntroImageEditReceipt,
   merchantBusinessCardIntroImageEffectCss,
   normalizeMerchantBusinessCardIntroImageEffect,
   normalizeMerchantBusinessCardIntroImageEffectDurationMs,
@@ -108,25 +110,44 @@ type MerchantBusinessCardManagerProps = {
 type MerchantBusinessCardEditableContactFieldKey = MerchantBusinessCardContactDisplayKey;
 type MerchantBusinessCardContactDisplayTargetKey = "businessCard" | "contactCard";
 
-function withDraftIntroImageEffectDurationForWrite(
-  next: MerchantBusinessCardDraft,
-  previous?: MerchantBusinessCardDraft | null,
-): MerchantBusinessCardDraft {
-  const media = (draft: MerchantBusinessCardDraft) => ({
+function businessCardIntroMediaForWrite(draft: MerchantBusinessCardDraft) {
+  return {
     imageUrl: normalizePublicAssetUrl(normalizeText(draft.contactIntroImageUrl)),
     videoUrl: normalizePublicAssetUrl(normalizeText(draft.contactIntroVideoUrl)),
     effect: draft.contactIntroImageEffect,
     durationMs: draft.contactIntroImageEffectDurationMs,
-  });
+  };
+}
+
+function withDraftIntroImageEffectDurationForWrite(
+  next: MerchantBusinessCardDraft,
+  previous?: MerchantBusinessCardDraft | null,
+): MerchantBusinessCardDraft {
   return {
     ...next,
     // Keep an explicit undefined in memory so merging into an older card
     // asset cannot accidentally reintroduce a removed duration.
     contactIntroImageEffectDurationMs: resolveMerchantBusinessCardIntroImageEffectDurationForWrite(
-      media(next),
-      previous ? media(previous) : undefined,
+      businessCardIntroMediaForWrite(next),
+      previous ? businessCardIntroMediaForWrite(previous) : undefined,
     ),
   };
+}
+
+function isExplicitExpandedIntroEdit(next: MerchantBusinessCardDraft, previous?: MerchantBusinessCardAsset | null) {
+  return merchantBusinessCardNeedsIntroImageEditIntent(
+    businessCardIntroMediaForWrite(next), previous ? businessCardIntroMediaForWrite(previous) : undefined,
+  );
+}
+
+function assertExpandedIntroEditKeepsCardMode(next: MerchantBusinessCardDraft, previous: MerchantBusinessCardAsset | null, edit: boolean) {
+  if (edit && previous && businessCardUsesContactPage(next) !== businessCardUsesContactPage(previous)) {
+    throw new Error("business_card_intro_edit_changes_mode");
+  }
+}
+
+function expandedIntroChangeMeta(card: MerchantBusinessCardAsset, edit: boolean): Pick<BusinessCardChangeMeta, "introImageEffectEdit"> {
+  return edit ? { introImageEffectEdit: { version: 2, cardId: card.id, createdAt: card.createdAt, shareKey: card.shareKey ?? "" } } : {};
 }
 type MerchantBusinessCardBackgroundPatch = Partial<
   Pick<MerchantBusinessCardAsset, "imageUrl" | "shareImageUrl" | "contactPagePublicImageUrl" | "shareKey">
@@ -2659,6 +2680,7 @@ export default function MerchantBusinessCardManager({
     setIsDraftSaving(true);
     try {
       writeSavedBusinessCardDraft(draftStorageKey, draft);
+      const beforeSaveCard = normalizedCardsRef.current.find((card) => card.id === editingCardId);
       const savedExistingCard = editingCardId && scanTargetChanged
         ? await saveCurrentDraftToFolder()
         : editingCardId
@@ -2669,13 +2691,16 @@ export default function MerchantBusinessCardManager({
         : null;
       setTip(
         savedExistingCard
-          ? businessCardUsesContactPage(savedExistingCard) && !scanTargetChanged
+          ? businessCardUsesContactPage(savedExistingCard) && !scanTargetChanged &&
+              !isExplicitExpandedIntroEdit(savedExistingCard, beforeSaveCard)
             ? "名片设置已保存，联系卡后台同步中"
             : "名片设置已保存"
           : "名片草稿已保存",
       );
     } catch (error) {
-      if (error instanceof Error && error.message === "share_link_not_ready") {
+      if (error instanceof Error && error.message === "business_card_intro_edit_changes_mode") {
+        setTip("请分两次保存：先单独保存名片模式，再修改开场特效");
+      } else if (error instanceof Error && error.message === "share_link_not_ready") {
         setTip("短链还没同步成功，请重试保存");
       } else if (error instanceof Error && error.message === "share_auth_unavailable") {
         setTip("登录状态还没准备好，请刷新后台后再试一次");
@@ -2777,7 +2802,9 @@ export default function MerchantBusinessCardManager({
       setPreviewAsset(asset);
       setTip(editingCardId ? "名片已更新并保存到名片夹" : "名片已生成并保存到名片夹");
     } catch (error) {
-      if (error instanceof Error && error.message === "business_card_limit_reached") {
+      if (error instanceof Error && error.message === "business_card_intro_edit_changes_mode") {
+        setTip("请分两次保存：先单独保存名片模式，再修改开场特效");
+      } else if (error instanceof Error && error.message === "business_card_limit_reached") {
         setTip(`名片夹已达到上限（${normalizedCardLimit} 张），请先删除旧名片或到超级后台调整数量限制`);
       } else if (error instanceof Error && error.message === "export_image_limit_exceeded") {
         setTip(`自动压缩后仍超过 ${normalizedExportImageLimitKb} KB，请减少内容或更换背景后再试`);
@@ -5685,6 +5712,12 @@ export default function MerchantBusinessCardManager({
 
   function persistBusinessCardList(cardsToSave: MerchantBusinessCardAsset[], meta: BusinessCardChangeMeta) {
     const normalizedNextCards = normalizeMerchantBusinessCardChatDisplaySelection(cardsToSave);
+    if (meta.introImageEffectEdit) {
+      const beforeSave = normalizedCardsRef.current;
+      return Promise.resolve(onCardsChange(normalizedNextCards, meta)).then(() => {
+        if (normalizedCardsRef.current === beforeSave) normalizedCardsRef.current = normalizedNextCards;
+      });
+    }
     normalizedCardsRef.current = normalizedNextCards;
     return Promise.resolve(onCardsChange(normalizedNextCards, meta));
   }
@@ -5907,6 +5940,7 @@ export default function MerchantBusinessCardManager({
     introImageDurationSeconds?: number;
     introImageEffect?: MerchantBusinessCardIntroImageEffect;
     introImageEffectDurationMs?: number;
+    explicitExpandedIntroEdit?: boolean;
     introMusicUrl?: string;
     backgroundMusicUrl?: string;
     contactPageSectionOrder?: MerchantBusinessCardDraft["contactPageSectionOrder"];
@@ -5929,7 +5963,7 @@ export default function MerchantBusinessCardManager({
     if (!targetUrl) {
       throw new Error("missing_target");
     }
-    const allowLegacyFallback = input.allowLegacyFallback !== false;
+    const allowLegacyFallback = !input.explicitExpandedIntroEdit && input.allowLegacyFallback !== false;
     const shareImageUrl = await resolveShareImageUrl({
       card: input.card,
       renderedImageUrl: input.renderedImageUrl,
@@ -6037,6 +6071,7 @@ export default function MerchantBusinessCardManager({
             introImageDurationSeconds: input.introImageDurationSeconds,
             introImageEffect: input.introImageEffect,
             introImageEffectDurationMs: input.introImageEffectDurationMs,
+            ...(input.explicitExpandedIntroEdit ? { introImageEffectEditVersion: 2 } : {}),
             introMusicUrl: introMusicUrl || undefined,
             backgroundMusicUrl: backgroundMusicUrl || undefined,
             contactPageSectionOrder: input.contactPageSectionOrder,
@@ -6056,11 +6091,22 @@ export default function MerchantBusinessCardManager({
           error?: unknown;
           shareKey?: unknown;
           shareUrl?: unknown;
+          introImageEffectEditApplied?: unknown;
         } | null;
         shareUrl = typeof payload?.shareUrl === "string" ? payload.shareUrl.trim() : "";
         shareKey = typeof payload?.shareKey === "string" ? payload.shareKey.trim() : "";
         lastErrorCode = typeof payload?.error === "string" ? payload.error.trim() : "";
         if (response.ok && shareUrl && shareKey) {
+          if (input.explicitExpandedIntroEdit && (
+            shareKey !== normalizeText(input.shareKey) ||
+            !matchesMerchantBusinessCardIntroImageEditReceipt(payload?.introImageEffectEditApplied, { shareKey },
+              input.introImageEffect, input.introImageEffectDurationMs)
+          )) {
+            shareUrl = "";
+            shareKey = "";
+            lastErrorCode = "share_link_unavailable";
+            break;
+          }
           if (!shouldVerifyShortLink) {
             break;
           }
@@ -6298,6 +6344,8 @@ export default function MerchantBusinessCardManager({
       normalizedContactPageImageLinkUrl && normalizedContactPageImageLinkUrl !== nextDraftBase.contactPageImageLinkUrl
         ? { ...nextDraftBase, contactPageImageLinkUrl: normalizedContactPageImageLinkUrl }
         : nextDraftBase;
+    const explicitExpandedIntroEdit = isExplicitExpandedIntroEdit(nextDraft, existingCard);
+    assertExpandedIntroEditKeepsCardMode(nextDraft, existingCard, explicitExpandedIntroEdit);
     if (existingCard) {
       beginBusinessCardBackgroundSync(existingCard.id);
     }
@@ -6361,6 +6409,7 @@ export default function MerchantBusinessCardManager({
             introImageDurationSeconds: nextDraft.contactIntroImageDurationSeconds,
             introImageEffect: nextDraft.contactIntroImageEffect,
             introImageEffectDurationMs: nextDraft.contactIntroImageEffectDurationMs,
+            explicitExpandedIntroEdit,
             introMusicUrl: normalizeText(nextDraft.contactIntroMusicUrl),
             backgroundMusicUrl: normalizeText(nextDraft.contactBackgroundMusicUrl),
             contactPageSectionOrder: nextDraft.contactPageSectionOrder,
@@ -6419,6 +6468,7 @@ export default function MerchantBusinessCardManager({
       type: existingCard ? "update" : "create",
       cardId: asset.id,
       cardName: asset.name,
+      ...expandedIntroChangeMeta(asset, explicitExpandedIntroEdit),
     });
     setEditingCardId(asset.id);
     return asset;
@@ -6440,6 +6490,9 @@ export default function MerchantBusinessCardManager({
       normalizedContactPageImageLinkUrl && normalizedContactPageImageLinkUrl !== nextDraftBase.contactPageImageLinkUrl
         ? { ...nextDraftBase, contactPageImageLinkUrl: normalizedContactPageImageLinkUrl }
         : nextDraftBase;
+    const explicitExpandedIntroEdit = isExplicitExpandedIntroEdit(nextDraft, existingCard);
+    assertExpandedIntroEditKeepsCardMode(nextDraft, existingCard, explicitExpandedIntroEdit);
+    const deferShareSync = Boolean(options?.deferShareSync && !explicitExpandedIntroEdit);
     const syncGeneration = beginBusinessCardBackgroundSync(existingCard.id);
     const resolvedShareKey =
       businessCardUsesContactPage(nextDraft)
@@ -6455,11 +6508,11 @@ export default function MerchantBusinessCardManager({
       businessCardUsesContactPage(nextDraft)
         ? buildDraftShareContactPayload(nextDraft, websiteUrl)
         : undefined;
-    if (businessCardUsesContactPage(nextDraft) && !options?.deferShareSync) {
+    if (businessCardUsesContactPage(nextDraft) && !deferShareSync) {
       setTip("正在同步联系卡短链...");
     }
     const shareBundle =
-      businessCardUsesContactPage(nextDraft) && !options?.deferShareSync
+      businessCardUsesContactPage(nextDraft) && !deferShareSync
         ? await buildShareBundle({
             targetUrl: websiteUrl,
             cardName: normalizeText(nextDraft.name),
@@ -6480,6 +6533,7 @@ export default function MerchantBusinessCardManager({
             introImageDurationSeconds: nextDraft.contactIntroImageDurationSeconds,
             introImageEffect: nextDraft.contactIntroImageEffect,
             introImageEffectDurationMs: nextDraft.contactIntroImageEffectDurationMs,
+            explicitExpandedIntroEdit,
             introMusicUrl: normalizeText(nextDraft.contactIntroMusicUrl),
             backgroundMusicUrl: normalizeText(nextDraft.contactBackgroundMusicUrl),
             contactPageSectionOrder: nextDraft.contactPageSectionOrder,
@@ -6499,7 +6553,7 @@ export default function MerchantBusinessCardManager({
             shareRequestTimeoutMs: 12_000,
           })
         : null;
-    if (businessCardUsesContactPage(nextDraft) && !options?.deferShareSync && !normalizeText(shareBundle?.shareKey)) {
+    if (businessCardUsesContactPage(nextDraft) && !deferShareSync && !normalizeText(shareBundle?.shareKey)) {
       throw new Error("share_link_unavailable");
     }
     if (
@@ -6542,9 +6596,10 @@ export default function MerchantBusinessCardManager({
       type: "update",
       cardId: asset.id,
       cardName: asset.name,
+      ...expandedIntroChangeMeta(asset, explicitExpandedIntroEdit),
     });
     setPreviewAsset((current) => (current?.id === asset.id ? asset : current));
-    if (options?.deferShareSync) {
+    if (deferShareSync || shouldRefreshFrontImage) {
       void syncSavedBusinessCardAssetInBackground({
         asset,
         refreshFrontImage: shouldRefreshFrontImage,

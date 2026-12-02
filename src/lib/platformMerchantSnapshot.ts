@@ -1,6 +1,10 @@
 import type { Block, MerchantListPublishedSite } from "@/data/homeBlocks";
 import { normalizeMerchantBusinessCards, resolveMerchantBusinessCardForChatDisplay, type MerchantBusinessCardAsset } from "@/lib/merchantBusinessCards";
-import { resolveMerchantBusinessCardIntroImageFieldsForWrite } from "@/lib/merchantBusinessCardIntroImageEffect";
+import {
+  matchesMerchantBusinessCardIntroImageEditIntent,
+  resolveMerchantBusinessCardIntroImageFieldsForWrite,
+  type MerchantBusinessCardIntroImageEditIntent,
+} from "@/lib/merchantBusinessCardIntroImageEffect";
 import {
   MERCHANT_INDUSTRY_OPTIONS,
   MERCHANT_SORT_RULES,
@@ -34,11 +38,41 @@ export type PlatformMerchantSnapshotPayload = {
 
 type SnapshotCardFields = Pick<MerchantListPublishedSite, "id" | "businessCards" | "chatBusinessCard">;
 
+/** A request-scoped edit, never part of a snapshot or an exported backup. */
+export type ScopedSnapshotCardIntroImageEdit = Readonly<{
+  merchantId: string;
+  intent: Readonly<MerchantBusinessCardIntroImageEditIntent>;
+}>;
+
+export function isSnapshotCardIntroImageEditApplicable(
+  incoming: readonly SnapshotCardFields[],
+  previous: readonly SnapshotCardFields[],
+  edit: ScopedSnapshotCardIntroImageEdit,
+): boolean {
+  const { merchantId, intent } = edit;
+  const incomingSites = incoming.filter((site) => site.id === merchantId);
+  if (incomingSites.length !== 1) return false;
+  const submitted = incomingSites[0].businessCards?.filter(({ id }) => id === intent.cardId) ?? [];
+  if (submitted.length !== 1 || !matchesMerchantBusinessCardIntroImageEditIntent(intent, submitted[0])) return false;
+
+  const previousSites = previous.filter((site) => site.id === merchantId);
+  if (previousSites.length > 1) return false;
+  const stored = previousSites[0]?.businessCards?.filter(({ id }) => id === intent.cardId) ?? [];
+  if (stored.length > 0) {
+    return stored.length === 1 && matchesMerchantBusinessCardIntroImageEditIntent(intent, stored[0]);
+  }
+  const previousChatCard = previousSites[0]?.chatBusinessCard;
+  return previousChatCard?.id !== intent.cardId || matchesMerchantBusinessCardIntroImageEditIntent(intent, previousChatCard);
+}
+
 /** Match only persisted card identity and media inside the same merchant. */
 export function guardSnapshotCardIntroDurationsForWrite<T extends SnapshotCardFields>(
   incoming: T[],
   existing: PlatformMerchantSnapshotPayload | null | undefined,
-  { preserveOnly = false }: { preserveOnly?: boolean } = {},
+  { preserveOnly = false, introImageEffectEdit }: {
+    preserveOnly?: boolean;
+    introImageEffectEdit?: ScopedSnapshotCardIntroImageEdit;
+  } = {},
 ): T[] {
   const indexUnique = <Row extends { id: string }>(rows: readonly Row[] = []) => {
     const indexed = new Map<string, Row | null>();
@@ -47,6 +81,9 @@ export function guardSnapshotCardIntroDurationsForWrite<T extends SnapshotCardFi
   };
   const previousSites = indexUnique(existing?.snapshot);
   const incomingSites = indexUnique(incoming);
+  const scopedEdit = !preserveOnly && introImageEffectEdit &&
+    isSnapshotCardIntroImageEditApplicable(incoming, existing?.snapshot ?? [], introImageEffectEdit)
+    ? introImageEffectEdit : undefined;
 
   const sameCard = (left: MerchantBusinessCardAsset, right: MerchantBusinessCardAsset) =>
     left.id === right.id && left.createdAt === right.createdAt && left.shareKey === right.shareKey;
@@ -61,11 +98,15 @@ export function guardSnapshotCardIntroDurationsForWrite<T extends SnapshotCardFi
     const previous = incomingSites.get(site.id) ? previousSites.get(site.id) : null;
     const previousCards = indexUnique(previous?.businessCards);
     const incomingCards = indexUnique(site.businessCards);
-    const protect = (card: MerchantBusinessCardAsset, stored: MerchantBusinessCardAsset | null | undefined) => {
+    const canEdit = (card: MerchantBusinessCardAsset) => scopedEdit?.merchantId === site.id &&
+      matchesMerchantBusinessCardIntroImageEditIntent(scopedEdit.intent, card);
+    const protect = (
+      card: MerchantBusinessCardAsset, stored: MerchantBusinessCardAsset | null | undefined, explicitExpandedEdit: boolean,
+    ) => {
       const { effect, durationMs } = resolveMerchantBusinessCardIntroImageFieldsForWrite(
         media(card),
         stored && sameCard(card, stored) ? media(stored) : null,
-        { preserveOnly },
+        { preserveOnly, explicitExpandedEdit },
       );
       const resolvedEffect = effect ?? "none";
       if (resolvedEffect === card.contactIntroImageEffect && durationMs === card.contactIntroImageEffectDurationMs) return card;
@@ -74,17 +115,26 @@ export function guardSnapshotCardIntroDurationsForWrite<T extends SnapshotCardFi
       else next.contactIntroImageEffectDurationMs = durationMs;
       return next;
     };
-    const businessCards = site.businessCards?.map((card) => protect(card, incomingCards.get(card.id) ? previousCards.get(card.id) : null));
+    const businessCards = site.businessCards?.map((card) => protect(
+      card, incomingCards.get(card.id) ? previousCards.get(card.id) : null, canEdit(card),
+    ));
     const chatCard = site.chatBusinessCard;
     const chatListCard = chatCard ? incomingCards.get(chatCard.id) : undefined;
     const chatStored = chatCard && (chatListCard === undefined || (chatListCard && sameCard(chatCard, chatListCard)))
       ? (previousCards.has(chatCard.id) ? previousCards.get(chatCard.id) : previous?.chatBusinessCard)
       : null;
+    // The projection is not a second editable card: it can carry the same authorial
+    // selection, but may not independently authorize a different intro payload.
+    const canEditChat = !!chatCard && !!chatListCard && sameCard(chatCard, chatListCard) && canEdit(chatListCard) &&
+      chatCard.contactIntroImageUrl === chatListCard.contactIntroImageUrl &&
+      chatCard.contactIntroVideoUrl === chatListCard.contactIntroVideoUrl &&
+      chatCard.contactIntroImageEffect === chatListCard.contactIntroImageEffect &&
+      chatCard.contactIntroImageEffectDurationMs === chatListCard.contactIntroImageEffectDurationMs;
     return {
       ...site,
       ...(businessCards ? { businessCards } : {}),
       ...(chatCard ? {
-        chatBusinessCard: protect(chatCard, chatStored),
+        chatBusinessCard: protect(chatCard, chatStored, canEditChat),
       } : {}),
     };
   });

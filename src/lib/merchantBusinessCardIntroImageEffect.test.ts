@@ -8,10 +8,23 @@ import {
   MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_GROUPS,
   MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_MIN_FULLY_VISIBLE_MS,
   MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_OPTIONS,
+  matchesMerchantBusinessCardIntroImageEditReceipt,
   normalizeMerchantBusinessCardIntroImageEffect,
   normalizeMerchantBusinessCardIntroImageEffectDurationMs,
   resolveMerchantBusinessCardIntroImageEffectDurationForWrite,
 } from "./merchantBusinessCardIntroImageEffect";
+
+test("versioned effect saves require exact identity and saved values, not a generic success", () => {
+  const identity = { shareKey: "demo-123", cardId: "card-1", createdAt: "2026-01-01T00:00:00.000Z" };
+  const receipt = { ...identity, version: 2, effect: "lens-focus", durationMs: 5000 };
+  assert.equal(matchesMerchantBusinessCardIntroImageEditReceipt(receipt, identity, "lens-focus", 5000), true);
+  assert.equal(matchesMerchantBusinessCardIntroImageEditReceipt(receipt, { shareKey: identity.shareKey }, "lens-focus", 5000), true);
+  for (const invalid of [{ ok: true }, { ...receipt, version: "2" }, { ...receipt, durationMs: 3000 },
+    { ...receipt, cardId: "card-2" }, { ...receipt, shareKey: "other" }, { ...receipt, effect: "fade" }]) {
+    assert.equal(matchesMerchantBusinessCardIntroImageEditReceipt(invalid, identity, "lens-focus", 5000), false);
+  }
+  assert.equal(matchesMerchantBusinessCardIntroImageEditReceipt({ ...receipt, effect: "none", durationMs: null }, identity, "none", undefined), true);
+});
 
 test("the grouped catalog contains 50 unique animated options plus none and preserves all legacy choices", () => {
   const values = MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_OPTIONS.map(({ value }) => value);
