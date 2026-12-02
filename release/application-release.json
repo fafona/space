@@ -1,8 +1,8 @@
 {
   "schemaVersion": 5,
   "kind": "reviewed-application-code-only-v1",
-  "baseline": "9672860c05259b858f7845574ac58fdf33f78e6f",
-  "purpose": "Prepare compatible contact-card opening effects and support copying full long contact values",
+  "baseline": "52c37003faecac45b8e6f13d2472d9ab5f2d17cb",
+  "purpose": "Enable confirmed editing of 98 contact-card opening effects with compatible rollback",
   "database": "unchanged",
   "dependencies": "unchanged",
   "environment": "inherit-protected",
@@ -10,201 +10,15 @@
   "backgroundTasks": "retain-certified-worker",
   "changes": [
     {
-      "file": ".github/workflows/ci.yml",
-      "role": "verification",
-      "before": [
-        "100644",
-        "0fa124456ac90e28eaf82cf86519de0676bf4dcc"
-      ],
-      "after": [
-        "100644",
-        "0b742676a83cc890c7ed9d1eccf8ff3c16d1dec0"
-      ]
-    },
-    {
-      "file": "public/contact-card-assets/value-copy.v1.js",
-      "role": "application",
-      "before": null,
-      "after": [
-        "100644",
-        "d5582b51fde3a8d4662c953c29a657866f13efa9"
-      ]
-    },
-    {
-      "file": "scripts/business-card-opening-effects-browser-acceptance.mjs",
-      "role": "verification",
-      "before": [
-        "100644",
-        "8ddc438634f5b7e9067f998978af557dec64126c"
-      ],
-      "after": [
-        "100644",
-        "a7a4ee6ed22f2975682289d46d4f2f6ac7f99e3e"
-      ]
-    },
-    {
-      "file": "scripts/contact-card-values-browser-acceptance.mjs",
-      "role": "verification",
-      "before": null,
-      "after": [
-        "100644",
-        "5b04882da6955430f35f77baffb3cc45dc65ba06"
-      ]
-    },
-    {
-      "file": "src/app/admin/AdminClient.contract.test.ts",
-      "role": "verification",
-      "before": [
-        "100644",
-        "71567202e1593609e25d2cda44a4936b01fb00ae"
-      ],
-      "after": [
-        "100644",
-        "736d7cd98f682066fa7b2caa1225eec3823397e5"
-      ]
-    },
-    {
-      "file": "src/app/admin/AdminClient.tsx",
-      "role": "application",
-      "before": [
-        "100644",
-        "fe86a7a5c52eb5ff900317d5c11eaf5cb371d437"
-      ],
-      "after": [
-        "100644",
-        "cce468d841eccbb65c3d74271d9df2bb1ae23c52"
-      ]
-    },
-    {
-      "file": "src/app/api/business-card-share/route-handler.ts",
-      "role": "application",
-      "before": [
-        "100644",
-        "980e22437f8920c5696e62c67d4ff921ac862cf1"
-      ],
-      "after": [
-        "100644",
-        "67ce614e5688be4c34bfd410a68074fa037982ff"
-      ]
-    },
-    {
       "file": "src/app/api/business-card-share/route-persistence.test.ts",
       "role": "verification",
-      "before": null,
-      "after": [
+      "before": [
         "100644",
         "2b90928a71e7a4609d4e741f13c31f057d9cc7b9"
-      ]
-    },
-    {
-      "file": "src/app/card/[card]/route.ts",
-      "role": "application",
-      "before": [
-        "100644",
-        "a0b8274901bf1094e9a092768b86ce9eaeb1398b"
       ],
       "after": [
         "100644",
-        "8232ddf3e829bf08c81ff781e1e7302309e0b2bf"
-      ]
-    },
-    {
-      "file": "src/app/me/page.tsx",
-      "role": "application",
-      "before": [
-        "100644",
-        "ed9afe13d1c664e6ba2be6c3791003587137a1d5"
-      ],
-      "after": [
-        "100644",
-        "eb89b000073edcb9f1bdb594f999efa6d5f484aa"
-      ]
-    },
-    {
-      "file": "src/app/share/business-card/page.tsx",
-      "role": "application",
-      "before": [
-        "100644",
-        "0ef23fdce45bf3129c89574c6105981cdd18afbd"
-      ],
-      "after": [
-        "100644",
-        "42a5b8457278a2c35c9fa38317af13dedee76477"
-      ]
-    },
-    {
-      "file": "src/components/admin/BusinessCardIntroEffectPicker.tsx",
-      "role": "application",
-      "before": null,
-      "after": [
-        "100644",
-        "b02f189ae88a48b742c434b796e6af3ffda2c078"
-      ]
-    },
-    {
-      "file": "src/components/admin/MerchantBusinessCardManager.tsx",
-      "role": "application",
-      "before": [
-        "100644",
-        "bce781f11e5c9d15af7422cc4570e989699303e4"
-      ],
-      "after": [
-        "100644",
-        "0926b2f8bb08499526c74395bbf685f4094f1597"
-      ]
-    },
-    {
-      "file": "src/components/business-card/BusinessCardMediaExperience.tsx",
-      "role": "application",
-      "before": [
-        "100644",
-        "16d1d3e96957544635e04ea0b261c5fc47904a6e"
-      ],
-      "after": [
-        "100644",
-        "297a7e4713f06b63509d03681c9f0edbe15748c3"
-      ]
-    },
-    {
-      "file": "src/lib/merchantBusinessCardIntroImageAnimationCatalog.ts",
-      "role": "application",
-      "before": [
-        "100644",
-        "fb0e5ec64e644093e785f7f851df31fc66221f15"
-      ],
-      "after": [
-        "100644",
-        "69fa67fe0768383641e75ecc9ee88bec0de797c8"
-      ]
-    },
-    {
-      "file": "src/lib/merchantBusinessCardIntroImageAtmosphereCatalog.ts",
-      "role": "application",
-      "before": null,
-      "after": [
-        "100644",
-        "af52923b7395e03b27ec3075d03f1fa789af2d14"
-      ]
-    },
-    {
-      "file": "src/lib/merchantBusinessCardIntroImageDecoration.ts",
-      "role": "application",
-      "before": null,
-      "after": [
-        "100644",
-        "ee1918468af696e91b791452c3bbe3b63c46d8c7"
-      ]
-    },
-    {
-      "file": "src/lib/merchantBusinessCardIntroImageEffect.test.ts",
-      "role": "verification",
-      "before": [
-        "100644",
-        "6e6748976efb30a35b4198a2952764c34177a3f3"
-      ],
-      "after": [
-        "100644",
-        "d74bcc941f4698ce1ef5c9dcc0ee5555a7df188b"
+        "698575a35b7bd712081c0d19e00139c3262fd3d1"
       ]
     },
     {
@@ -212,61 +26,18 @@
       "role": "application",
       "before": [
         "100644",
-        "38a63ff8c8046f332a78f1d1eee547d6f881f6f7"
-      ],
-      "after": [
-        "100644",
         "3624b801d53e1f82e9e5de65d560bc6bae8dd752"
-      ]
-    },
-    {
-      "file": "src/lib/merchantBusinessCardIntroImageRendering.test.ts",
-      "role": "verification",
-      "before": [
-        "100644",
-        "292cab94e8c5d0e6d3f17c7da20caa7f11b0de73"
       ],
       "after": [
         "100644",
-        "d6b25a56dbba55a0d833af013bceb5f98705ec27"
-      ]
-    },
-    {
-      "file": "src/lib/merchantBusinessCardShare.ts",
-      "role": "application",
-      "before": [
-        "100644",
-        "ba295b494c4498c339aa650aab6e638aa204e32d"
-      ],
-      "after": [
-        "100644",
-        "87c9ce93a185e99f7e58d7a05707fa6b6fbc17ef"
-      ]
-    },
-    {
-      "file": "src/lib/merchantBusinessCardWebsiteRoute.test.ts",
-      "role": "verification",
-      "before": [
-        "100644",
-        "d923362de332a53d9ce68535dfaaefe0ac71600c"
-      ],
-      "after": [
-        "100644",
-        "467eeaae5e3a13584c033928df5015ec5c40d130"
+        "a6d4a921aab2919a8ae6b78ae7f71c05e56b96ab"
       ]
     }
   ],
   "focusedTests": [
-    "src/lib/merchantBusinessCardIntroImageEffect.test.ts",
-    "src/lib/merchantBusinessCardIntroImageRendering.test.ts",
-    "src/app/api/business-card-share/route.test.ts",
-    "src/lib/merchantBusinessCardWebsiteRoute.test.ts",
-    "src/lib/merchantBusinessCardStorage.test.ts",
-    "src/app/admin/AdminClient.contract.test.ts",
-    "scripts/merchant-business-card-change-meta-contract.test.mjs",
     "src/app/api/business-card-share/route-persistence.test.ts",
-    "scripts/production-maintenance-build-recovery-evidence.test.mjs",
-    "scripts/ci-workflow-contract.test.mjs"
+    "src/lib/merchantBusinessCardIntroImageEffect.test.ts",
+    "src/lib/merchantBusinessCardIntroImageRendering.test.ts"
   ],
   "baseSchemaVersion": 1,
   "templateSchema": {

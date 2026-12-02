@@ -28,7 +28,7 @@ export const MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_MIN_FULLY_VISIBLE_MS = 50
 export const MERCHANT_BUSINESS_CARD_INTRO_EXPANDED_WRITES_ENABLED: boolean = true;
 // First release the richer reader with this switch off, then enable writes
 // once that compatible reader is also the rollback version.
-export const MERCHANT_BUSINESS_CARD_INTRO_RICH_WRITES_ENABLED: boolean = false;
+export const MERCHANT_BUSINESS_CARD_INTRO_RICH_WRITES_ENABLED: boolean = true;
 const RICH_EFFECT_IDS = new Set<string>(MERCHANT_BUSINESS_CARD_INTRO_RICH_ANIMATION_GROUPS.flatMap(
   ({ effects }) => effects.map(({ id }) => id),
 ));
