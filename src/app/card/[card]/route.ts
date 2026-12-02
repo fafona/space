@@ -11,6 +11,7 @@ import {
   buildMerchantBusinessCardShareUrl,
   MERCHANT_BUSINESS_CARD_SHARE_KEY_PARAM,
   MERCHANT_BUSINESS_CARD_SHARE_PATH,
+  MERCHANT_BUSINESS_CARD_SHARE_RECOVERY_VERSION,
   isMerchantBusinessCardShareRevoked,
   loadMerchantBusinessCardSharePayloadByKey,
   mergeMerchantBusinessCardSharePollFallback,
@@ -131,7 +132,7 @@ function buildFastMerchantSiteUrl(input: { ownerMerchantId?: string | null; orig
   }
 }
 
-const BUSINESS_CARD_SHARE_MANIFEST_BUCKETS = ["page-assets", "assets", "uploads", "public"] as const;
+const BUSINESS_CARD_SHARE_MANIFEST_BUCKET = "page-assets";
 const CONTACT_CARD_PAYLOAD_CACHE_TTL_MS = 45_000;
 const CONTACT_CARD_REVOCATION_NEGATIVE_CACHE_TTL_MS = 5_000;
 const CONTACT_CARD_REVOCATION_POSITIVE_CACHE_TTL_MS = 60_000;
@@ -2602,7 +2603,7 @@ function buildSharePayloadFromSnapshotMatch(
   );
 }
 
-async function repairShareManifestFromSnapshot(input: {
+async function createMissingShareManifestFromSnapshot(input: {
   shareKey: string;
   snapshotMatch: ContactCardSnapshotMatch | null;
   payload: MerchantBusinessCardSharePayload | null;
@@ -2624,21 +2625,18 @@ async function repairShareManifestFromSnapshot(input: {
 
   const payloadToStore = {
     ...normalizedPayload,
-    updatedAt: new Date().toISOString(),
+    updatedAt: MERCHANT_BUSINESS_CARD_SHARE_RECOVERY_VERSION,
   } satisfies MerchantBusinessCardSharePayload;
   const blob = createJsonBlob(payloadToStore);
-  let repaired = false;
-  for (const bucket of BUSINESS_CARD_SHARE_MANIFEST_BUCKETS) {
-    const uploaded = await supabase.storage.from(bucket).upload(objectPath, blob, {
-      contentType: "application/json; charset=utf-8",
-      cacheControl: "31536000",
-      upsert: true,
-    });
-    if (!uploaded.error) {
-      repaired = true;
-    }
-  }
-  return repaired;
+  // Populate only the canonical bucket. A legacy replica created separately
+  // could otherwise look newer than an authenticated save in the primary bucket.
+  const uploaded = await supabase.storage.from(BUSINESS_CARD_SHARE_MANIFEST_BUCKET).upload(objectPath, blob, {
+    contentType: "application/json; charset=utf-8",
+    cacheControl: "31536000",
+    // The presence probe is only an optimization; a save can win this race.
+    upsert: false,
+  });
+  return !uploaded.error;
 }
 
 async function hasExistingShareManifestObject(
@@ -3820,6 +3818,7 @@ function buildShareCardHtml(input: {
               ${introPosterUrl ? `<img class="intro-poster" src="${introPosterUrl}" alt="" aria-hidden="true" decoding="async" fetchpriority="high" />` : ""}
               ${introVideoUrl ? `<video class="intro-video"${introPosterUrl ? ` poster="${introPosterUrl}"` : ""} src="${introVideoUrl}" autoplay="autoplay"${introVideoMuted ? ` muted="muted"` : ""} playsinline="playsinline" webkit-playsinline="webkit-playsinline" preload="auto" crossorigin="anonymous" data-intro-src="${introVideoUrl}"></video>` : ""}
               ${introImageUrl ? `<img class="intro-image faolla-card-intro-img" src="${introImageUrl}" alt="" decoding="async" fetchpriority="high" />` : ""}
+              ${introImageUrl && introImageEffect !== "none" ? `<span class="faolla-card-intro-decoration" aria-hidden="true"></span>` : ""}
               ${introMusicUrl ? `<audio data-intro-music src="${introMusicUrl}" preload="auto" crossorigin="anonymous"></audio>` : ""}
         <button class="intro-unmute-button" type="button" data-intro-unmute>开启声音</button>
         <button class="intro-skip" type="button" data-intro-skip>跳过</button>
@@ -3913,11 +3912,13 @@ function buildShareCardHtml(input: {
       timer = window.setTimeout(closeIntro, ${introImageDurationSeconds * 1000});
       ${introImageEffect !== "none" ? `
       let animationStarted = false;
+      const decoration = overlay.querySelector(".faolla-card-intro-decoration");
       const startImageEffect = () => {
         if (closed || animationStarted || !image.naturalWidth) return;
         animationStarted = true;
         ${introImageEffectDurationMs !== undefined ? `
         image.setAttribute("data-intro-effect-duration-ms", "${introImageEffectDurationMs}");
+        decoration?.setAttribute("data-intro-effect-duration-ms", "${introImageEffectDurationMs}");
         if (window.matchMedia?.("(prefers-reduced-motion: no-preference)")?.matches) {
           const now = window.performance.now();
           const minVisibleDelay = ${introImageEffectDurationMs + MERCHANT_BUSINESS_CARD_INTRO_IMAGE_EFFECT_MIN_FULLY_VISIBLE_MS};
@@ -3927,6 +3928,7 @@ function buildShareCardHtml(input: {
           }
         }` : ""}
         image.setAttribute("data-intro-image-effect", ${serializeInlineScriptValue(introImageEffect)});
+        decoration?.setAttribute("data-intro-image-effect", ${serializeInlineScriptValue(introImageEffect)});
       };
       image.addEventListener("load", startImageEffect, { once: true });
       if (image.complete) startImageEffect();` : ""}
@@ -4604,20 +4606,8 @@ export async function GET(
   }
   const snapshotPayload = buildSharePayloadFromSnapshotMatch(snapshotMatch, requestOrigin);
   const preferredPayload = storedPayload ?? cachedPayload;
-  const restoredPollFromSnapshot = Boolean(
-    preferredPayload &&
-      preferredPayload.showContactPoll === undefined &&
-      snapshotPayload?.showContactPoll &&
-      snapshotPayload.contactPagePollId,
-  );
-  const restoredContactActionsFromSnapshot = Boolean(
-    preferredPayload &&
-      snapshotPayload &&
-      ((preferredPayload.showContactSaveButton === undefined &&
-        snapshotPayload.showContactSaveButton !== undefined) ||
-        (preferredPayload.showContactWebsiteButton === undefined &&
-          snapshotPayload.showContactWebsiteButton !== undefined)),
-  );
+  // Recover legacy presentation for this response only. A public read must
+  // never publish stale snapshot or manifest fields over an authenticated save.
   const payload = mergeMerchantBusinessCardSharePollFallback(
     preferredPayload,
     snapshotPayload,
@@ -4641,7 +4631,7 @@ export async function GET(
   if (!storedPayload && snapshotPayload) {
     void withContactCardTimeout(hasExistingShareManifestObject(shareKey, requestOrigin, storedPayloadPromise), true, 1200).then((exists) => {
       if (exists) return;
-      void repairShareManifestFromSnapshot({
+      void createMissingShareManifestFromSnapshot({
         shareKey,
         snapshotMatch,
         payload: snapshotPayload,
@@ -4649,15 +4639,6 @@ export async function GET(
       }).catch(() => false);
     });
   }
-  if ((restoredPollFromSnapshot || restoredContactActionsFromSnapshot) && snapshotMatch) {
-    void repairShareManifestFromSnapshot({
-      shareKey,
-      snapshotMatch,
-      payload,
-      preferredOrigin: requestOrigin,
-    }).catch(() => false);
-  }
-
   if (payload.showContactPoll && payload.contactPagePollId && payload.ownerMerchantId) {
     const contactCardUrl = buildContactPollRedirectUrl(shareKey, requestOrigin, payload.targetUrl);
     const response = NextResponse.redirect(forwardTrafficTags(contactCardUrl, requestUrl), 307);

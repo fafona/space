@@ -26,6 +26,8 @@ export const MERCHANT_BUSINESS_CARD_SHARE_KEY_PARAM = "card";
 export const MERCHANT_BUSINESS_CARD_SHARE_FOLDER = "merchant-shares";
 export const MERCHANT_BUSINESS_CARD_SHARE_CARD_PATH = "/card";
 export const MERCHANT_BUSINESS_CARD_SHARE_REVOCATION_FOLDER = "merchant-share-revocations";
+// A manifest reconstructed without an editor save must rank below dated saves.
+export const MERCHANT_BUSINESS_CARD_SHARE_RECOVERY_VERSION = "1970-01-01T00:00:00.000Z";
 
 const PUBLIC_STORAGE_BUCKET_CANDIDATES = ["page-assets", "assets", "uploads", "public"] as const;
 const MERCHANT_BUSINESS_CARD_SHARE_REVOCATION_KEY_FOLDER = `${MERCHANT_BUSINESS_CARD_SHARE_REVOCATION_FOLDER}/key`;

@@ -5288,9 +5288,12 @@ export default function MePage() {
     }
 
     const fallbackShareUrl = buildConversationMerchantCardLink(card);
-    if (!shareInput?.targetUrl || !imageUrl) {
+    // A saved short link is already registered. Referring to it in a message
+    // must not republish a potentially stale copy of the contact card.
+    const savedShareUrl = isSupportShortMerchantCardLink(fallbackShareUrl) ? fallbackShareUrl : "";
+    if (savedShareUrl || !shareInput?.targetUrl || !imageUrl) {
       const nextBundle = {
-        shareUrl: isSupportShortMerchantCardLink(fallbackShareUrl) ? fallbackShareUrl : "",
+        shareUrl: savedShareUrl,
         shareKey: normalizeConversationDetailText(card.shareKey),
         imageUrl,
       };
@@ -5313,6 +5316,7 @@ export default function MePage() {
         },
         body: JSON.stringify({
           key: shareInput.shareKey,
+          reuseOrCreateOnly: true,
           name: shareInput.name,
           imageUrl,
           detailImageUrl,
