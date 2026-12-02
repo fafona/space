@@ -2,13 +2,34 @@
   "schemaVersion": 5,
   "kind": "reviewed-application-code-only-v1",
   "baseline": "9672860c05259b858f7845574ac58fdf33f78e6f",
-  "purpose": "Prepare compatible playback for 98 contact-card opening effects and prevent stale overwrites",
+  "purpose": "Prepare compatible contact-card opening effects and support copying full long contact values",
   "database": "unchanged",
   "dependencies": "unchanged",
   "environment": "inherit-protected",
   "mail": "unchanged-off",
   "backgroundTasks": "retain-certified-worker",
   "changes": [
+    {
+      "file": ".github/workflows/ci.yml",
+      "role": "verification",
+      "before": [
+        "100644",
+        "0fa124456ac90e28eaf82cf86519de0676bf4dcc"
+      ],
+      "after": [
+        "100644",
+        "0b742676a83cc890c7ed9d1eccf8ff3c16d1dec0"
+      ]
+    },
+    {
+      "file": "public/contact-card-assets/value-copy.v1.js",
+      "role": "application",
+      "before": null,
+      "after": [
+        "100644",
+        "d5582b51fde3a8d4662c953c29a657866f13efa9"
+      ]
+    },
     {
       "file": "scripts/business-card-opening-effects-browser-acceptance.mjs",
       "role": "verification",
@@ -19,6 +40,15 @@
       "after": [
         "100644",
         "a7a4ee6ed22f2975682289d46d4f2f6ac7f99e3e"
+      ]
+    },
+    {
+      "file": "scripts/contact-card-values-browser-acceptance.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "5b04882da6955430f35f77baffb3cc45dc65ba06"
       ]
     },
     {
@@ -75,7 +105,7 @@
       ],
       "after": [
         "100644",
-        "20abe8105a23ea34e34f6a634d1c275a0ee64542"
+        "8232ddf3e829bf08c81ff781e1e7302309e0b2bf"
       ]
     },
     {
@@ -99,7 +129,7 @@
       ],
       "after": [
         "100644",
-        "72b63c2eda026e3794473eec44c181ede23eaefa"
+        "42a5b8457278a2c35c9fa38317af13dedee76477"
       ]
     },
     {
@@ -235,7 +265,8 @@
     "src/app/admin/AdminClient.contract.test.ts",
     "scripts/merchant-business-card-change-meta-contract.test.mjs",
     "src/app/api/business-card-share/route-persistence.test.ts",
-    "scripts/production-maintenance-build-recovery-evidence.test.mjs"
+    "scripts/production-maintenance-build-recovery-evidence.test.mjs",
+    "scripts/ci-workflow-contract.test.mjs"
   ],
   "baseSchemaVersion": 1,
   "templateSchema": {
