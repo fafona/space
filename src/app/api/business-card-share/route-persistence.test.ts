@@ -6,11 +6,16 @@ import ts from "typescript";
 import {
   canWriteBusinessCardShareExpandedIntroImageEdit,
   resolveBusinessCardShareContactActionManifestFields,
+  resolveBusinessCardShareIntroImageEditAcknowledgment,
   resolveBusinessCardShareIntroImageManifestFields,
   resolveBusinessCardSharePollManifestFields,
 } from "@/app/api/business-card-share/route-handler";
 import * as share from "@/lib/merchantBusinessCardShare";
-import { isMerchantBusinessCardRichIntroImageEffect } from "@/lib/merchantBusinessCardIntroImageEffect";
+import { normalizeMerchantBusinessCardSharePayload } from "@/lib/merchantBusinessCardShare";
+import {
+  MERCHANT_BUSINESS_CARD_INTRO_RICH_WRITES_ENABLED,
+  isMerchantBusinessCardRichIntroImageEffect,
+} from "@/lib/merchantBusinessCardIntroImageEffect";
 
 const conversationShareKey = "fixture-card";
 const conversationShareOrigin = "https://faolla.com";
@@ -36,6 +41,7 @@ function conversationShareFixture(options: {
   actorMerchantId?: string;
   snapshotOwner?: string;
   richIntroEffect?: boolean;
+  richWrites?: boolean;
 } = {}) {
   const source = ts.createSourceFile("route-handler.ts", readFileSync(new URL("./route-handler.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
   const names = ["POST", "jsonError", "normalizeText", "normalizeOptionalBoolean", "normalizeMerchantId", "normalizeImageDimension", "canActorManageShare", "createJsonBlob"];
@@ -57,11 +63,15 @@ function conversationShareFixture(options: {
     process: { env: { NEXT_PUBLIC_SUPABASE_URL: "https://test.invalid", SUPABASE_SERVICE_ROLE_KEY: "test-only" } },
     isTrustedSameOriginMutationRequest: () => true,
     resolveShareActorContext: () => ({ kind: "merchant", merchantId: options.actorMerchantId ?? "12345678" }),
-    loadStoredShareManifestForMutation: () => manifest ? { state: "present", manifest } : { state: "missing" },
+    loadStoredShareManifestForMutation: () => {
+      const readBack = manifest && normalizeMerchantBusinessCardSharePayload(manifest, conversationShareOrigin);
+      return readBack ? { state: "present", manifest: readBack } : { state: "absent" };
+    },
     findSnapshotShareOwnerMerchantId: () => options.snapshotOwner ?? "",
     canWriteBusinessCardShareExpandedIntroImageEdit,
-    MERCHANT_BUSINESS_CARD_INTRO_RICH_WRITES_ENABLED: false,
+    MERCHANT_BUSINESS_CARD_INTRO_RICH_WRITES_ENABLED: options.richWrites ?? false,
     isMerchantBusinessCardRichIntroImageEffect,
+    resolveBusinessCardShareIntroImageEditAcknowledgment,
     resolveBusinessCardShareIntroImageManifestFields,
     resolveBusinessCardSharePollManifestFields,
     resolveBusinessCardShareContactActionManifestFields,
@@ -135,4 +145,25 @@ test("compatible reader refuses rich effect creation and removal before writing 
     assert.deepEqual(fixture.writes, []);
     assert.deepEqual(fixture.removals, []);
   }
+});
+
+test("an authorized editor gets a persisted rich-effect receipt and older writes cannot replace it", async () => {
+  const fixture = conversationShareFixture({ richWrites: MERCHANT_BUSINESS_CARD_INTRO_RICH_WRITES_ENABLED });
+  const edited = await fixture.post({
+    reuseOrCreateOnly: undefined, introImageEffectEditVersion: 2,
+    introImageEffect: "ember-lift", introImageEffectDurationMs: 5000,
+  });
+  assert.equal(edited.status, 200);
+  assert.deepEqual((await edited.json()).introImageEffectEditApplied, {
+    version: 2, shareKey: conversationShareKey, effect: "ember-lift", durationMs: 5000,
+  });
+  assert.equal(fixture.read()?.introImageEffect, "ember-lift");
+  assert.equal(fixture.read()?.introImageEffectDurationMs, 5000);
+  assert.ok(fixture.writes.some(({ bucket, upsert }) => bucket === "page-assets" && upsert));
+
+  const oldClient = await fixture.post({ reuseOrCreateOnly: undefined, introImageEffect: "none" });
+  assert.equal(oldClient.status, 200);
+  assert.equal((await oldClient.json()).introImageEffectEditApplied, undefined);
+  assert.equal(fixture.read()?.introImageEffect, "ember-lift");
+  assert.equal(fixture.read()?.introImageEffectDurationMs, 5000);
 });
