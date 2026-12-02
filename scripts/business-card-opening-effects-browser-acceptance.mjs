@@ -199,10 +199,13 @@ test("the editor chooses and saves distinct effect timing presets on desktop and
         const profile = { merchantName:'Synthetic stadium', domainPrefix:'fixture' };
         const imageUrl = location.origin + '/image.webp';
         const targetUrl = location.origin + '/site';
-        const existingExpanded = new URLSearchParams(location.search).has('existingExpanded');
+        const fixtureMode = new URLSearchParams(location.search);
+        const existingRich = fixtureMode.has('existingRich');
+        const existingExpanded = fixtureMode.has('existingExpanded') || existingRich;
         const card = {...createDefaultMerchantBusinessCardDraft(profile),
           id:'fixture',createdAt:'2026-01-01T00:00:00.000Z',name:'Synthetic stadium',
-          mode:'link',showQr:false,imageUrl,targetUrl,contactIntroImageUrl:imageUrl,contactIntroImageEffect:existingExpanded?'lens-focus':'fade',
+          mode:'link',showQr:false,imageUrl,targetUrl,contactIntroImageUrl:imageUrl,
+          contactIntroImageEffect:existingRich?'ember-lift':existingExpanded?'lens-focus':'fade',
           contactIntroImageEffectDurationMs:existingExpanded?5000:2500,shareKey:'fixture-abc123',showInChat:true,chatDisplayDisabled:false};
         function App() {
           const [cards, setCards] = useState([card]);
@@ -399,6 +402,16 @@ test("the editor chooses and saves distinct effect timing presets on desktop and
           return card?.contactIntroImageEffect === "none" && !Object.hasOwn(card, "contactIntroImageEffectDurationMs");
         });
         assert.deepEqual(await page.evaluate(() => window.__cardFixtureIntents.at(-1)), savedIntent);
+        // A reader-first build can still display a stored rich effect on
+        // rollback, but must not silently change its effect or duration.
+        await page.goto(origin + "/editor?existingRich=1");
+        await page.addScriptTag({ content: js.outputFiles[0].text });
+        await open.click();
+        await activePreview(decoratedChoice).waitFor();
+        assert.ok((await effect.textContent()).includes(label(decoratedChoice)));
+        assert.equal(await timing.inputValue(), "5000");
+        assert.equal(await effect.isDisabled(), !richWrites);
+        assert.equal(await timing.isDisabled(), !richWrites);
         assert.deepEqual(errors, []);
       } finally {
         await context.close();
