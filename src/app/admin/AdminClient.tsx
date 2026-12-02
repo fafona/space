@@ -16244,7 +16244,8 @@ function buildSupportSelfBusinessCardLinkMessageText(input: {
 
       const previousCards = normalizeMerchantBusinessCards(currentSite.businessCards ?? []);
       const normalizedCards = normalizeMerchantBusinessCards(cards);
-      if (JSON.stringify(previousCards) === JSON.stringify(normalizedCards)) return;
+      const normalizedCardsJson = JSON.stringify(normalizedCards);
+      if (!introImageEffectEdit && JSON.stringify(previousCards) === normalizedCardsJson) return;
 
       if (introImageEffectEdit) {
         const editedCard = normalizedCards.find((card) => matchesMerchantBusinessCardIntroImageEditIntent(introImageEffectEdit, card));
@@ -16270,6 +16271,7 @@ function buildSupportSelfBusinessCardLinkMessageText(input: {
         platformState = loadPlatformState();
         currentSite = platformState.sites.find((item) => item.id === siteId) ?? null;
         if (!currentSite) return;
+        if (JSON.stringify(normalizeMerchantBusinessCards(currentSite.businessCards ?? [])) === normalizedCardsJson) return;
       }
 
       const nextUpdatedAt = new Date().toISOString();
