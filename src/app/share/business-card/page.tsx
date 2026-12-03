@@ -87,7 +87,7 @@ async function loadSharePageContactPresentation(
 function renderCopyableContactValue(value: string, label?: string) {
   return (
     <div className="flex min-w-0 items-center gap-1">
-      {label ? <span className="max-w-[55%] shrink-0 truncate">{label}:</span> : null}
+      {label ? <span className="max-w-[55%] shrink-0 wrap-anywhere">{label}:</span> : null}
       <button
         type="button"
         className="min-w-0 cursor-pointer select-none truncate text-start focus-visible:outline focus-visible:outline-blue-500"
