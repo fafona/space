@@ -18,6 +18,7 @@ const address = 'Calle de las Flores <A & B>, local “Este” — entrada acces
 const email = "eventos-y-reservas-para-familias-y-grupos-del-centro-deportivo-361@experiencias-y-actividades-para-toda-la-familia.sede-de-demostracion.invalid";
 const websiteHref = origin + "/visit";
 const mapHref = origin + "/directions?point=36.123,-5.456";
+const tiktokHref = "https://www.tiktok.com/@sports361";
 const state = (page) => page.evaluate(() => [...window.__contactCopyWrites]);
 const tiktok = '@sports & families <Sevilla> “361”… / actividades de deportes y entretenimiento durante todo el año';
 const note = "Please use the accessible entrance. Open & available for families.";
@@ -62,6 +63,7 @@ async function buildCardFixture() {
     { key: "email", label: "Email", value: email, actionHtml: `<a class="inline-action" href="mailto:${email}" aria-label="Email link">↗</a>` },
     { key: "address", label: "Address", value: address, actionHtml: `<a class="inline-action" href="${mapHref}" aria-label="Map link">↗</a>` },
     { key: "phone", label: "Phone", value: "+34 600 000 000", actionHtml: '<a class="inline-action" href="tel:+34600000000" aria-label="Phone link">↗</a>' },
+    { key: "tiktok", label: "TikTok", value: tiktok, actionHtml: `<a class="inline-action" href="${tiktokHref}" aria-label="TikTok link">↗</a>` },
   ], true);
   return card({
     title: "Offline contact card", description: "Synthetic fixture", merchantName: "Card fixture",
@@ -105,13 +107,16 @@ async function buildFallbackFixture() {
     <style>${css}</style><main class="px-5 sm:px-6"><section class="mx-auto w-full max-w-xl p-5 sm:p-6">${summary}</section></main></html>`;
 }
 
-async function setup({ mobile = false, fallback = false } = {}) {
+async function setup({ mobile = false, fallback = false, viewportWidth } = {}) {
   const html = await (fallback ? buildFallbackFixture() : buildCardFixture());
   const asset = readFileSync(new URL("../public" + assetPath, import.meta.url));
   const browser = await chromium.launch({ headless: true });
   try {
     const device = mobile ? devices["Pixel 7"] : { viewport: { width: 1440, height: 900 } };
-    const context = await browser.newContext({ ...device, locale: "zh-CN", serviceWorkers: "block" });
+    const context = await browser.newContext({
+      ...device, viewport: { ...device.viewport, width: viewportWidth ?? device.viewport.width },
+      locale: "zh-CN", serviceWorkers: "block",
+    });
     await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin });
     await context.addInitScript(() => {
       window.__contactCopyWrites = [];
@@ -164,6 +169,27 @@ const copyIs = async (page, values) => {
   assert.deepEqual(await state(page), values);
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), values.at(-1));
 };
+
+const assertOnlyValueTruncates = async (label, value) => {
+  assert.equal(await label.evaluate((element) => element.scrollWidth <= element.clientWidth), true, "TikTok label must fit in full");
+  assert.equal(await value.evaluate((element) => element.clientWidth > 0 && element.scrollWidth > element.clientWidth && getComputedStyle(element).textOverflow === "ellipsis"), true, "only the account value should be truncated");
+};
+
+test("narrow public contact card: TikTok label stays whole next to a copyable, truncated handle", { timeout: 30_000 }, async () => {
+  const { browser, context, page, row, value, errors } = await setup({ mobile: true, viewportWidth: 320 });
+  try {
+    const tiktokRow = row("TikTok");
+    const handle = value("TikTok");
+    await assertOnlyValueTruncates(tiktokRow.locator(".summary-label"), handle);
+    assert.equal(await tiktokRow.getByRole("link", { name: "TikTok link" }).getAttribute("href"), tiktokHref);
+    const client = await context.newCDPSession(page);
+    await touch(client, "touchStart", await touchPoint(handle));
+    await sleep(650);
+    await touch(client, "touchEnd");
+    await copyIs(page, [tiktok]);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
 
 test("public mobile contact card: only a steady hold copies complete values", { timeout: 45_000 }, async () => {
   const fixture = await setup({ mobile: true });
@@ -256,12 +282,12 @@ test("public desktop contact card: mouse and keyboard copy, while contact action
 });
 
 test("fallback share card: narrow social handles copy whole, while a normal note stays plain text", { timeout: 30_000 }, async () => {
-  const { browser, context, page, errors } = await setup({ mobile: true, fallback: true });
+  const { browser, context, page, errors } = await setup({ mobile: true, fallback: true, viewportWidth: 320 });
   try {
     const handle = page.getByRole("button", { name: tiktok, exact: true });
     const plainNote = page.getByText(note, { exact: true });
     assert.equal(await handle.getAttribute("data-contact-copy"), tiktok);
-    assert.equal(await handle.evaluate((element) => element.scrollWidth > element.clientWidth && getComputedStyle(element).textOverflow === "ellipsis"), true);
+    await assertOnlyValueTruncates(page.getByText("TikTok:", { exact: true }), handle);
     assert.equal(await plainNote.isVisible(), true);
     assert.equal(await plainNote.evaluate((element) => !!element.closest("[data-contact-copy]")), false);
     const client = await context.newCDPSession(page);

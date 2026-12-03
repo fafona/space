@@ -3683,12 +3683,9 @@ function buildShareCardHtml(input: {
         align-items: center;
       }
       .summary-row-compact .summary-label {
-        flex: 0 1 auto;
-        min-width: 0;
+        flex: 0 0 auto;
         max-width: 55%;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
+        overflow-wrap: anywhere;
       }
       .summary-value-compact {
         display: block;
