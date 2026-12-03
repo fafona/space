@@ -1,8 +1,8 @@
 {
   "schemaVersion": 5,
   "kind": "reviewed-application-code-only-v1",
-  "baseline": "52c37003faecac45b8e6f13d2472d9ab5f2d17cb",
-  "purpose": "Enable confirmed editing of 98 contact-card opening effects with compatible rollback",
+  "baseline": "c2c8e09ef6addb662c4dab278f27e49526e16424",
+  "purpose": "Keep contact-card field labels fully visible on narrow screens",
   "database": "unchanged",
   "dependencies": "unchanged",
   "environment": "inherit-protected",
@@ -10,34 +10,45 @@
   "backgroundTasks": "retain-certified-worker",
   "changes": [
     {
-      "file": "src/app/api/business-card-share/route-persistence.test.ts",
+      "file": "scripts/contact-card-values-browser-acceptance.mjs",
       "role": "verification",
       "before": [
         "100644",
-        "2b90928a71e7a4609d4e741f13c31f057d9cc7b9"
+        "5b04882da6955430f35f77baffb3cc45dc65ba06"
       ],
       "after": [
         "100644",
-        "698575a35b7bd712081c0d19e00139c3262fd3d1"
+        "c98266e6ba6b4af87442b861ff91edea025b10b7"
       ]
     },
     {
-      "file": "src/lib/merchantBusinessCardIntroImageEffect.ts",
+      "file": "src/app/card/[card]/route.ts",
       "role": "application",
       "before": [
         "100644",
-        "3624b801d53e1f82e9e5de65d560bc6bae8dd752"
+        "8232ddf3e829bf08c81ff781e1e7302309e0b2bf"
       ],
       "after": [
         "100644",
-        "a6d4a921aab2919a8ae6b78ae7f71c05e56b96ab"
+        "781920f60d8f38838bb5c224a49b0707166bfdfd"
+      ]
+    },
+    {
+      "file": "src/app/share/business-card/page.tsx",
+      "role": "application",
+      "before": [
+        "100644",
+        "42a5b8457278a2c35c9fa38317af13dedee76477"
+      ],
+      "after": [
+        "100644",
+        "45bdede0a6e9a2609cc59306ed565a31da9575d4"
       ]
     }
   ],
   "focusedTests": [
-    "src/app/api/business-card-share/route-persistence.test.ts",
-    "src/lib/merchantBusinessCardIntroImageEffect.test.ts",
-    "src/lib/merchantBusinessCardIntroImageRendering.test.ts"
+    "src/lib/merchantBusinessCardWebsiteRoute.test.ts",
+    "src/lib/merchantBusinessCardShare.test.ts"
   ],
   "baseSchemaVersion": 1,
   "templateSchema": {
