@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import Script from "next/script";
+import type { CSSProperties } from "react";
 import ServiceMaintenancePage from "@/components/ServiceMaintenancePage";
 import PollBlock from "@/components/blocks/PollBlock";
 import { SignedPublicTrafficProvider } from "@/components/PublicTrafficProvider";
@@ -97,6 +98,30 @@ function renderCopyableContactValue(value: string, label?: string) {
       >
         {value}
       </button>
+    </div>
+  );
+}
+
+function renderContactImage(
+  payload: Pick<MerchantBusinessCardSharePayload, "detailImageUrl" | "detailImageHeight" | "detailImageX" | "detailImageY" | "detailImageScale">,
+  title: string,
+) {
+  if (!payload.detailImageUrl) return null;
+  const fitImageWidthOnMobile = (payload.detailImageX ?? 0) === 0 &&
+    (payload.detailImageY ?? 0) === 0 && (payload.detailImageScale ?? 1) === 1;
+  const mobileHeight = fitImageWidthOnMobile ? "[@media(max-width:520px)]:h-auto" : "";
+  const fixedHeight = payload.detailImageHeight ? `${payload.detailImageHeight}px` : undefined;
+  return (
+    <div
+      className={`overflow-hidden rounded-[28px] border border-slate-200 bg-slate-50 shadow-[0_16px_42px_rgba(15,23,42,.08)] ${fixedHeight ? "h-[var(--contact-image-height)]" : ""} ${mobileHeight}`}
+      style={fixedHeight ? { "--contact-image-height": fixedHeight } as CSSProperties : undefined}
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={payload.detailImageUrl}
+        alt={title}
+        className={`block w-full object-contain ${fixedHeight ? "h-full" : "h-auto"} ${mobileHeight}`}
+      />
     </div>
   );
 }
@@ -316,19 +341,7 @@ export default async function ShareBusinessCardPage({ searchParams }: ShareBusin
       contact: payload.contact,
     });
   const contactSections = normalizeMerchantBusinessCardContactSectionOrder(presentation.contactPageSectionOrder);
-  const contactImageSection = payload.detailImageUrl ? (
-    <div
-      className="overflow-hidden rounded-[28px] border border-slate-200 bg-slate-50 shadow-[0_16px_42px_rgba(15,23,42,.08)]"
-      style={payload.detailImageHeight ? { height: `${payload.detailImageHeight}px` } : undefined}
-    >
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={payload.detailImageUrl}
-        alt={title}
-        className={`block w-full object-contain ${payload.detailImageHeight ? "h-full" : "h-auto"}`}
-      />
-    </div>
-  ) : null;
+  const contactImageSection = renderContactImage(payload, title);
   const contactSummarySection = renderContactSummary(payload);
   const selectedPollMatch =
     presentation.showContactPoll && presentation.contactPagePollId && publishedPollPayload?.blocks

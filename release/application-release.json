@@ -1,8 +1,8 @@
 {
   "schemaVersion": 5,
   "kind": "reviewed-application-code-only-v1",
-  "baseline": "c2c8e09ef6addb662c4dab278f27e49526e16424",
-  "purpose": "Keep contact-card field labels fully visible on narrow screens",
+  "baseline": "f2ed6d487ef7b66c8bf83056c8cca9d6fc509965",
+  "purpose": "Fit contact-card display images to their original ratio on narrow screens",
   "database": "unchanged",
   "dependencies": "unchanged",
   "environment": "inherit-protected",
@@ -14,11 +14,11 @@
       "role": "verification",
       "before": [
         "100644",
-        "5b04882da6955430f35f77baffb3cc45dc65ba06"
+        "c98266e6ba6b4af87442b861ff91edea025b10b7"
       ],
       "after": [
         "100644",
-        "c98266e6ba6b4af87442b861ff91edea025b10b7"
+        "a15b3c621e961efe23dccb66deb6071dff72a74c"
       ]
     },
     {
@@ -26,11 +26,11 @@
       "role": "application",
       "before": [
         "100644",
-        "8232ddf3e829bf08c81ff781e1e7302309e0b2bf"
+        "781920f60d8f38838bb5c224a49b0707166bfdfd"
       ],
       "after": [
         "100644",
-        "781920f60d8f38838bb5c224a49b0707166bfdfd"
+        "0c2b39bc1254855d401b63d7d3655290e630cf9c"
       ]
     },
     {
@@ -38,11 +38,11 @@
       "role": "application",
       "before": [
         "100644",
-        "42a5b8457278a2c35c9fa38317af13dedee76477"
+        "45bdede0a6e9a2609cc59306ed565a31da9575d4"
       ],
       "after": [
         "100644",
-        "45bdede0a6e9a2609cc59306ed565a31da9575d4"
+        "0104362db00046eca8a012ea001911b94cf3a2e3"
       ]
     }
   ],
