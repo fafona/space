@@ -22,8 +22,12 @@ const tiktokHref = "https://www.tiktok.com/@sports361";
 const state = (page) => page.evaluate(() => [...window.__contactCopyWrites]);
 const tiktok = '@sports & families <Sevilla> “361”… / actividades de deportes y entretenimiento durante todo el año';
 const note = "Please use the accessible entrance. Open & available for families.";
+const showcasePath = "/portrait-flyer.svg";
+const wideShowcasePath = "/landscape-flyer.svg";
+const showcaseHeight = 486;
+const showcaseTitle = "Offline contact card";
 
-async function buildCardFixture() {
+async function buildCardFixture(showcase) {
   const route = ts.createSourceFile("route.ts",
     readFileSync(new URL("../src/app/card/[card]/route.ts", import.meta.url), "utf8"),
     ts.ScriptTarget.Latest, true);
@@ -66,16 +70,17 @@ async function buildCardFixture() {
     { key: "tiktok", label: "TikTok", value: tiktok, actionHtml: `<a class="inline-action" href="${tiktokHref}" aria-label="TikTok link">↗</a>` },
   ], true);
   return card({
-    title: "Offline contact card", description: "Synthetic fixture", merchantName: "Card fixture",
+    title: showcaseTitle, description: "Synthetic fixture", merchantName: "Card fixture",
     summaryHtml, targetUrl: websiteHref, websiteUrl: websiteHref, shareUrl: origin + "/card/fixture",
     showContactSaveButton: false, showContactWebsiteButton: false,
+    ...(showcase && { contentImageUrl: origin + showcasePath, contentImageHeight: showcaseHeight, contentImageLinkUrl: websiteHref, ...showcase }),
   });
 }
 
-async function buildFallbackFixture() {
+async function buildFallbackFixture(showcase) {
   const file = new URL("../src/app/share/business-card/page.tsx", import.meta.url);
   const source = ts.createSourceFile("page.tsx", readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const helpers = ["renderCopyableContactValue", "renderContactSummary"].map((name) => {
+  const helpers = ["renderCopyableContactValue", "renderContactSummary", "renderContactImage"].map((name) => {
     const node = source.statements.find((item) => ts.isFunctionDeclaration(item) && item.name?.text === name);
     assert.ok(node, name);
     return node.getText(source);
@@ -88,7 +93,7 @@ async function buildFallbackFixture() {
         // Resolve Next Script's local asset after parsing this server-rendered fixture.
         const Script = ({ src }) => <script src={src} defer />;
         ${helpers.join("\n")}
-        export { renderContactSummary };
+        export { renderContactSummary, renderContactImage };
       `,
     },
     bundle: true, platform: "node", format: "cjs", jsx: "automatic", external: ["react/jsx-runtime"], write: false, logLevel: "silent",
@@ -99,16 +104,23 @@ async function buildFallbackFixture() {
     require: (name) => { assert.equal(name, "react/jsx-runtime"); return jsxRuntime; },
   });
   const summary = renderToStaticMarkup(mockModule.exports.renderContactSummary({ contact: { note: `TikTok: ${tiktok}\n${note}` } }));
+  const image = showcase ? renderToStaticMarkup(mockModule.exports.renderContactImage({
+    detailImageUrl: showcase.contentImageUrl ?? origin + showcasePath,
+    detailImageHeight: showcaseHeight,
+    detailImageX: showcase.contentImageX,
+    detailImageY: showcase.contentImageY,
+    detailImageScale: showcase.contentImageScale,
+  }, showcaseTitle)) : "";
   const css = (await postcss([tailwind()]).process(
     '@import "tailwindcss" source(none);\n@source "./src/app/share/business-card/page.tsx";',
     { from: fileURLToPath(new URL("../contact-value-fixture.css", import.meta.url)) },
   )).css;
   return `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-    <style>${css}</style><main class="px-5 sm:px-6"><section class="mx-auto w-full max-w-xl p-5 sm:p-6">${summary}</section></main></html>`;
+    <style>${css}</style><main class="px-5 sm:px-6"><section class="mx-auto w-full max-w-xl p-5 sm:p-6">${image}${summary}</section></main></html>`;
 }
 
-async function setup({ mobile = false, fallback = false, viewportWidth } = {}) {
-  const html = await (fallback ? buildFallbackFixture() : buildCardFixture());
+async function setup({ mobile = false, fallback = false, viewportWidth, showcase } = {}) {
+  const html = await (fallback ? buildFallbackFixture(showcase) : buildCardFixture(showcase));
   const asset = readFileSync(new URL("../public" + assetPath, import.meta.url));
   const browser = await chromium.launch({ headless: true });
   try {
@@ -136,6 +148,13 @@ async function setup({ mobile = false, fallback = false, viewportWidth } = {}) {
       const url = new URL(request.request().url());
       if (url.origin !== origin) return request.abort();
       if (url.pathname === (fallback ? "/share/business-card" : "/card/fixture")) return request.fulfill({ contentType: "text/html; charset=utf-8", body: html });
+      if (url.pathname === showcasePath || url.pathname === wideShowcasePath) {
+        const [width, height] = url.pathname === showcasePath ? [800, 1000] : [640, 360];
+        return request.fulfill({
+          contentType: "image/svg+xml",
+          body: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="navy"/></svg>`,
+        });
+      }
       if (url.pathname === assetPath) {
         assetServed = true;
         return request.fulfill({ contentType: "text/javascript; charset=utf-8", body: asset });
@@ -174,6 +193,78 @@ const assertOnlyValueTruncates = async (label, value) => {
   assert.equal(await label.evaluate((element) => element.scrollWidth <= element.clientWidth), true, "TikTok label must fit in full");
   assert.equal(await value.evaluate((element) => element.clientWidth > 0 && element.scrollWidth > element.clientWidth && getComputedStyle(element).textOverflow === "ellipsis"), true, "only the account value should be truncated");
 };
+
+const showcaseMetrics = (page) => page.getByRole("img", { name: showcaseTitle, exact: true }).evaluate(async (image) => {
+  await image.decode();
+  const frame = image.parentElement;
+  const frameBox = frame.getBoundingClientRect();
+  const imageBox = image.getBoundingClientRect();
+  return {
+    innerWidth: frame.clientWidth,
+    innerHeight: frame.clientHeight,
+    expectedRatio: image.naturalHeight / image.naturalWidth,
+    imageTop: imageBox.top,
+    imageBottom: imageBox.bottom,
+    innerTop: frameBox.top + frame.clientTop,
+    innerBottom: frameBox.top + frame.clientTop + frame.clientHeight,
+    outerHeight: frameBox.height,
+    transform: getComputedStyle(image).transform,
+    opacity: getComputedStyle(image).opacity,
+  };
+});
+
+const assertFittedShowcase = async (page, label) => {
+  const bounds = await showcaseMetrics(page);
+  assert.ok(Math.abs(bounds.innerHeight - bounds.innerWidth * bounds.expectedRatio) < 2, `frame must follow the image ratio at ${label}`);
+  assert.ok(Math.abs(bounds.imageTop - bounds.innerTop) < 1, `top edge must fit at ${label}`);
+  assert.ok(Math.abs(bounds.imageBottom - bounds.innerBottom) < 1, `bottom edge must fit at ${label}`);
+};
+
+test("public contact card: fitted portrait image has no vertical gaps on narrow screens", { timeout: 30_000 }, async () => {
+  const { browser, page, errors } = await setup({ mobile: true, viewportWidth: 390, showcase: { contentImageOpacity: 0.8 } });
+  try {
+    for (const width of [390, 320, 430, 520]) {
+      await page.setViewportSize({ width, height: 800 });
+      await assertFittedShowcase(page, `${width}px`);
+    }
+    assert.equal(await page.getByRole("link", { name: showcaseTitle, exact: true }).getAttribute("href"), websiteHref);
+    assert.equal((await showcaseMetrics(page)).opacity, "0.8");
+    await page.setViewportSize({ width: 521, height: 800 });
+    assert.equal((await showcaseMetrics(page)).outerHeight, showcaseHeight);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+test("wide contact image on a narrow phone can render below the old minimum height", { timeout: 30_000 }, async () => {
+  const { browser, page } = await setup({ mobile: true, viewportWidth: 320, showcase: { contentImageUrl: origin + wideShowcasePath } });
+  try {
+    await assertFittedShowcase(page, "320px, 16:9");
+    assert.ok((await showcaseMetrics(page)).outerHeight < 180);
+  } finally { await browser.close(); }
+});
+
+test("public contact card: position and zoom each preserve configured mobile framing", { timeout: 30_000 }, async () => {
+  for (const showcase of [{ contentImageX: 24 }, { contentImageY: -10 }, { contentImageScale: 1.25 }]) {
+    const { browser, page } = await setup({ mobile: true, viewportWidth: 390, showcase });
+    try {
+      const bounds = await showcaseMetrics(page);
+      assert.equal(bounds.outerHeight, showcaseHeight);
+      assert.notEqual(bounds.transform, "none");
+    } finally { await browser.close(); }
+  }
+});
+
+test("legacy shared contact card: neutral image fits on mobile and retains its desktop height", { timeout: 30_000 }, async () => {
+  const { browser, page, errors } = await setup({ mobile: true, fallback: true, viewportWidth: 390, showcase: {} });
+  try {
+    await assertFittedShowcase(page, "390px legacy share");
+    await page.setViewportSize({ width: 520, height: 800 });
+    await assertFittedShowcase(page, "520px legacy share");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    assert.equal((await showcaseMetrics(page)).outerHeight, showcaseHeight);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
 
 test("narrow public contact card: TikTok label stays whole next to a copyable, truncated handle", { timeout: 30_000 }, async () => {
   const { browser, context, page, row, value, errors } = await setup({ mobile: true, viewportWidth: 320 });

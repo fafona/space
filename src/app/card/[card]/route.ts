@@ -3059,6 +3059,7 @@ function buildShareCardHtml(input: {
       : 1;
   const contentImageScale = Math.max(0.25, Math.min(3, normalizedContentImageScale));
   const contentImageOpacity = Math.max(0, Math.min(1, normalizedContentImageOpacity));
+  const fitImageWidthOnMobile = contentImageX === 0 && contentImageY === 0 && contentImageScale === 1;
   const introVideoUrl = input.introVideoUrl ? escapeHtml(resolveIntroPlaybackVideoUrl(input.introVideoUrl)) : "";
   const introImageUrl = !introVideoUrl && input.introImageUrl ? escapeHtml(input.introImageUrl) : "";
   const introImageEffect = introImageUrl ? normalizeMerchantBusinessCardIntroImageEffect(input.introImageEffect) : "none";
@@ -3176,10 +3177,12 @@ function buildShareCardHtml(input: {
   const languageSwitcherHtml = buildLanguageSwitcherHtml();
   const contactPageSectionOrder = normalizeMerchantBusinessCardContactSectionOrder(input.contactPageSectionOrder);
   const contactImageSectionHtml = contentImageUrl
-    ? `<a class="card contact-image-card" href="${contentImageLinkUrl}"${contentImageHeight ? ` style="height:${contentImageHeight}px;"` : ""}>
-          <img src="${contentImageUrl}" alt="${title}" style="left:calc(50% + ${contentImageX}px);top:calc(50% + ${contentImageY}px);opacity:${contentImageOpacity.toFixed(
-            2,
-          )};transform:translate(-50%,-50%) scale(${contentImageScale.toFixed(2)});" />
+    ? `<a class="card contact-image-card" href="${contentImageLinkUrl}"${fitImageWidthOnMobile ? " data-fit-width-on-mobile" : ""}${contentImageHeight ? ` style="--contact-image-height:${contentImageHeight}px;"` : ""}>
+          <img src="${contentImageUrl}" alt="${title}" style="opacity:${contentImageOpacity.toFixed(2)};${
+            fitImageWidthOnMobile
+              ? ""
+              : `left:calc(50% + ${contentImageX}px);top:calc(50% + ${contentImageY}px);transform:translate(-50%,-50%) scale(${contentImageScale.toFixed(2)});`
+          }" />
         </a>`
     : "";
   const contactSummarySectionHtml = input.summaryHtml ? `<div class="summary">${input.summaryHtml}</div>` : "";
@@ -3512,15 +3515,19 @@ function buildShareCardHtml(input: {
       }
       .contact-image-card {
         position: relative;
+        height: var(--contact-image-height, auto);
         min-height: 180px;
         background: #f8fafc;
       }
       .contact-image-card img {
         position: absolute;
+        left: 50%;
+        top: 50%;
         width: 100%;
         height: 100%;
         max-width: none;
         object-fit: contain;
+        transform: translate(-50%, -50%);
         transform-origin: center;
         user-select: none;
       }
@@ -3807,6 +3814,15 @@ function buildShareCardHtml(input: {
         }
         article {
           padding: 16px;
+        }
+        .contact-image-card[data-fit-width-on-mobile] {
+          height: auto;
+          min-height: 0;
+        }
+        .contact-image-card[data-fit-width-on-mobile] img {
+          position: static;
+          height: auto;
+          transform: none;
         }
         .summary-row {
           align-items: flex-start;
