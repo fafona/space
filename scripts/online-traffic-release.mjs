@@ -818,7 +818,9 @@ async function finishApplicationRelease(s,heldLock){
  while(Date.now()-started<160000){
   const current=pm().find(item=>item.name===worker.name);
   if(current?.pid!==worker.pid||current.pm2_env.restart_time!==worker.pm2_env.restart_time)fail('application_release_worker_changed');
-  cycle=reviewedChatApplicationSource()?readNaturalWorkerCycle(current,chatCycleAfter(s,certificate),2):readNaturalWorkerCycle(current,Date.parse(certificate.completedAt),2,{strictConsecutive:usesReservedPort(s)});if(cycle)break;
+  cycle=reviewedChatApplicationSource()?readNaturalWorkerCycle(current,chatCycleAfter(s,certificate),2):usesReservedPort(s)
+   ?readNaturalWorkerCycle(current,Date.parse(certificate.completedAt),2,{strictConsecutive:true})
+   :readNaturalWorkerCycle(current,Date.parse(certificate.completedAt),2);if(cycle)break;
   await new Promise(resolve=>setTimeout(resolve,5000));
  }
  if(!cycle)fail('application_release_worker_cycles_unconfirmed');

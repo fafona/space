@@ -21,6 +21,7 @@ import {ORDINARY_RELEASE_RESERVED_PORT, selectOnlineCandidatePort} from './onlin
 import {rehearseOrdinaryReleaseSlotWorker} from './release-toolchain-ordinary-slot-worker-acceptance.mjs';
 
 const address = '127.0.0.1';
+const nextConfigFile = 'next.config.js'; // The fixture package is CommonJS; Next rejects the .cjs suffix.
 const baselineTarget = 'a'.repeat(40), rollbackTarget = 'b'.repeat(40), candidateTarget = 'e'.repeat(40);
 const baselinePort = 3110, rollbackPort = 3109, ingressPort = 3120;
 const candidatePort = ORDINARY_RELEASE_RESERVED_PORT;
@@ -236,7 +237,7 @@ async function runNative() {
     put(path.join(build, 'pages/index.js'), "export default function Page(){return 'Isolated release slot fixture';}\n");
     put(path.join(build, 'pages/api/app-web-version.js'), privateVersionSource());
     put(path.join(build, 'package.json'), '{"name":"isolated-release-slot-next","private":true}\n');
-    put(path.join(build, 'next.config.cjs'), 'module.exports={experimental:{cpus:2}};\n');
+    put(path.join(build, nextConfigFile), 'module.exports={experimental:{cpus:2}};\n');
     installFixtureModules(build);
     run(node, [path.join(build, 'node_modules/next/dist/bin/next'), 'build','--webpack'], {cwd:build, timeout:125000});
     const builtId = text(path.join(build, '.next/BUILD_ID'));
@@ -250,7 +251,7 @@ async function runNative() {
     privateDir(cwd);
     fs.cpSync(path.join(build, '.next'), path.join(cwd, '.next'), {recursive:true, errorOnExist:true, force:false});
     fs.copyFileSync(path.join(build, 'package.json'), path.join(cwd, 'package.json'), fs.constants.COPYFILE_EXCL);
-    fs.copyFileSync(path.join(build, 'next.config.cjs'), path.join(cwd, 'next.config.cjs'), fs.constants.COPYFILE_EXCL);
+    fs.copyFileSync(path.join(build, nextConfigFile), path.join(cwd, nextConfigFile), fs.constants.COPYFILE_EXCL);
     installFixtureModules(cwd);
     put(control(target), 'healthy\n');
     return {name:testName(target), cwd, script:path.join(cwd, 'node_modules/next/dist/bin/next'),

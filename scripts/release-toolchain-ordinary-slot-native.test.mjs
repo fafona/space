@@ -21,6 +21,14 @@ test('ordinary 3111 native acceptance is refused outside the owned CI namespaces
   });
 });
 
+test('isolated Next build and all candidates use the same supported config name', () => {
+  const harness = readFileSync(entry,'utf8');
+  assert.match(harness,/const nextConfigFile = 'next\.config\.js';/);
+  assert.match(harness,/put\(path\.join\(build, nextConfigFile\), 'module\.exports=/);
+  assert.match(harness,/copyFileSync\(path\.join\(build, nextConfigFile\), path\.join\(cwd, nextConfigFile\)/);
+  assert.doesNotMatch(harness,/'next\.config\.cjs'/);
+});
+
 test('3111 workflow is unprivileged repository access and strips environment before the offline lab', () => {
   assert.match(workflow, /^on:\s*\n +pull_request:\s*\n +branches: \[main\]/m);
   assert.match(workflow, /^permissions:\s*\n +contents: read\s*$/m);
