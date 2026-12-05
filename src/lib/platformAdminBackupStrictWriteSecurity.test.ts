@@ -3,11 +3,13 @@ import { setImmediate as nextTurn } from "node:timers/promises";
 import test, { type TestContext } from "node:test";
 import { createPlatformAdminDataBackupEntry, buildPlatformAdminDataBackupBlocks,
   PLATFORM_ADMIN_DATA_BACKUP_SLUG, PLATFORM_ADMIN_DATA_BACKUP_BACKUP_SLUG,
-  type PlatformAdminDataBackupRestoreScope } from "./platformAdminDataBackup";
+  type PlatformAdminBackupMerchantAccountItem, type PlatformAdminDataBackupRestoreScope } from "./platformAdminDataBackup";
 import { createPlatformAdminDataBackupHandlers } from "./platformAdminDataBackupRoute";
+import { readPlatformAdminDataBackupBlocksValidated } from "./platformAdminBackupValidation";
 import { buildPlatformMerchantSnapshotBlocks, PLATFORM_MERCHANT_SNAPSHOT_SLUG,
   PLATFORM_MERCHANT_SNAPSHOT_BACKUP_SLUG, PLATFORM_MERCHANT_SNAPSHOT_HISTORY_SLUG,
-  PLATFORM_MERCHANT_SNAPSHOT_HISTORY_BACKUP_SLUG, normalizePlatformMerchantSnapshotPayload } from "./platformMerchantSnapshot";
+  PLATFORM_MERCHANT_SNAPSHOT_HISTORY_BACKUP_SLUG, normalizePlatformMerchantSnapshotPayload,
+  readPlatformMerchantSnapshotFromBlocks } from "./platformMerchantSnapshot";
 import { buildPlatformMerchantConfigArchiveBlocks, PLATFORM_MERCHANT_CONFIG_ARCHIVE_SLUG,
   PLATFORM_MERCHANT_CONFIG_ARCHIVE_BACKUP_SLUG } from "./platformMerchantConfigArchive";
 import { buildPlatformSupportInboxBlocks, PLATFORM_SUPPORT_INBOX_SLUG } from "./platformSupportInbox";
@@ -135,13 +137,92 @@ function request(body: unknown, method = "PATCH") {
     body: JSON.stringify(body) });
 }
 
-async function prepareRestore(f: ReturnType<typeof fixture>, scope: PlatformAdminDataBackupRestoreScope) {
-  const response = await f.handlers.PATCH(request({ backupId: f.entry.id, scope, action: "preview" }));
+async function prepareRestore(f: ReturnType<typeof fixture>, scope: PlatformAdminDataBackupRestoreScope, backupId = f.entry.id) {
+  const attemptsBeforePreview = [...f.attempts];
+  const response = await f.handlers.PATCH(request({ backupId, scope, action: "preview" }));
   assert.equal(response.status, 200, await response.clone().text());
   const { preview } = await response.json();
-  assert.deepEqual(f.attempts, []);
-  return () => f.handlers.PATCH(request({ backupId: f.entry.id, scope, action: "restore",
+  assert.deepEqual(f.attempts, attemptsBeforePreview);
+  return () => f.handlers.PATCH(request({ backupId, scope, action: "restore",
     confirmationToken: preview.confirmationToken, confirmEmpty: true }));
+}
+
+const accountSummary: PlatformAdminBackupMerchantAccountItem = {
+  merchantId: "10000000", merchantName: "Synthetic restored merchant", email: "merchant@example.invalid",
+  username: "synthetic-merchant", loginId: "10000000", createdAt: AT, authUserId: "synthetic-auth-id",
+  emailConfirmed: true, emailConfirmedAt: AT, lastSignInAt: AT, manualCreated: false,
+  hasPublishedSite: true, siteSlug: "synthetic-site", siteUpdatedAt: AT, publishedBytes: 1234,
+  publishedBytesKnown: true, visits: { today: 1, day7: 7, day30: 30, total: 45 }, visitsKnown: true,
+};
+
+test("a nonempty account list with the verification display flag can create and restore the same backup", async () => {
+  const f = fixture();
+  const merchantSlugList = [PLATFORM_MERCHANT_SNAPSHOT_SLUG, PLATFORM_MERCHANT_SNAPSHOT_BACKUP_SLUG,
+    PLATFORM_MERCHANT_SNAPSHOT_HISTORY_SLUG, PLATFORM_MERCHANT_SNAPSHOT_HISTORY_BACKUP_SLUG];
+  const merchantSnapshot = normalizePlatformMerchantSnapshotPayload({
+    ...f.entry.snapshot.merchantSnapshot!,
+    snapshot: [{ id: accountSummary.merchantId, name: accountSummary.merchantName, createdAt: AT }],
+  });
+  for (const slug of merchantSlugList) {
+    f.rows.get(slug)!.blocks = buildPlatformMerchantSnapshotBlocks(merchantSnapshot);
+  }
+  const previous = structuredClone(f.rows.get(PLATFORM_ADMIN_DATA_BACKUP_SLUG)!.blocks);
+  const created = await f.handlers.POST(request({ source: "auto", operator: "Synthetic",
+    platformState: f.entry.snapshot.platformState, merchantAccounts: [{ ...accountSummary, emailVerificationKnown: true }],
+  }, "POST"));
+  assert.equal(created.status, 200, await created.clone().text());
+  const receipt = await created.json();
+  const ack = parsePlatformAdminBackupCreateAck(receipt);
+  assert.ok(ack?.created);
+  const latest = ack.backups[0];
+  assert.equal(latest.id, receipt.backup.id);
+  const backupId = latest.id;
+  assert.notEqual(backupId, f.entry.id);
+  assert.equal(latest.userManageCounts.merchantAccountCount, 1);
+  const primary = structuredClone(f.rows.get(PLATFORM_ADMIN_DATA_BACKUP_SLUG)!.blocks);
+  assert.deepEqual(primary, f.rows.get(PLATFORM_ADMIN_DATA_BACKUP_BACKUP_SLUG)!.blocks);
+  assert.doesNotMatch(JSON.stringify(primary), /"emailVerificationKnown"/);
+  assert.ok(Array.isArray(primary));
+  assert.ok(Array.isArray(previous));
+  const stored = readPlatformAdminDataBackupBlocksValidated(primary);
+  assert.equal(stored.backups[0].id, backupId);
+  assert.deepEqual(stored.backups[0].snapshot.merchantAccounts, [accountSummary]);
+  assert.deepEqual(stored.backups[1], readPlatformAdminDataBackupBlocksValidated(previous).backups[0]);
+
+  const changedMerchant = normalizePlatformMerchantSnapshotPayload({
+    ...merchantSnapshot, snapshot: [{ ...merchantSnapshot.snapshot[0], name: "Changed after backup" }],
+  });
+  for (const slug of merchantSlugList) f.rows.get(slug)!.blocks = buildPlatformMerchantSnapshotBlocks(changedMerchant);
+  const restore = await prepareRestore(f, "user_manage", backupId);
+  const response = await restore();
+  assert.equal(response.status, 200, await response.clone().text());
+  const restored = await response.json();
+  assert.equal(restored.backup.id, backupId);
+  assert.deepEqual(restored.platformState, stored.backups[0].snapshot.platformState);
+  assert.deepEqual(restored.merchantAccounts, [accountSummary]);
+  for (const slug of merchantSlugList) {
+    assert.equal(readPlatformMerchantSnapshotFromBlocks(f.rows.get(slug)!.blocks)?.snapshot[0]?.name, accountSummary.merchantName);
+  }
+  assert.deepEqual(f.rows.get(PLATFORM_ADMIN_DATA_BACKUP_SLUG)!.blocks, primary);
+  assert.deepEqual(f.rows.get(PLATFORM_ADMIN_DATA_BACKUP_BACKUP_SLUG)!.blocks, primary);
+});
+
+for (const [label, invalid] of [
+  ["an unknown account field", { unexpectedDisplayFlag: true }],
+  ["an invalid type in a retained field", { emailConfirmed: "true" }],
+] as const) {
+  test(`snapshot POST still rejects ${label} alongside the verification display flag`, async () => {
+    const f = fixture();
+    const previous = structuredClone(f.rows);
+    const response = await f.handlers.POST(request({ source: "manual", operator: "Synthetic",
+      platformState: f.entry.snapshot.platformState,
+      merchantAccounts: [{ ...accountSummary, emailVerificationKnown: true, ...invalid }],
+    }, "POST"));
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { error: "super_admin_backup_invalid_payload" });
+    assert.deepEqual(f.attempts, []);
+    assert.deepEqual(f.rows, previous);
+  });
 }
 
 async function assertIncomplete(response: Response) {

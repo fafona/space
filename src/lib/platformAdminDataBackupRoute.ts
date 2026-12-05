@@ -76,6 +76,7 @@ function projectMerchantAccountSummaries(value: unknown) {
   // the documented snapshot summary. Do not silently drop arbitrary future fields.
   const excludedFields = new Set([
     "accountType", "accountId", "profileSnapshot", "profileConfigHistory", "personalServiceConfig", "personalServicePaused",
+    "emailVerificationKnown",
   ]);
   return value.map((entry: unknown) => {
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new Error("invalid");
