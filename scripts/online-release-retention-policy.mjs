@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
-import {assertApplicationReleaseCertificate} from './application-release-policy.mjs';
+import {APPLICATION_RELEASE_LANE, assertApplicationReleaseCertificate} from './application-release-policy.mjs';
 import {isDeepStrictEqual} from 'node:util';
+import {isManagedOnlineReleasePort, isStandardOnlineCandidatePort, ORDINARY_RELEASE_RESERVED_PORT} from './online-release-ordinary-slot-policy.mjs';
 import {assertOnlineRollingHistory, assertRollingRetainedProcesses, ROLLING_BASE_NAMES,
   rollingHash, rollingCanonicalText, assertRollingExecutable} from './online-release-rolling-policy.mjs';
 import {assertRetainedOnlineProcesses} from './online-release-retirement-policy.mjs';
@@ -54,7 +55,7 @@ function processList(value) {
 }
 function anchor(a) {
   if (!object(a) || !SHA.test(a.target ?? '') || a.name !== nameOf(a.target) || a.directory !== directoryOf(a.target) ||
-      !Number.isSafeInteger(a.port) || a.port < 3103 || a.port > 3110) fail('anchor_invalid');
+      !isManagedOnlineReleasePort(a.port)) fail('anchor_invalid');
   const p = processList([a.process])[0];
   if (p.name !== a.name || p.cwd !== a.directory || p.port !== a.port || p.status !== 'online') fail('anchor_process_invalid');
   return a;
@@ -63,6 +64,15 @@ function pair(active, rollback) {
   anchor(active); anchor(rollback);
   if (active.target === rollback.target || active.port === rollback.port || active.process.pmId === rollback.process.pmId ||
       active.process.pid === rollback.process.pid) fail('window_invalid');
+}
+function assertReservedSlotOrigin(c) {
+  // An old history can carry an unchanged certified slot through any valid
+  // transition. The only possible *new* use occurs in ordinary convergence.
+  if (c.kind === 'initialize' && ![c.active.port, c.rollback.port].every(isStandardOnlineCandidatePort)) fail('reserved_slot_origin');
+  if (c.kind === 'converge' && c.active.port === ORDINARY_RELEASE_RESERVED_PORT &&
+      !assertApplicationReleaseCertificate(c.applicationRelease, {kind: c.kind, baseline: c.rollback.target, target: c.active.target})) {
+    fail('reserved_slot_origin');
+  }
 }
 function victim(v) {
   if (!object(v) || !SHA.test(v.target ?? '')) fail('victim_invalid');
@@ -158,6 +168,7 @@ export function assertOnlineRetentionCertificate(c) {
       !SHA.test(c.toolRevision ?? '') || !iso(c.completedAt)) fail('certificate_invalid');
   pair(c.active, c.rollback); processList(c.processes);
   assertApplicationReleaseCertificate(c.applicationRelease,{kind:c.kind,baseline:c.rollback.target,target:c.active.target});
+  assertReservedSlotOrigin(c);
   if(c.kind!==BOOKING_WORKER_RELEASE_KIND&&c.workerRelease!==undefined)fail('unexpected_worker_release');
   if(c.kind!==HOST_REBOOT_KIND&&c.hostReboot!==undefined)fail('unexpected_host_reboot');
   if (c.kind === BOOKING_RETENTION_KIND) {
@@ -175,6 +186,7 @@ export function assertOnlineRetentionCertificate(c) {
 }
 function checkTransition(c, history, {planning = false} = {}) {
   roots(c, history.rollingHistory);
+  assertReservedSlotOrigin(c);
   if (c.sequence !== history.entries.length + 1 || c.previousSha256 !== history.headSha256) fail('history_chain_invalid');
   const prior = history.entries.at(-1);
   if (!prior) {
@@ -330,6 +342,9 @@ export function assertOnlineRetentionPlan(before, history) {
   if (before.kind === 'converge') {
     // Old stable rollback survives until the publication has completed. After a
     // rollback, a future explicit publication proof is needed; no inferred flip.
+    if (before.active.port === ORDINARY_RELEASE_RESERVED_PORT &&
+        (before.activeState.lane !== APPLICATION_RELEASE_LANE ||
+          before.activeState.applicationManifestSha256 !== before.applicationRelease.manifestSha256)) fail('reserved_slot_origin');
     if (before.activeState.retentionHeadSha256 !== history.headSha256) fail('publication_birth_head_changed');
     equal(before.activeState.retentionRollbackProof ?? null, before.rollbackProof ?? null, 'publication_rollback_proof_changed');
     if (before.rollbackProof && Date.parse(before.activeState.activatedAt) <
@@ -432,8 +447,8 @@ export function snapshotOnlineRetentionPublication({history, actualActive, curre
 export function assertOnlineRetentionPublication({history, state: publication, actualActive, current, action}) {
   assertOnlineRetentionHistory(history); processList(current);
   if (!object(publication) || !SHA.test(publication.target ?? '') || publication.name !== nameOf(publication.target) ||
-      publication.directory !== directoryOf(publication.target) || !Number.isSafeInteger(publication.port) ||
-      publication.port < 3103 || publication.port > 3110)
+      publication.directory !== directoryOf(publication.target) || !isManagedOnlineReleasePort(publication.port) ||
+      (publication.port === ORDINARY_RELEASE_RESERVED_PORT && publication.lane !== APPLICATION_RELEASE_LANE))
     fail('publication_state_invalid');
   if (publication.retentionHeadSha256 === undefined) {
     const adopted = history.entries[0], latest = history.entries.at(-1);

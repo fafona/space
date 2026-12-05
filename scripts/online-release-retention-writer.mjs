@@ -4,6 +4,7 @@ import {spawnSync} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {fileURLToPath} from 'node:url';
+import {isManagedOnlineReleasePort, ORDINARY_RELEASE_RESERVED_PORT} from './online-release-ordinary-slot-policy.mjs';
 import {APPLICATION_RELEASE_LANE,APPLICATION_RELEASE_MANIFEST,assertApplicationReleaseManifest,assertApplicationReleasePackage} from './application-release-compatibility.mjs';
 import {parseSourceTree,sourceGit} from './release-toolchain-source.mjs';
 import {reviewedApplicationExecution,reviewedApplicationStandbyExecution} from './application-release-authority.mjs';
@@ -295,7 +296,8 @@ async function buildProof(port) {
 }
 function anchorState(value, target, processes) {
   if (!SHA.test(target ?? '') || value.target !== target || value.name !== `merchant-space-online-${target.slice(0, 12)}` ||
-      value.directory !== `${APP}.web-releases/${target.slice(0, 12)}-online` || !Number.isSafeInteger(value.port) || value.port < 3103 || value.port > 3110) fail('release_state_invalid');
+      value.directory !== `${APP}.web-releases/${target.slice(0, 12)}-online` || !isManagedOnlineReleasePort(value.port) ||
+      (value.port === ORDINARY_RELEASE_RESERVED_PORT && value.lane !== APPLICATION_RELEASE_LANE)) fail('release_state_invalid');
   const process = processes.find(p => p.name === value.name); if (!process) fail('release_process_missing');
   return {target, name: value.name, directory: value.directory, port: value.port, process};
 }

@@ -23,6 +23,7 @@ export const TOOL_REQUIRED_FILES = Object.freeze([
   SELF, STAGED_REPAIR_POLICY, CONTACT_STAGED_REPAIR_POLICY, LOGIN_UNBUILT_REPAIR_POLICY, GOOGLE_UNBUILT_CLOSE_POLICY, 'scripts/online-traffic-release.mjs', 'scripts/online-traffic-release-policy.mjs',
   'scripts/online-release-rolling.mjs', 'scripts/online-release-rolling-policy.mjs',
   'scripts/online-release-retirement.mjs', 'scripts/online-release-retirement-policy.mjs',
+  'scripts/online-release-ordinary-slot-policy.mjs', 'scripts/online-release-reserved-slot-publication-policy.mjs', 'scripts/application-release-slot-worker.mjs',
   'scripts/web-presentation-release-policy.mjs', 'scripts/contact-card-release-policy.mjs',
   'scripts/online-static-recovery.mjs', 'scripts/apply-production-database-migrations.mjs',
   'scripts/check-database-backup-readiness.mjs', 'scripts/check-supabase-migrations.mjs',

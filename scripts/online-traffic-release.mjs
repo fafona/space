@@ -5,6 +5,9 @@ import {commitApplicationRetention} from './application-release-retention.mjs';
 import {applicationReleaseProbeFetch} from './application-release-probe.mjs';
 import {observeApplicationRelease} from './application-release-audit.mjs';
 import {observeApplicationFinalization} from './application-release-finalization-diagnostics.mjs';
+import {assertApplicationSlotWorkerReady} from './application-release-slot-worker.mjs';
+import {ORDINARY_RELEASE_RESERVED_PORT,STANDARD_ONLINE_CANDIDATE_PORTS,selectOnlineCandidatePort} from './online-release-ordinary-slot-policy.mjs';
+import {assertOnlineCandidateVersion,assertOnlineProxyRestoreOwnership,assertOrdinaryReleaseReservedSlot,assertOrdinaryReleaseReservedSlotAdmission,ordinaryReservedOnlineProxy} from './online-release-reserved-slot-publication-policy.mjs';
 import {captureApplicationHistoryObservation} from './application-release-history-observation.mjs';
 import {readNaturalWorkerCycle} from './release-toolchain-worker-release-host.mjs';
 import {proveRecoveryTargets} from './release-toolchain-recovery-probe.mjs';
@@ -40,13 +43,13 @@ import {planStaticPermissionRecovery} from './online-static-recovery.mjs';
 import {applyProductionDatabaseMigrations} from './apply-production-database-migrations.mjs';
 import {createProductionDatabaseBackup} from './create-production-database-backup.mjs';
 import {verifyProductionDatabaseBackup} from './verify-production-database-backup.mjs';
-import {readOnlineRetirementCertificates} from './online-release-retirement.mjs';
+import {readOnlineRetirementCertificates,parseRetirementSockets} from './online-release-retirement.mjs';
 import {normalizeResurrectedRetirementProcess as normalizeRetirementProcess} from './release-toolchain-process-observation.mjs';
 import {assertRetainedOnlineProcesses} from './online-release-retirement-policy.mjs';
 import {readOnlineRollingRetentions,assertRollingRetainedProcesses,assertRollingStateHistory} from './online-release-rolling.mjs';
 import {readOnlineRetentionHistory} from './online-release-retention.mjs';
 import {snapshotOnlineRetentionPublication,assertOnlineRetentionPublication,inspectOnlineRetentionWindow} from './online-release-retention-policy.mjs';
-import {withOnlineRetentionLocks,withApplicationPublicationLocks,runOnlineRetentionUnderHeldLocks} from './online-release-retention-writer.mjs';
+import {assertOnlineRetentionHeldLocks,withOnlineRetentionLocks,withApplicationPublicationLocks,runOnlineRetentionUnderHeldLocks} from './online-release-retention-writer.mjs';
 import {completePublicationRetention} from './online-release-retention-publication.mjs';
 import {reclaimPublicationArtifacts} from './online-release-artifact-cleanup.mjs';
 import {BOOKING_MERGE_CPU_FOCUSED_TESTS,BOOKING_STAGE_RESUME,BOOKING_STAGE_PROBE_RESUME,BOOKING_STAGE_RESUME_TOOL_FILES,assertBookingStageResumeToolScope,assertBookingStageResumeState} from './online-traffic-release-policy.mjs';
@@ -493,6 +496,7 @@ async function smoke(s,publicMode=false){
 }
 function restoreConfigs(s){
  for(const file of WEB_RELEASE_FILES){const h=hash(safeFile(`${proxy}/${file}`));if(h!==s.configs[file].oldHash&&h!==s.configs[file].newHash)fail('rollback_proxy_not_owned');}
+ if(s.port===3111||s.oldPort===3111)for(const file of WEB_RELEASE_FILES)assertOnlineProxyRestoreOwnership(safeFile(`${proxy}/${file}`),s.configs[file]);
  const saved=s.lane===APPLICATION_RELEASE_LANE?readRuntimePerformanceSavedConfigs(s,false):s.lane===BOOKING_RELEASE_LANE?readRuntimePerformanceSavedConfigs(s,false):(s.lane===GOOGLE_TRANSITION_RELEASE_LANE||s.lane===RECORDS_UI_RELEASE_LANE)||s.lane===SCOPE_NAV_RELEASE_LANE||s.lane===GOOGLE_LOGIN_RELEASE_LANE||s.lane===LOGIN_RELEASE_LANE||s.lane===BACKUP_RELEASE_LANE||s.lane==='runtime-performance'||s.lane==='booking-merge-cpu'||s.lane==='customer-code-performance'||s.lane==='contact-wechat-code-only'?readRuntimePerformanceSavedConfigs(s,false):null;
  const retention=readOnlineRetentionHistory();
  if(retention.entries.at(-1)?.active.target===s.target)s.retentionRollbackHeadSha256=retention.headSha256;
@@ -715,11 +719,95 @@ function assertApplicationWorkerReady(all){
   if(hash(safeFile(`${directory}/${file}`))!==hash(sourceGit(app,['show',`${target}:${file}`])))fail('application_release_worker_upgrade_required');
  }
 }
+const usesReservedPort=s=>[s.port,s.oldPort].includes(ORDINARY_RELEASE_RESERVED_PORT);
+function reservedStateProof(s){
+ if(!usesReservedPort(s)&&s.applicationReservedSlot===undefined)return;
+ if(s.lane!==APPLICATION_RELEASE_LANE)fail('ordinary_release_reserved_slot_lane');
+ if(s.port!==ORDINARY_RELEASE_RESERVED_PORT){
+  if(s.applicationReservedSlot!==undefined)fail('ordinary_release_reserved_slot_state');
+  return;
+ }
+ const stored=s.applicationReservedSlot;
+ if(!stored||Object.keys(stored).sort().join(',')!=='admission,sha256')fail('ordinary_release_reserved_slot_state');
+ const proven=assertOrdinaryReleaseReservedSlotAdmission(JSON.stringify(stored.admission)+'\n',{
+  target:s.target,baseline:s.baseline,controller:s.target,retentionHeadSha256:s.retentionHeadSha256});
+ if(stored.sha256!==proven.sha256)fail('ordinary_release_reserved_slot_state');
+ return proven;
+}
+function readReservedAdmission({target,baseline,controller,retentionHeadSha256}){
+ // Independent root-owned, private authorization. This controller never creates,
+ // alters or consumes the file. No argv/env/automatic overflow opt-in exists.
+ const text=bookingHostRead(`${root}/reserved-slot-admissions/${target}.json`);
+ return assertOrdinaryReleaseReservedSlotAdmission(text,{target,baseline,controller,retentionHeadSha256});
+}
+async function observeReservedRegistry(lock,work){
+ assertOnlineRetentionHeldLocks(lock);
+ const {withPinnedFormalPm2Process}=await import('./release-toolchain-proc-witness.mjs');
+ const {collectFormalBookingPm2Registry}=await import('./release-toolchain-pm2-observation.mjs');
+ return withPinnedFormalPm2Process(async verifyDaemon=>{
+  const check=()=>{assertOnlineRetentionHeldLocks(lock);verifyDaemon();};
+  check();const observation=collectFormalBookingPm2Registry();
+  const result=await work(observation,check);check();return result;
+ });
+}
+function assertReservedWorkerReadiness(rows,history,revision){
+ assertApplicationWorkerReady(rows);
+ const certificate=latestBookingVerifierCertificate(history);
+ const worker=certificate&&rows.find(item=>item.name===(certificate.workerRelease?.priorWorker.name??REBOOT_WORKER_NAME));
+ if(!worker||!Number.isSafeInteger(worker.pid)||worker.pid<=0)fail('application_release_worker_upgrade_required');
+ const directory=`/var/lib/faolla-online-code/${certificate.toolRevision}`;
+ return assertApplicationSlotWorkerReady({certificate,worker,revision,readInstalled:file=>bookingHostRead(`${directory}/${file}`,{privateMode:false,binary:true}),
+  readReviewed:file=>sourceGit(app,['show',`${revision}:${file}`])});
+}
+const reservedSocketObservation=()=>parseRetirementSockets(run('ss',['-ltnpH']),run('ss',['-tnpH']));
+async function verifyReservedForward(s,lock,{phase,requireAdmission}){
+ const stateProof=reservedStateProof(s);
+ if(s.lane!==APPLICATION_RELEASE_LANE||!usesReservedPort(s)&&!s.processes?.some(row=>row.port===ORDINARY_RELEASE_RESERVED_PORT&&row.status==='online'))return;
+ const history=readOnlineRetentionHistory(),latest=history.entries.at(-1);
+ if(!usesReservedPort(s)&&![latest?.active.port,latest?.rollback.port].includes(ORDINARY_RELEASE_RESERVED_PORT))return;
+ const controller=assertApplicationExecutionSource().revision;
+ if(stateProof&&requireAdmission){
+  if(controller!==s.target||history.headSha256!==s.retentionHeadSha256)fail('ordinary_release_reserved_slot_admission_identity');
+  if(readReservedAdmission({target:s.target,baseline:s.baseline,controller,retentionHeadSha256:s.retentionHeadSha256}).sha256!==stateProof.sha256)fail('ordinary_release_reserved_slot_admission_changed');
+ }
+ return observeReservedRegistry(lock,async({rows,daemon,daemonPeer},check)=>{
+  const factsTarget=s.port===ORDINARY_RELEASE_RESERVED_PORT;
+  const inherited=[latest?.active,latest?.rollback].find(row=>row?.port===ORDINARY_RELEASE_RESERVED_PORT);
+  if(factsTarget&&requireAdmission&&inherited)fail('ordinary_release_reserved_slot_port_occupied');
+  const worker=assertReservedWorkerReadiness(rows,history,controller);
+  if(factsTarget&&s.applicationReservedSlotWorker!==undefined&&JSON.stringify(worker)!==JSON.stringify(s.applicationReservedSlotWorker))fail('ordinary_release_reserved_slot_worker_changed');
+  if(!factsTarget&&!inherited)return;
+  const owner=factsTarget?{name:s.name,directory:s.directory}:inherited;
+  const observedPhase=factsTarget?phase:'routed';
+  const processes=rows.map(normalizeRetirementProcess);
+  const {captureProcessFact}=await import('./check-production-runtime-supervision.mjs');
+  const row=processes.find(process=>process.name===owner.name);
+  const sample=observedPhase==='vacant'?null:captureProcessFact(row?.pid);
+  const {listeners,established:connections}=reservedSocketObservation();
+  if(observedPhase==='vacant'&&selectOnlineCandidatePort({occupiedPorts:listeners.map(row=>row.port),ordinary:true,allowReserved:true})!==ORDINARY_RELEASE_RESERVED_PORT)fail('ordinary_release_reserved_slot_not_needed_or_occupied');
+  const nginxText=observedPhase==='routed'?undefined:run(nginx,['-T']);check();
+  if(factsTarget&&requireAdmission&&readOnlineRetentionHistory().headSha256!==s.retentionHeadSha256)fail('ordinary_release_reserved_slot_admission_identity');
+  assertOrdinaryReleaseReservedSlot({phase:observedPhase,listeners,connections,processes,nginxText,
+   ...(sample?{expected:{name:owner.name,pmId:row.pmId,pid:row.pid,cwd:owner.directory}}:{})});
+  if(!sample)return {worker};
+  if(sample.uid!==0||sample.parentPid!==daemon.pid||sample.cwd!==owner.directory||sample.executable!==process.execPath||
+      JSON.stringify(captureProcessFact(sample.pid))!==JSON.stringify(sample))fail('ordinary_release_reserved_slot_candidate_identity');
+  const birth={pid:sample.pid,pmId:row.pmId,startTicks:sample.startTicks,bootId:daemonPeer.bootId};
+  if(factsTarget&&s.applicationReservedSlotBirth!==undefined&&JSON.stringify(birth)!==JSON.stringify(s.applicationReservedSlotBirth))fail('ordinary_release_reserved_slot_candidate_birth_changed');
+  if(factsTarget){
+   const response=await request(`http://127.0.0.1:${ORDINARY_RELEASE_RESERVED_PORT}/api/app-web-version?release=${s.target}`);
+   assertOnlineCandidateVersion(await response.json(),s.target);check();
+   if(JSON.stringify(captureProcessFact(sample.pid))!==JSON.stringify(sample))fail('ordinary_release_reserved_slot_candidate_identity');
+  }
+  return {birth,worker};
+ });
+}
 async function finishApplicationRelease(s,heldLock){
  return observeApplicationFinalization(s.target,'finish',async mark=>{
  mark('finish-verify');
  if(s.lane!==APPLICATION_RELEASE_LANE||s.status!=='active')fail('application_release_finish_phase');
  verifyApplicationRelease(s,true);verifyCandidate(s);configUnchanged(s,true);
+ await verifyReservedForward(s,heldLock,{phase:'routed',requireAdmission:false});
  mark('finish-retention');await settleOnlineRetention(s,heldLock);
  mark('finish-baseline');await verifyBase(s);
  mark('finish-worker-cycles');
@@ -730,7 +818,7 @@ async function finishApplicationRelease(s,heldLock){
  while(Date.now()-started<160000){
   const current=pm().find(item=>item.name===worker.name);
   if(current?.pid!==worker.pid||current.pm2_env.restart_time!==worker.pm2_env.restart_time)fail('application_release_worker_changed');
-  cycle=reviewedChatApplicationSource()?readNaturalWorkerCycle(current,chatCycleAfter(s,certificate),2):readNaturalWorkerCycle(current,Date.parse(certificate.completedAt),2);if(cycle)break;
+  cycle=reviewedChatApplicationSource()?readNaturalWorkerCycle(current,chatCycleAfter(s,certificate),2):readNaturalWorkerCycle(current,Date.parse(certificate.completedAt),2,{strictConsecutive:usesReservedPort(s)});if(cycle)break;
   await new Promise(resolve=>setTimeout(resolve,5000));
  }
  if(!cycle)fail('application_release_worker_cycles_unconfirmed');
@@ -1001,10 +1089,17 @@ async function recoverStaticPermissions(s){
  assertCatalogStaticRecoveryState(s,JSON.parse(safeFile(activeFile)),target,baseline);
  s.staticPermissionRetry={toolRevision:tool.revision,audit,previousRollback:s.rolledBackAt,acceptedAt:new Date().toISOString()};save(s);
 }
+const reservedActivationLocks=new WeakMap();
+function selectStandardOnlineCandidatePort(sockets){
+ const port=[3103,3104,3105,3106,3107,3108,3109,3110].find(p=>!sockets.includes(`:${p} `));
+ return port;
+}
 async function activateCandidate(s){
  if(s.lane===APPLICATION_RELEASE_LANE){
   const authority=reviewedApplicationExecution(target,target);if(!authority)fail('application_release_review_required');assertReviewFresh(authority.review,authority.reviewedRevision??s.target);
-  verifyApplicationRelease(s,true);assertApplicationWorkerReady(pm());
+   verifyApplicationRelease(s,true);assertApplicationWorkerReady(pm());
+   if(s.port===3111&&(!s.applicationReservedSlotBirth||!s.applicationReservedSlotWorker))fail('ordinary_release_reserved_slot_candidate_birth_missing');
+   if(s.port===3111||s.oldPort===3111||s.processes?.some(row=>row.port===3111&&row.status==='online'))await verifyReservedForward(s,reservedActivationLocks.get(s),{phase:'private',requireAdmission:true});
   if(bookingResumeDependencies(`${s.directory}/node_modules`)!==s.applicationDependenciesSha256)fail('application_release_dependency_tree_changed');
  }
  if(s.lane===BOOKING_RELEASE_LANE){verifyBookingPublication(s,true);await verifyBookingDatabaseProof(s);readRuntimePerformanceSavedConfigs(s,true);if(bookingResumeDependencies(`${s.directory}/node_modules`)!==s.bookingDependenciesSha256)fail('booking_publication_dependency_tree_changed');}
@@ -1025,6 +1120,7 @@ async function activateCandidate(s){
   if(s.lane===APPLICATION_RELEASE_LANE&&(reviewedNavigationApplicationSource()??reviewedStartupApplicationSource()??reviewedChatApplicationSource()))atomic(activeFile,JSON.stringify({target:s.target,port:s.port,directory:s.directory,name:s.name}));
   for(const file of WEB_RELEASE_FILES)atomic(`${proxy}/${file}`,saved?saved.get(file).after:safeFile(`${operation}/after-${file}`));run(nginx,['-t']);run(nginx,['-s','reload']);
   let verified=false;for(let i=0;i<8;i++){try{s.checkedAssets=await smoke(s,true);verified=true;break;}catch(error){console.error(`online_public_probe_failed:${error.message}`);await new Promise(r=>setTimeout(r,1500));}}if(!verified)fail('public_verification_failed');
+  if(s.lane===APPLICATION_RELEASE_LANE&&(s.port===3111||s.oldPort===3111||s.processes?.some(row=>row.port===3111&&row.status==='online')))await verifyReservedForward(s,reservedActivationLocks.get(s),{phase:'routed',requireAdmission:false});
   await request('https://launch.faolla.com/login');await verifyBase(s);verifyCandidate(s);configUnchanged(s,true);run('pm2',['save']);
   s.status='active';s.activatedAt=new Date().toISOString();save(s);atomic(activeFile,JSON.stringify({target:s.target,port:s.port,directory:s.directory,name:s.name}));
  }catch(error){if(s.lane==='order-attention')restoreOrderAttentionConfigs(s);else restoreConfigs(s);throw error;}
@@ -1206,7 +1302,7 @@ export async function runRetainedNavigationUnderLock(lock,{recover=false}={}){
  }
  if(phase==='restored'){
   await verifyBase(s);configUnchanged(s);verifyCandidate(s);await smoke(s);
-  if(!recover)await activateCandidate(s);
+ if(!recover)await activateCandidate(s);
  }
  if(!recover||phase==='active'){
   try{const current=JSON.parse(safeFile(stateFile));await finishApplicationRelease(current,lock);return{actualTarget:target,proof:await observeApplicationRelease(target),replayed:false};}
@@ -1258,7 +1354,7 @@ export async function runRetainedStartupUnderLock(lock,{recover=false}={}){
  }
  if(phase==='restored'){
   await verifyBase(s);configUnchanged(s);verifyCandidate(s);await smoke(s);
-  if(!recover)await activateCandidate(s);
+ if(!recover)await activateCandidate(s);
  }
  if(!recover||phase==='active'){
   try{const current=JSON.parse(safeFile(stateFile));await finishApplicationRelease(current,lock);return{actualTarget:target,proof:await observeApplicationRelease(target),replayed:false};}
@@ -1291,7 +1387,7 @@ export async function runRetainedChatUnderLock(lock,{recover=false}={}){
  if(phase==='restored'){
   mark('preserved-baseline');
   await verifyBase(s);configUnchanged(s);verifyCandidate(s);await smoke(s);
-  if(!recover){mark('activate');await activateCandidate(s);mark('activated');}
+ if(!recover){mark('activate');await activateCandidate(s);mark('activated');}
  }
  if(!recover||phase==='active'){
   try{const current=JSON.parse(safeFile(stateFile));await finishApplicationRelease(current,lock);return{actualTarget:target,proof:await observeApplicationRelease(target),replayed:false};}
@@ -1348,6 +1444,7 @@ try{
   const legacy=JSON.parse(safeFile('/var/lib/faolla-web-presentation-release/state.json'));
   const old=previousActive??{...legacy,port:3102,name:'merchant-space-web-live'};
   if(old.target!==baseline||(!previousActive&&legacy.status!=='active'))fail('live_baseline_not_owned');
+  if(old.port===3111&&lane!==APPLICATION_RELEASE_LANE)fail('ordinary_release_reserved_slot_lane');
   const all=pm(),prior=all.find(p=>p.name===old.name);if(!prior||prior.pm2_env.pm_cwd!==old.directory)fail('live_process_mismatch');
   let applicationBaseline;
   if(lane===APPLICATION_RELEASE_LANE){
@@ -1476,14 +1573,32 @@ try{
   if(lane===GOOGLE_LOGIN_RELEASE_LANE)assertAttendanceBuildAdmission({meminfo:read('/proc/meminfo'),diskBytes:BigInt(disk.bavail)*BigInt(disk.bsize),swaps:read('/proc/swaps')});
   if(lane===LOGIN_RELEASE_LANE)assertAttendanceBuildAdmission({meminfo:read('/proc/meminfo'),diskBytes:BigInt(disk.bavail)*BigInt(disk.bsize),swaps:read('/proc/swaps')});
   if(lane===BACKUP_RELEASE_LANE)assertAttendanceBuildAdmission({meminfo:read('/proc/meminfo'),diskBytes:BigInt(disk.bavail)*BigInt(disk.bsize),swaps:read('/proc/swaps')});
-  const sockets=run('ss',['-ltnH']);const port=[3103,3104,3105,3106,3107,3108,3109,3110].find(p=>!sockets.includes(`:${p} `));if(!port)fail('no_candidate_port');
+  const sockets=run('ss',['-ltnH']);
+  const ordinary=lane===APPLICATION_RELEASE_LANE;
+  let port=selectStandardOnlineCandidatePort(sockets),applicationReservedSlot;
+  if(!port){
+   // The original candidate pool is always tried first. No reserved slot for
+   // historical scoped/bridge releases or unreviewed sources, even with a file.
+   if(!ordinary||cardBridge||requestedAction!=='stage-application')fail('no_candidate_port');
+   const controller=assertApplicationExecutionSource().revision;
+   if(controller!==target)fail('ordinary_release_reserved_slot_admission_identity');
+   const {retentionHeadSha256}=snapshotOnlineRetention(all,target,old.name);
+   const admissionLocation=`${root}/reserved-slot-admissions/${target}.json`;
+   if(!existsSync(admissionLocation))fail('no_candidate_port');
+   applicationReservedSlot=readReservedAdmission({target,baseline,controller,retentionHeadSha256});
+   port=selectOnlineCandidatePort({occupiedPorts:STANDARD_ONLINE_CANDIDATE_PORTS.filter(port=>sockets.includes(`:${port} `)),ordinary,allowReserved:true});
+  }
+  if(!port)fail('no_candidate_port');
   const bookingRollbackBuild=bookingReviewedStage?await prepareBookingHandoffRollback({lock:heldLock,toolRevision:bookingReviewedStage.toolRevision,primaryPort:port}):null;
   if(bookingRollbackBuild){const freshDisk=statfsSync('/www');assertAttendanceBuildAdmission({meminfo:read('/proc/meminfo'),diskBytes:BigInt(freshDisk.bavail)*BigInt(freshDisk.bsize),swaps:read('/proc/swaps')});}
+  const s={target,baseline,oldPort:old.port,oldDirectory:old.directory,oldName:old.name,previousActive,port,lane,name:`merchant-space-online-${target.slice(0,12)}`,directory:`${app}.web-releases/${target.slice(0,12)}-online`,baseDirectory:realpathSync(`${app}.current`),...snapshotOnlineRetention(all,target,old.name),...(applicationReservedSlot?{applicationReservedSlot}:{}),configs:{},maintenanceHash:hash(safeFile('/var/lib/faolla-maintenance/merchant-space/state.json')),markerHash:hash(safeFile(marker)),status:'preparing',startedAt:new Date().toISOString()};
+  if(ordinary&&(port===3111||old.port===3111||s.processes?.some(row=>row.port===3111&&row.status==='online'))){
+   const evidence=await verifyReservedForward(s,heldLock,{phase:'vacant',requireAdmission:true});
+   if(port===3111)s.applicationReservedSlotWorker=evidence.worker;
+  }
   privateDirectory(operation);
-  const s={target,baseline,oldPort:old.port,oldDirectory:old.directory,oldName:old.name,previousActive,port,name:`merchant-space-online-${target.slice(0,12)}`,directory:`${app}.web-releases/${target.slice(0,12)}-online`,baseDirectory:realpathSync(`${app}.current`),...snapshotOnlineRetention(all,target,old.name),configs:{},maintenanceHash:hash(safeFile('/var/lib/faolla-maintenance/merchant-space/state.json')),markerHash:hash(safeFile(marker)),status:'preparing',startedAt:new Date().toISOString()};
   await verifyBase(s);
-  for(const file of WEB_RELEASE_FILES){const before=safeFile(`${proxy}/${file}`),after=onlineProxy(before,s.oldPort,port,target);s.configs[file]={oldHash:hash(before),newHash:hash(after)};writeFileSync(`${operation}/before-${file}`,before,{mode:0o600,flag:'wx'});writeFileSync(`${operation}/after-${file}`,after,{mode:0o600,flag:'wx'});}
-  s.lane=lane;
+  for(const file of WEB_RELEASE_FILES){const before=safeFile(`${proxy}/${file}`),after=ordinary&&(port===3111||s.oldPort===3111)?ordinaryReservedOnlineProxy(before,s.oldPort,port,target):onlineProxy(before,s.oldPort,port,target);s.configs[file]={oldHash:hash(before),newHash:hash(after)};writeFileSync(`${operation}/before-${file}`,before,{mode:0o600,flag:'wx'});writeFileSync(`${operation}/after-${file}`,after,{mode:0o600,flag:'wx'});}
   if(lane===APPLICATION_RELEASE_LANE)Object.assign(s,applicationBaseline);
   if(bookingReviewedStage){if(lane!==BOOKING_RELEASE_LANE)fail('booking_handoff_wrong_lane');s.bookingReviewedStage=bookingReviewedStage;}
   if(bookingRollbackBuild)s.bookingRollbackBuild=bookingRollbackBuild;
@@ -1653,11 +1768,14 @@ try{
   if(lane===APPLICATION_RELEASE_LANE){s.applicationBuildProofSha256=hash(safeFile(`${operation}/attendance-build-proof.json`));save(s);verifyApplicationRelease(s,true);if(bookingResumeDependencies(`${s.directory}/node_modules`)!==s.applicationDependenciesSha256)fail('application_release_dependency_tree_changed');}
   verifyRuntimePerformanceSource(s);
   verifyCustomerCodeCandidateSettings(s);
+  if(port===3111)await verifyReservedForward(s,heldLock,{phase:'vacant',requireAdmission:true});
   run('pm2',['start',`${s.directory}/node_modules/next/dist/bin/next`,'--name',s.name,'--cwd',s.directory,'--interpreter',process.execPath,'--','start','-H','127.0.0.1','-p',String(port)],{env});
   let ready=false;for(let i=0;i<25;i++){try{await smoke(s);ready=true;break;}catch{}await new Promise(r=>setTimeout(r,1000));}if(!ready)fail('candidate_not_ready');
+  if(port===3111)s.applicationReservedSlotBirth=(await verifyReservedForward(s,heldLock,{phase:'private',requireAdmission:true})).birth;
   verifyCandidate(s);s.status=onlineReleaseStageStatus(lane);save(s);
  }else{
   const s=JSON.parse(safeFile(stateFile));
+  if(action==='activate'&&s.lane===APPLICATION_RELEASE_LANE&&(s.port===3111||s.oldPort===3111||s.processes?.some(row=>row.port===3111&&row.status==='online')))reservedActivationLocks.set(s,heldLock);
   if(action==='finish-application'){
    await finishApplicationRelease(s,heldLock);
    console.log(JSON.stringify({status:'completed',target:s.target,port:s.port,directory:s.directory}));return;
@@ -1678,6 +1796,12 @@ try{
    if(!existsSync(`${s.directory}/.next/BUILD_ID`))fail('resume_build_missing');
    if(target===CONTACT_WECHAT_STAGED_REPAIR.target)assertContactWechatStagedRepairCandidate({target,phase:'preparing'});
    run('node',['scripts/check-admin-bundle-budget.mjs'],{cwd:s.directory});
+   if(s.port===3111){
+    // Unknown PM2 launch identity is not repaired by adopting whatever is now
+    // on port 3111. The ordinary no-write recovery still keeps the baseline.
+    if(!s.applicationReservedSlotBirth)fail('ordinary_release_reserved_slot_candidate_birth_missing');
+    await verifyReservedForward(s,heldLock,{phase:'private',requireAdmission:true});
+   }
    configUnchanged(s);verifyCandidate(s);await smoke(s);
    if(target===CONTACT_WECHAT_STAGED_REPAIR.target)assertContactWechatStagedRepairCandidate({target,phase:'preparing'});
    s.status=onlineReleaseStageStatus(s.lane);save(s);
