@@ -13,6 +13,7 @@ import {observeBookingCompatibilityContinuation} from './booking-compatibility-t
 import {observeBookingRegistryContinuation} from './booking-registry-tool.mjs';
 import {assertBookingRollbackToolPreparation} from './booking-handoff-retention.mjs';
 import {readOnlineRetentionHistory} from './online-release-retention.mjs';
+import {readTemplate270ClosureReceipt,TEMPLATE270_TARGET} from './ordinary-unpublished-template-closure-reader.mjs';
 import {ATTENDANCE_STAGED_REPAIR,assertAttendanceStagedRepairReceipt} from './attendance-staged-tool-repair-policy.mjs';
 import {CONTACT_WECHAT_STAGED_REPAIR,assertContactWechatStagedRepairReceipt} from './contact-wechat-staged-tool-repair-policy.mjs';
 import {LOGIN_UNBUILT_REPAIR,assertLoginUnbuiltRepairReceipt} from './merchant-login-unbuilt-repair-policy.mjs';
@@ -24,6 +25,7 @@ import {assertOnlineToolOwnedPath,runOnlineToolGit,readUnpublishedBuildEnvironme
   assertUnpublishedCandidateTerminationReceipt,assertUnpublishedBuildEnvironmentTerminationReceipt} from './prepare-online-release-tool.mjs';
 const APP='/www/wwwroot/merchant-space';
 const MAINTENANCE='/var/lib/faolla-maintenance/merchant-space',RELEASE_ROOT='/var/lib/faolla-online-release';
+const ORDINARY_HISTORY=Symbol('ordinary-booking-compatible-history');
 const SHA=/^[a-f0-9]{40}$/;
 const fail=code=>{throw Error('online_tool_'+code);};
 const sha256=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -67,7 +69,7 @@ function validateBookingRollbackTerminal({stateText,directory,state,checkPath}){
     fs.readFileSync(source+'/.next/BUILD_ID','utf8').trim()!==proof.buildId)fail('booking_terminal_build_changed');
 }
 
-function bookingHandoffPendingBody({maintenance = MAINTENANCE, releaseRoot = RELEASE_ROOT, fixedStagedRepairReceipt, fixedContactWechatStagedRepairReceipt, fixedLoginUnbuiltRepairReceipt} = {}, checkPath = assertOnlineToolOwnedPath, builtPair) {
+function bookingHandoffPendingBody({maintenance = MAINTENANCE, releaseRoot = RELEASE_ROOT, fixedStagedRepairReceipt, fixedContactWechatStagedRepairReceipt, fixedLoginUnbuiltRepairReceipt} = {}, checkPath = assertOnlineToolOwnedPath, builtPair, ordinaryHistory) {
   // This is not a CLI skip option. Only the separately reviewed, locked repair
   // entrypoint supplies a complete receipt for its single fixed built/unbuilt case.
   if (fixedStagedRepairReceipt !== undefined) assertAttendanceStagedRepairReceipt(fixedStagedRepairReceipt);
@@ -90,6 +92,18 @@ function bookingHandoffPendingBody({maintenance = MAINTENANCE, releaseRoot = REL
     const state = path.join(directory, 'state.json'); checkPath(state, 'file');
     const stateText = fs.readFileSync(state, 'utf8'), value = JSON.parse(stateText);
     if (value.target !== name) fail('release_pending');
+    // BEGIN exact ordinary history classifications; legacy callers do not present this sentinel.
+    if (ordinaryHistory === ORDINARY_HISTORY) {
+      if (name === APPLICATION) {
+        verifyCertifiedBookingRollbackTerminal(stateText);
+        continue;
+      }
+      if (name === TEMPLATE270_TARGET) {
+        if (value.status !== 'preparing' || directory !== path.join(RELEASE_ROOT, TEMPLATE270_TARGET) || readTemplate270ClosureReceipt() !== true) fail('release_pending');
+        continue;
+      }
+    }
+    // END exact ordinary history classifications.
     if (['active', 'rolled-back'].includes(value.status)) continue;
     // BEGIN exact already-built booking smoke repair; normal callers have no pair.
     if (builtPair && Object.hasOwn(builtPair.preserved, name)) {
@@ -233,4 +247,26 @@ export async function assertReviewedRecoveredBookingNoPending(toolRevision){
     if(sha256(privateRead(RELEASE_ROOT+'/'+target+'/state.json'))!==digest)fail('release_pending');pair.preserved[target]={stateSha256:digest};
   }
   return bookingHandoffPendingBody({},assertOnlineToolOwnedPath,pair);
+}
+
+// Read-only semantic classifier for the existing certified rollback entry.
+// It issues no release authority. Ordinary callers must hold their own real
+// preparation or publication locks across the complete registry scan.
+const CERTIFIED_BOOKING_ROLLBACK_STATE_SHA256='12a7590d9de39d10179d0b60d3730c0451c5ad9e2b9a6d22044a77fe0861be3d';
+export function verifyCertifiedBookingRollbackTerminal(stateText){
+  if(arguments.length!==1||typeof stateText!=='string'||sha256(stateText)!==CERTIFIED_BOOKING_ROLLBACK_STATE_SHA256)fail('release_pending');
+  const value=JSON.parse(stateText);
+  if(value.target!==APPLICATION||value.status!=='booking-rollback-ready')fail('release_pending');
+  const directory=path.join(RELEASE_ROOT,APPLICATION);
+  validateBookingRollbackTerminal({stateText,directory,state:path.join(directory,'state.json'),checkPath:assertOnlineToolOwnedPath});
+  return true;
+}
+
+export function assertOrdinaryBookingCompatibleHistory(){
+  if(arguments.length!==0)fail('booking_unexpected_pending_argument');
+  const file=new URL('./prepare-online-release-tool.mjs',import.meta.url);
+  assertOnlineToolOwnedPath(fileURLToPath(file),'file');
+  assertBookingBasePendingGuardSource(fs.readFileSync(file,'utf8'));
+  bookingHandoffPendingBody({},assertOnlineToolOwnedPath,undefined,ORDINARY_HISTORY);
+  return true;
 }
