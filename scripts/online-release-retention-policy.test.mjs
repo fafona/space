@@ -5,6 +5,8 @@ import {readFileSync} from 'node:fs';
 import {normalizeRetirementProcess} from './online-release-retirement.mjs';
 import {ROLLING_BASE_NAMES} from './online-release-rolling-policy.mjs';
 import {WEB_RELEASE_FILES} from './web-presentation-release-policy.mjs';
+import {APPLICATION_RELEASE_LANE} from './application-release-policy.mjs';
+import {ORDINARY_RELEASE_RESERVED_PORT} from './online-release-ordinary-slot-policy.mjs';
 import {ONLINE_RETENTION_POLICY as policy, createOnlineRetentionHistory, retentionHash, retentionCanonicalText,
   assertOnlineRetentionHistory, assertOnlineRetentionCertificate, assertOnlineRetentionPlan,
   assertOnlineRetentionCompletion, inspectOnlineRetentionWindow, assertOnlineRetentionRollback} from './online-release-retention-policy.mjs';
@@ -71,6 +73,7 @@ function certificate(before) {
   return {version: 2, policy, status: 'completed', ...Object.fromEntries(['kind', 'toolRevision', 'sequence', 'previousSha256',
     'legacySha256', 'rollingHeadSha256', 'rollingHistorySha256', 'active', 'rollback', 'victim'].map(k => [k, clone(before[k])])),
     ...(before.rollbackProof !== undefined ? {rollbackProof: clone(before.rollbackProof)} : {}),
+    ...(before.applicationRelease !== undefined ? {applicationRelease: clone(before.applicationRelease)} : {}),
     stoppedProcess: before.victim ? result.processes.find(p => p.name === before.victim.process.name) : null,
     processes: result.processes, beforeSha256: digest(retentionCanonicalText(before)), afterSha256: digest(retentionCanonicalText(result)),
     preparedSha256: hash('b'), recoverySha256: hash('c'), completedAt: now};
@@ -269,6 +272,47 @@ function installState(before) {
   const proof = before.releaseProofs.find(p => p.target === before.active.target);
   proof.state = clone(before.activeState); proof.stateText = JSON.stringify(proof.state); proof.stateSha256 = digest(proof.stateText);
 }
+test('ordinary reserved slot provenance survives the full retained active, rollback and old standby lifecycle', () => {
+  const f = initialized(), reserved = ORDINARY_RELEASE_RESERVED_PORT;
+  const p = normalizeRetirementProcess(raw(sha('f'), reserved, 5)), active = makeAnchor(p, sha('f'));
+  const current = [...f.current, p];
+  const snap = snapshotOnlineRetentionPublication({history: f.history, actualActive: activeFile(f.active), current: f.current, releaseTarget: active.target});
+  const stage = {...releaseState(active, f.active), ...snap, lane: APPLICATION_RELEASE_LANE, status: 'preparing'};
+  const input = {history: f.history, state: stage, actualActive: activeFile(f.active), current};
+  assert.equal(assertOnlineRetentionPublication(input).candidatePresent, true);
+  assert.throws(() => assertOnlineRetentionPublication({...input, state: {...stage, lane: 'attendance'}}), /publication_state_invalid/);
+  assert.throws(() => assertOnlineRetentionPublication({...input, state: {...stage, port: reserved + 1}}), /publication_state_invalid/);
+
+  const initial = observation(fixture().history, 'initialize', current, active, f.active);
+  assert.throws(() => assertOnlineRetentionPlan(initial, fixture().history), /reserved_slot_origin/);
+  const birth = observation(f.history, 'converge', current, active, f.active);
+  assert.throws(() => assertOnlineRetentionPlan(birth, f.history), /reserved_slot_origin/);
+  assert.throws(() => assertOnlineRetentionCertificate(certificate(birth)), /reserved_slot_origin/);
+  birth.applicationRelease = {kind: APPLICATION_RELEASE_LANE, baseline: f.active.target, target: active.target, manifestSha256: hash('e')};
+  birth.activeState = {...birth.activeState, lane: APPLICATION_RELEASE_LANE, applicationManifestSha256: hash('0')};
+  installState(birth);
+  assert.throws(() => assertOnlineRetentionPlan(birth, f.history), /reserved_slot_origin/);
+  birth.activeState.applicationManifestSha256 = birth.applicationRelease.manifestSha256;
+  installState(birth);
+  const h = extend(f.history, birth);
+  assert.equal(assertOnlineRetentionPublication({...input, history: h, state: {...stage, status: 'active'}, actualActive: activeFile(active)}).phase, 'published');
+  assertOnlineRetentionRollback({history: h, actualActive: activeFile(active), destinationTarget: f.active.target, current});
+  assert.throws(() => assertOnlineRetentionPlan(observation(h, 'retire', current, active, f.active, active.target), h), /protected_victim|release_proofs_invalid/);
+
+  const next = normalizeRetirementProcess(raw(sha('7'), 3105, 6)), nextActive = makeAnchor(next, sha('7'));
+  const nextCurrent = [...current, next], forward = observation(h, 'converge', nextCurrent, nextActive, active);
+  const hh = extend(h, forward);
+  assertOnlineRetentionRollback({history: hh, actualActive: activeFile(nextActive), destinationTarget: active.target, current: nextCurrent});
+  assert.equal(inspectOnlineRetentionWindow({history: hh, actualActive: activeFile(nextActive), current: nextCurrent}).stableRollback.port, reserved);
+  assert.throws(() => assertOnlineRetentionPlan(observation(hh, 'retire', nextCurrent, nextActive, active, active.target), hh), /protected_victim|release_proofs_invalid/);
+
+  const later = normalizeRetirementProcess(raw(sha('8'), 3106, 8)), laterActive = makeAnchor(later, sha('8'));
+  const laterCurrent = [...nextCurrent, later], laterHistory = extend(hh, observation(hh, 'converge', laterCurrent, laterActive, nextActive));
+  const retired = observation(laterHistory, 'retire', laterCurrent, laterActive, nextActive, active.target);
+  const end = extend(laterHistory, retired);
+  assert.equal(end.entries.at(-1).stoppedProcess.port, reserved);
+  assert.deepEqual(end.entries.slice(0, -1), laterHistory.entries);
+});
 test('snapshot, private candidate, public success and housekeeping failure retain exact ownership without rolling back service', () => {
   const f = publicationFixture();
   const input = {history: f.history, state: {...f.publication, status: 'preparing'}, actualActive: activeFile(f.active), current: f.current};

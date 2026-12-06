@@ -19,6 +19,7 @@ import {activeBookingWorkerObservation,waitForActiveBookingWorkerSettlement} fro
 import {bookingReadyWorkerConfiguration,assertBookingReadyWorkerRawTransition} from './booking-ready-worker.mjs';
 import {bookingLegacyRpcExpected} from './booking-handoff-legacy.mjs';
 import {assertBookingAtomicWorkerEnvironment,assertBookingAtomicWorkerGate} from './booking-atomic-worker.mjs';
+import {ordinarySlotConsecutiveWorkerCycles} from './application-release-slot-worker.mjs';
 import {captureTrustedPython,verifyTrustedPython} from './production-maintenance-trusted-python.mjs';
 import {capturePm2DumpTarget,persistPm2Dump,verifyPm2Dump,inspectPm2Registry} from './production-maintenance-pm2-adapter.mjs';
 import {observeBookingReadyApplication} from './booking-ready-backup.mjs';
@@ -120,12 +121,18 @@ async function publishWorker(ordinary){
   }catch(error){try{seal(directory,'unconfirmed.json',{kind:'booking-worker-release-unconfirmed',phase,mutationPossible,certificateCommitted:!!committed,errorSha256:sha256(String(error?.message)),automaticRetryAllowed:false,websiteNotRolledBack:true,mailEnabled:false,at:new Date().toISOString()});}catch{}if(mutationPossible){console.error(canonicalJson({kind:'booking-worker-release-unconfirmed',phase,evidenceRetained:true,automaticRetryAllowed:false,websiteUnchanged:true}));process.exit(1);}throw error;}
  })));
 }
-export function readNaturalWorkerCycle(worker,afterMs,minimumCompleted=1){
+export function readNaturalWorkerCycle(worker,afterMs,minimumCompleted=1,{strictConsecutive=false}={}){
  need([1,2].includes(minimumCompleted),'evidence_invalid');
  const file=worker.pm2_env.pm_out_log_path;need(typeof file==='string'&&file.startsWith('/root/.pm2/logs/')&&file.endsWith('.log'),'owned_resource_changed');const st=ownedReleasePath(file);need(st.size<=64*1024**2,'evidence_invalid');const fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);let text;
  try{const opened=fs.fstatSync(fd);same([opened.dev,opened.ino,opened.uid,opened.nlink],[st.dev,st.ino,0,1]);const bytes=Buffer.alloc(Math.min(st.size,262144)),n=fs.readSync(fd,bytes,0,bytes.length,Math.max(0,st.size-bytes.length));text=bytes.subarray(0,n).toString('utf8');}finally{fs.closeSync(fd);}
  const rows=[];for(const line of text.split(/\r?\n/)){let row;try{row=JSON.parse(line);}catch{continue;}const at=Date.parse(row?.at);if(row?.kind==='booking-atomic-worker'&&Number.isFinite(at)&&at>=afterMs&&at<=Date.now()&&new Date(at).toISOString()===row.at)rows.push(row);}
- need(!rows.some(row=>row.status==='unconfirmed'),'operation_unconfirmed');const completed=rows.filter(row=>row.status==='completed'),last=completed.at(-1);if(!last||new Set(completed.map(row=>row.at)).size<minimumCompleted)return null;
+ need(!rows.some(row=>row.status==='unconfirmed'),'operation_unconfirmed');
+ if(strictConsecutive){
+  need(minimumCompleted===2,'evidence_invalid');
+  const result=ordinarySlotConsecutiveWorkerCycles(rows);
+  return result?{...result,status:'completed',observedScheduledCycle:true,tickDispatchedByAuditor:false}:null;
+ }
+ const completed=rows.filter(row=>row.status==='completed'),last=completed.at(-1);if(!last||new Set(completed.map(row=>row.at)).size<minimumCompleted)return null;
  if(minimumCompleted===2&&Date.parse(last.at)-Date.parse(completed[0].at)<60000)return null;
  return{status:'completed',at:last.at,observedScheduledCycle:true,tickDispatchedByAuditor:false,...(minimumCompleted===2?{completedCyclesObserved:completed.length,firstCompletedAt:completed[0].at}:{})};
 }

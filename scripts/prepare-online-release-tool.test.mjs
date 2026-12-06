@@ -51,6 +51,9 @@ test('bootstrap has four byte-verified builtin-only policy dependencies before v
   assert.ok(TOOL_REQUIRED_FILES.includes('scripts/contact-wechat-staged-tool-repair-policy.mjs'));
   assert.ok(TOOL_REQUIRED_FILES.includes('scripts/merchant-login-unbuilt-repair-policy.mjs'));
   assert.ok(TOOL_REQUIRED_FILES.includes('scripts/google-transition-unbuilt-close-policy.mjs'));
+  assert.ok(TOOL_REQUIRED_FILES.includes('scripts/online-release-ordinary-slot-policy.mjs'));
+  assert.ok(TOOL_REQUIRED_FILES.includes('scripts/online-release-reserved-slot-publication-policy.mjs'));
+  assert.ok(TOOL_REQUIRED_FILES.includes('scripts/application-release-slot-worker.mjs'));
   assert.match(source, /for \(const policyName of \[STAGED_REPAIR_POLICY, CONTACT_STAGED_REPAIR_POLICY, LOGIN_UNBUILT_REPAIR_POLICY, GOOGLE_UNBUILT_CLOSE_POLICY\]\)/);
   assert.match(source, /policyBytes\.equals\(Buffer\.from\(git\(plan\.app, \['show', `\$\{plan\.target\}:\$\{policyName\}`\]\)\)\)/);
   const ordinaryCli = source.slice(source.indexOf('export function prepareOnlineReleaseToolMain'));

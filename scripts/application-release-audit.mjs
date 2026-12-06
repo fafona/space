@@ -23,7 +23,12 @@ import {assertBookingAtomicWorkerGate,assertBookingAtomicWorkerEnvironment} from
 import {assertBookingWorkerExecutionRevision} from './release-toolchain-worker-release-contract.mjs';
 import {readNaturalWorkerCycle} from './release-toolchain-worker-release-host.mjs';
 import {proveRecoveryTargets} from './release-toolchain-recovery-probe.mjs';
-import {bookingHostRead} from './booking-handoff-host-io.mjs';
+import {bookingHostRead,bookingHostRun} from './booking-handoff-host-io.mjs';
+import {assertApplicationSlotWorkerReady} from './application-release-slot-worker.mjs';
+import {ORDINARY_RELEASE_RESERVED_PORT} from './online-release-ordinary-slot-policy.mjs';
+import {assertOrdinaryReleaseReservedSlot} from './online-release-reserved-slot-publication-policy.mjs';
+import {parseRetirementSockets} from './online-release-retirement.mjs';
+import {captureProcessFact} from './check-production-runtime-supervision.mjs';
 import {WEB_RELEASE_PROXY,WEB_RELEASE_FILES} from './web-presentation-release-policy.mjs';
 const ROOT='/var/lib/faolla-online-release',REPOSITORY='/www/wwwroot/merchant-space';
 const need=(value,reason)=>{if(!value)throw Error('application_release_audit_'+reason);};
@@ -76,6 +81,23 @@ export async function observeApplicationRelease(target,{requireCompletion=true}=
   need(digest(bookingHostRead(gateFile))===verifierContext.gateSha256,'worker_gate');
   const workerSource=inspectPinnedExecutionSource({revision:workerCertificate.toolRevision,directory:'/var/lib/faolla-online-code/'+workerCertificate.toolRevision});
   need(workerSource.inventorySha256===(verifierContext.inventorySha256??verifierContext.sourceInventorySha256),'worker_source');
+  const reserved=[window.active.port,window.stableRollback.port].includes(ORDINARY_RELEASE_RESERVED_PORT);
+  if(reserved)assertApplicationSlotWorkerReady({certificate:workerCertificate,worker,revision:target,
+   readInstalled:file=>bookingHostRead('/var/lib/faolla-online-code/'+workerCertificate.toolRevision+'/'+file,{privateMode:false,binary:true}),
+   readReviewed:file=>sourceGit(REPOSITORY,['show',target+':'+file])});
+  const reservedRelease=[window.active,window.stableRollback].find(row=>row.port===ORDINARY_RELEASE_RESERVED_PORT);
+  const reservedProcess=reservedRelease&&current.find(row=>row.name===reservedRelease.name);
+  const checkReserved=()=>{
+   if(!reserved)return;
+   need(reservedProcess?.pid>0&&reservedProcess.status==='online','reserved_process');
+   const fact=captureProcessFact(reservedProcess.pid);
+   need(fact.uid===0&&fact.parentPid===snapshot.daemon.pid&&fact.cwd===reservedRelease.directory&&fact.executable==='/usr/bin/node','reserved_process_identity');
+   const {listeners,established}=parseRetirementSockets(bookingHostRun('ss',['-ltnpH']),bookingHostRun('ss',['-tnpH']));
+   assertOrdinaryReleaseReservedSlot({phase:'routed',listeners,connections:established,processes:current,
+    expected:{name:reservedProcess.name,pid:reservedProcess.pid,pmId:reservedProcess.pmId,cwd:reservedRelease.directory}});
+   return fact.startTicks;
+  };
+  const reservedBirth=checkReserved();
   mark('audit-routing');for(const file of WEB_RELEASE_FILES)need(digest(bookingHostRead(WEB_RELEASE_PROXY+'/'+file,{privateMode:false}))===state.configs[file]?.newHash,'routing');
   mark('audit-persistence');
   const dump=read('/root/.pm2/dump.pm2');assertOnlineRetentionPersistedProcesses(snapshot.rows,dump,{processes:current.slice().sort((a,b)=>a.pmId-b.pmId)});
@@ -85,17 +107,20 @@ export async function observeApplicationRelease(target,{requireCompletion=true}=
    verify();same(read(ROOT+'/active.json'),active,'active_changed');
    same(collectFormalBookingPm2Registry().rows.map(normalizeRetirementProcess),current,'processes_changed');
    need(fs.readFileSync('/proc/'+worker.pid+'/stat','utf8').split(')').slice(1).join(')').trim().split(/\s+/)[19]===identity,'worker_replaced');
+   if(reserved)need(checkReserved()===reservedBirth,'reserved_process_changed');
   };
   const verifyUnchanged=()=>{historyObservation.verify();verifyRuntime();};
   mark('audit-public-probe');const publicProof=await proveRecoveryTargets({origins:['https://faolla.com','https://launch.faolla.com'],target,operationId:randomUUID(),verify:verifyUnchanged,deadlineAtMs:Date.now()+30000});
   mark('audit-worker-cycles');
-  const cycle=reviewedChatApplicationSource()?readNaturalWorkerCycle(worker,chatCycleAfter(state,certificate),2):readNaturalWorkerCycle(worker,Date.parse(certificate.completedAt),2);
+  const cycle=reviewedChatApplicationSource()?readNaturalWorkerCycle(worker,chatCycleAfter(state,certificate),2):readNaturalWorkerCycle(worker,Date.parse(certificate.completedAt),2,{strictConsecutive:reserved});
   need(cycle,'worker_cycles_pending');verifyUnchanged();
   if(requireCompletion)need(state.applicationCompletion.workerPid===worker.pid,'completion_worker');
   mark('audit-history-final');historyObservation.finish();verifyRuntime();
+  const reservedSlot=state.port===ORDINARY_RELEASE_RESERVED_PORT?{port:state.port,rollbackPort:window.stableRollback.port,rollbackTarget:window.stableRollback.target}:undefined;
   return{kind:'ordinary-application-release-readonly-verified',target,baseline:state.baseline,certificateSha256:history.headSha256,
    manifestSha256:proof.manifestSha256,workerPid:worker.pid,naturalCycle:cycle,publicProof,savedProcessConfigurationVerified:true,
-   rollbackRetained:true,otherProcessesUnchanged:true,businessDataWrittenByAudit:false,mailEnabled:false,recordedSchema,at:new Date().toISOString()};
+   rollbackRetained:true,otherProcessesUnchanged:true,businessDataWrittenByAudit:false,mailEnabled:false,recordedSchema,
+   ...(reservedSlot?{reservedSlot}:{}),at:new Date().toISOString()};
  });
  },{emit:reviewedChatApplicationSource()?value=>console.error(JSON.stringify(value)):undefined});
 }

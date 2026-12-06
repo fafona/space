@@ -1,0 +1,75 @@
+name: Ordinary Release Slot Isolation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/ordinary-release-slot-isolated.yml'
+      - '.github/scripts/install-ci-packages.sh'
+      - 'package-lock.json'
+      - 'scripts/online-release-*'
+      - 'scripts/online-traffic-release*'
+      - 'scripts/application-release-*'
+      - 'scripts/booking-atomic-worker.mjs'
+      - 'scripts/release-toolchain-ordinary-slot-*'
+      - 'scripts/test-support/application-release-retention-fixture.mjs'
+      - 'scripts/test-support/booking-handoff-retention-fixture.mjs'
+
+permissions:
+  contents: read
+
+jobs:
+  reserved-slot:
+    name: Real isolated 3111 traffic and booking gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 20.20.1
+      - name: Prepare disposable runtime dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${GITHUB_ACTIONS:?}:${RUNNER_ENVIRONMENT:?}:${RUNNER_OS:?}" = true:github-hosted:Linux
+          test "$(node --version)" = v20.20.1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          npm ci --ignore-scripts --no-audit --no-fund
+          bash .github/scripts/install-ci-packages.sh nginx
+          test -x /usr/bin/ss && test -x /usr/sbin/ip && test -x /usr/bin/unshare
+          temp="$(cd -- "$RUNNER_TEMP" && pwd -P)"
+          packages="$(mktemp -d "$temp/ordinary-slot-packages.XXXXXXXX")"
+          npm install --prefix "$packages" --registry=https://registry.npmjs.org --ignore-scripts --no-audit --no-fund pm2@6.0.14
+          printf 'FAOLLA_SLOT_PACKAGES=%s\n' "$packages" >> "$GITHUB_ENV"
+      - name: Rehearse loopback traffic, recovery, and two booking cycles
+        shell: bash
+        run: |
+          set -euo pipefail
+          workspace="$(cd -- "$GITHUB_WORKSPACE" && pwd -P)"
+          temp="$(cd -- "$RUNNER_TEMP" && pwd -P)"
+          pinned_node="$(readlink -f -- "$(command -v node)")"
+          outer_netns="$(readlink -- /proc/self/ns/net)"
+          sudo -n /usr/bin/unshare --net --pid --fork --mount-proc --kill-child=SIGKILL \
+            /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8 LC_ALL=C.UTF-8 \
+            GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" RUNNER_OS="$RUNNER_OS" \
+            GITHUB_WORKSPACE="$workspace" RUNNER_TEMP="$temp" FAOLLA_SLOT_PACKAGES="$FAOLLA_SLOT_PACKAGES" \
+            FAOLLA_SLOT_OUTER_NETNS="$outer_netns" /bin/bash -euc '
+              /usr/sbin/ip link set dev lo up
+              cd -- "$GITHUB_WORKSPACE"
+              exec "$1" "$GITHUB_WORKSPACE/scripts/release-toolchain-ordinary-slot-native.mjs"
+            ' -- "$pinned_node" 2>&1 | tee "$temp/ordinary-release-slot-isolated.jsonl"
+      - name: Preserve verified isolated records and sanitized outcomes
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ordinary-release-slot-isolated
+          path: |
+            ${{ runner.temp }}/ordinary-release-slot-isolated.jsonl
+            ${{ runner.temp }}/ordinary-release-slot-publication.json
+            ${{ runner.temp }}/ordinary-release-slot-recovery.json
+            ${{ runner.temp }}/ordinary-release-slot-retention-certificate.json
+          if-no-files-found: warn
+          retention-days: 7

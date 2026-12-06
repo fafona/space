@@ -61,10 +61,16 @@ test('real host adapter requires both held locks and reviewed exact source; it h
 });
 test('actual stage wiring builds rollback first, then freshly checks the primary build reserve; ordinary lanes never enter it',async()=>{
   const source=readFileSync(new URL('./online-traffic-release.mjs',import.meta.url),'utf8');
-  const start=source.indexOf('  const bookingRollbackBuild=bookingReviewedStage?'),end=source.indexOf('  privateDirectory(operation);',start);
-  assert.ok(start>0&&end>start);assert.ok(source.indexOf('const bookingReviewedStage=requestedAction===')<start);
-  assert.ok(source.indexOf("save(s);run('git',['worktree','add'",start)>end);
-  const body=source.slice(start,end),token={synthetic:'lock'};
+  const start=source.indexOf('  const bookingRollbackBuild=bookingReviewedStage?');
+  const state=source.indexOf('  const s={target,baseline,oldPort:',start);
+  const reserve=source.indexOf("const evidence=await verifyReservedForward(s,heldLock,{phase:'vacant',requireAdmission:true});",state);
+  const directory=source.indexOf('  privateDirectory(operation);',state);
+  const worktree=source.indexOf("save(s);run('git',['worktree','add'",start);
+  assert.ok(start>0&&start<state&&state<reserve&&reserve<directory&&directory<worktree);
+  assert.ok(source.indexOf('const bookingReviewedStage=requestedAction===')<start);
+  // Compile only the unchanged rollback build/reserve steps; candidate state
+  // and its reserved-slot guard have a separate set of controller bindings.
+  const body=source.slice(start,state),token={synthetic:'lock'};
   for(const mode of ['normal','reviewed','low-memory','failed-build']){
     const events=[];
     const result=runInNewContext('(async()=>{'+body+'return bookingRollbackBuild;})()',{
@@ -77,5 +83,32 @@ test('actual stage wiring builds rollback first, then freshly checks the primary
     else if(mode==='failed-build')await assert.rejects(result,/build_failed/);
     else await result;
     assert.deepEqual(events,mode==='normal'?[]:mode==='failed-build'?['rollback-build']:['rollback-build','fresh-disk','fresh-admission']);
+  }
+});
+test('the actual candidate-launch wiring never starts PM2 when the protected 3111 recheck refuses',async()=>{
+  const source=readFileSync(new URL('./online-traffic-release.mjs',import.meta.url),'utf8');
+  const stage=source.indexOf('  const bookingRollbackBuild=bookingReviewedStage?');
+  const candidate=source.indexOf("  run('pm2',['start',`${s.directory}/node_modules/next/dist/bin/next`",stage);
+  const recheck=source.lastIndexOf('  if(port===3111)await verifyReservedForward(',candidate);
+  const end=source.indexOf('\n',candidate);
+  assert.ok(stage>0&&stage<recheck&&recheck<candidate&&candidate<end);
+  const body=source.slice(recheck,end),heldLock={synthetic:'lock'},env=Object.freeze({synthetic:'environment'});
+  for(const [port,denied] of [[3111,true],[3111,false],[3105,false]]){
+    const calls=[],s={directory:'/synthetic/candidate',name:'synthetic-candidate'};
+    const result=runInNewContext('(async()=>{'+body+'})()',{
+      port,s,heldLock,env,process:{execPath:'/synthetic/node'},
+      verifyReservedForward:async (state,lock,options)=>{
+        assert.equal(state,s);assert.equal(lock,heldLock);assert.equal(options.phase,'vacant');assert.equal(options.requireAdmission,true);
+        calls.push('reserved-recheck');if(denied)throw Error('ordinary_release_reserved_slot_port_occupied');
+      },
+      run:(command,args,options)=>{
+        assert.equal(command,'pm2');assert.equal(options.env,env);
+        assert.deepEqual(Array.from(args),['start',s.directory+'/node_modules/next/dist/bin/next','--name',s.name,'--cwd',s.directory,
+          '--interpreter','/synthetic/node','--','start','-H','127.0.0.1','-p',String(port)]);
+        calls.push('pm2-start');
+      },
+    });
+    if(denied)await assert.rejects(result,/ordinary_release_reserved_slot_port_occupied/);else await result;
+    assert.deepEqual(calls,denied?['reserved-recheck']:port===3111?['reserved-recheck','pm2-start']:['pm2-start']);
   }
 });

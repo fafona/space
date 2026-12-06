@@ -52,13 +52,17 @@ export function reviewedStartupApplicationSource(){
  return context.startup;
 }
 function priorStates(target){
- ownedReleasePath(ROOT,{directory:true,privateMode:true});
+ return readApplicationPriorStates(target,ROOT);
+}
+// Read-only state inventory. Formal callers still use the fixed journal root.
+export function readApplicationPriorStates(target,releaseRoot){
+ ownedReleasePath(releaseRoot,{directory:true,privateMode:true});
  const rows=[];
- for(const name of fs.readdirSync(ROOT).sort()){
+ for(const name of fs.readdirSync(releaseRoot).sort()){
   if(name==='active.json'||name===target)continue;
   need(/^[a-f0-9]{40}$/.test(name),'prior_entry');
-  ownedReleasePath(ROOT+'/'+name,{directory:true,privateMode:true});
-  const file=ROOT+'/'+name+'/state.json',st=ownedReleasePath(file,{privateMode:true}),text=bookingHostRead(file),value=JSON.parse(text);
+  ownedReleasePath(releaseRoot+'/'+name,{directory:true,privateMode:true});
+  const file=releaseRoot+'/'+name+'/state.json',st=ownedReleasePath(file,{privateMode:true}),text=bookingHostRead(file),value=JSON.parse(text);
   need(value.target===name&&typeof value.status==='string','prior_state_identity');
   rows.push({target:name,sha256:applicationReleaseHash(text),device:st.dev,inode:st.ino,mode:st.mode,uid:st.uid,links:st.nlink});
  }
