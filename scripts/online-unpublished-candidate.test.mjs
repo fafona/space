@@ -80,7 +80,29 @@ test('independent recursion confirms the complete actual reviewed static import 
   assert.ok(actual.includes('scripts/release-toolchain-registry-recovery-policy.mjs'));
   for(const name of ['application-release-startup-policy','application-release-startup-source'])assert.ok(actual.includes('scripts/'+name+'.mjs'),name);
   for(const name of ['application-release-chat-policy','application-release-chat-source','application-release-chat-pins'])assert.ok(actual.includes('scripts/'+name+'.mjs'),name);
-  assert.equal(actual.length, 55);
+  const priorClosure = [
+    'application-release-authority','application-release-chat-pins','application-release-chat-policy','application-release-chat-source',
+    'application-release-compatibility','application-release-guest-chat-contract','application-release-guest-chat-database',
+    'application-release-guest-chat-manifest','application-release-navigation-policy','application-release-navigation-source',
+    'application-release-policy','application-release-recorded-schema','application-release-startup-policy','application-release-startup-source',
+    'application-release-template-contract','application-release-template-database','application-release-verification',
+    'attendance-staged-tool-repair-policy','booking-ci-continuation-policy','booking-dependency-continuation-policy',
+    'booking-formal-backup-policy','booking-handoff-active-retention','booking-handoff-host-io','booking-handoff-policy',
+    'booking-handoff-retention','booking-ready-policy','contact-card-release-policy','contact-wechat-staged-tool-repair-policy',
+    'google-transition-unbuilt-close-policy','merchant-login-unbuilt-repair-policy','online-release-retention',
+    'online-release-retention-policy','online-release-retention-writer','online-release-retirement','online-release-retirement-policy',
+    'online-release-rolling','online-release-rolling-policy','online-unpublished-candidate','prepare-online-release-tool',
+    'production-maintenance-daemon-continuity','production-maintenance-pm2-adapter','production-maintenance-trusted-python',
+    'release-toolchain-active-generation-contract','release-toolchain-active-generation-readiness-contract','release-toolchain-authority',
+    'release-toolchain-contracts','release-toolchain-host-reboot-contract','release-toolchain-pm2-transition',
+    'release-toolchain-process-observation','release-toolchain-proc-witness','release-toolchain-registry-recovery-policy',
+    'release-toolchain-retained-booking-source','release-toolchain-source','release-toolchain-worker-release-contract',
+    'web-presentation-release-policy',
+  ].map(name => `scripts/${name}.mjs`);
+  const added = 'scripts/online-release-ordinary-slot-policy.mjs';
+  assert.ok(actual.includes(added));
+  assert.deepEqual(actual.filter(name => name !== added), priorClosure.sort());
+  assert.equal(actual.length, 56);
   assert.ok(actual.includes('scripts/google-transition-unbuilt-close-policy.mjs'));
   assert.ok(actual.includes('scripts/contact-wechat-staged-tool-repair-policy.mjs'));
   for (const name of actual) assert.match(name, /^scripts\/[a-z0-9-]+\.mjs$/);

@@ -41,10 +41,13 @@ export function ordinarySlotWorkerFixture(port = ORDINARY_RELEASE_RESERVED_PORT)
     rollback:before.rollback, target, activeSource:before.activeState};
 }
 
-export async function rehearseOrdinaryReleaseSlotWorker({loopbackPort=ORDINARY_RELEASE_RESERVED_PORT,candidateTarget}={}) {
+export async function rehearseOrdinaryReleaseSlotWorker({loopbackPort=ORDINARY_RELEASE_RESERVED_PORT,candidateTarget,retention}={}) {
   assert.equal(process.platform, 'linux');
-  const fixture = ordinarySlotWorkerFixture(loopbackPort);
+  assert.equal(loopbackPort,ORDINARY_RELEASE_RESERVED_PORT);
+  const fixture = retention ?? ordinarySlotWorkerFixture(loopbackPort);
   assert.equal(fixture.target, candidateTarget);
+  assert.equal(fixture.actualActive.port,loopbackPort);
+  if(retention)assert.deepEqual(await retention.readHistory(),fixture.history);
   const statuses = [], waitMs = [], errors = [], events = [], jobs = ['isolated-booking-a', 'isolated-booking-b'];
   const applied = new Set(), dispatchedAt = [];
   let probes = 0, dispatches = 0, gateChecks = 0, stable = true;
@@ -77,7 +80,9 @@ export async function rehearseOrdinaryReleaseSlotWorker({loopbackPort=ORDINARY_R
         events.push('gate'); gateChecks++;
         const live = await read('http://127.0.0.1:'+loopbackPort+'/api/app-web-version');
         assert.equal(live.buildId, fixture.actualActive.target); assert.equal(live.ok,true);
-        return assertBookingAtomicWorkerGate(fixture);
+        const history=retention?await retention.readHistory():fixture.history;
+        assert.deepEqual(history,fixture.history);
+        return assertBookingAtomicWorkerGate({...fixture,history});
       },
       probe:()=>read(ledger+'/probe'),
       tick:()=>read(ledger+'/tick','POST'),

@@ -71,7 +71,22 @@ test('real static closure includes every transitive local import according to th
   for(const name of ['application-release-policy','release-toolchain-source'])assert.ok(seen.has('scripts/'+name+'.mjs'),name);
   assert.ok(seen.has('scripts/release-toolchain-host-reboot-contract.mjs'));
   assert.ok(seen.has('scripts/release-toolchain-registry-recovery-policy.mjs'));
-  assert.equal(seen.size,29);
+  const priorClosure = [
+    'application-release-policy','attendance-staged-tool-repair','attendance-staged-tool-repair-policy',
+    'booking-handoff-active-retention','booking-handoff-policy','booking-handoff-retention',
+    'contact-card-release-policy','contact-wechat-staged-tool-repair-policy','google-transition-unbuilt-close-policy',
+    'merchant-login-unbuilt-repair-policy','online-release-retention','online-release-retention-policy',
+    'online-release-retirement','online-release-retirement-policy','online-release-rolling','online-release-rolling-policy',
+    'prepare-online-release-tool','production-maintenance-daemon-continuity','production-maintenance-pm2-adapter',
+    'production-maintenance-trusted-python','release-toolchain-active-generation-contract',
+    'release-toolchain-active-generation-readiness-contract','release-toolchain-contracts','release-toolchain-host-reboot-contract',
+    'release-toolchain-pm2-transition','release-toolchain-registry-recovery-policy','release-toolchain-source',
+    'release-toolchain-worker-release-contract','web-presentation-release-policy',
+  ].map(name => `scripts/${name}.mjs`);
+  const added = 'scripts/online-release-ordinary-slot-policy.mjs';
+  assert.ok(seen.has(added));
+  assert.deepEqual([...seen].filter(name => name !== added).sort(), priorClosure.sort());
+  assert.equal(seen.size,30);
 });
 
 test('closure follows inline/multiline static imports, reexports and cycles but refuses escapes', () => {

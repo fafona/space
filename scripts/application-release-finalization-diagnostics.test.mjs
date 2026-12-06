@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {APPLICATION_FINALIZATION_PHASES,applicationFinalizationFailure,observeApplicationFinalization} from './application-release-finalization-diagnostics.mjs';
-import {executeOrdinaryApplicationPublication,ordinaryPublicationSteps,applicationPublicationServicePlan} from './application-release-publish.mjs';
+import {executeOrdinaryApplicationPublication,ordinaryPublicationSteps,applicationPublicationServicePlan,runJournaledOrdinaryApplicationPublication,writeOrdinaryApplicationRecoveryRecord,readOrdinaryApplicationPublicationRecord} from './application-release-publish.mjs';
 const target='a'.repeat(40),hash=value=>createHash('sha256').update(value).digest('hex');
 
 test('only exact known error codes survive; arbitrary text, credentials and stack never leave the reporter',()=>{
@@ -65,6 +65,14 @@ test('the real publication coordinator still refuses a verified rollback, but th
  assert.deepEqual(events,['admit','stage','activate','failed','recover']);
  assert.deepEqual(records.filter(row=>row.event==='threw').map(row=>[row.phase,row.code]),[['finish-precompletion-audit','application_release_audit_worker_gate']]);
  assert.ok(records.every(row=>row.publicationCompleted===false));
+});
+test('a caller cannot use the shared journal adapters on protected roots without the privately issued invocation',async()=>{
+ const baseline='b'.repeat(40),root='/var/lib/faolla-application-publications/'+target,inventorySha256='c'.repeat(64);
+ const authority={...applicationPublicationServicePlan(target,baseline),inventorySha256};
+ const forbidden=()=>{throw Error('adapter_must_not_run');};
+ await assert.rejects(runJournaledOrdinaryApplicationPublication({root,target,baseline,inventorySha256,authority,readState:forbidden,review:forbidden}),/application_publication_journal_root/);
+ assert.throws(()=>writeOrdinaryApplicationRecoveryRecord({root,target,baseline,inventorySha256,authority,result:{target,actualTarget:baseline}}),/application_publication_journal_root/);
+ assert.throws(()=>readOrdinaryApplicationPublicationRecord(root,'completed.json',authority),/application_publication_journal_root/);
 });
 test('diagnostics do not alter a rolled-back candidate refusal, the 30-second probe or supervised service limits',()=>{
  assert.throws(()=>ordinaryPublicationSteps(target,'b'.repeat(40),{target,baseline:'b'.repeat(40),status:'rolled-back'}),/continuation_requires_review/);

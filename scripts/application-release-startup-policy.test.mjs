@@ -46,12 +46,24 @@ test('maintenance head binding changes exactly one field and cannot authorize fo
  for(const alter of [v=>v.headSha256='a'.repeat(64),v=>v.entries.pop(),v=>v.entries[65].kind='retire',v=>v.entries[65].previousSha256='a'.repeat(64),v=>v.entries[65].processes[0].pid++,v=>v.entries[64].rollback.target=T]){const v=structuredClone(history);alter(v);assert.throws(()=>assertStartupMaintenanceSuffix(v));}
 });
 
-test('the entire old ordinary selector and navigation authorities remain byte-exact',()=>{
- const pins={'application-release-publish.mjs':'0b8b0693249b1d078779ee0e5c7b0d637363d49cebb4d69e86fbbfe59a5c56db',
+test('ordinary controller and navigation have exact pins; the old selector, locks and phase ordering are unchanged',()=>{
+ // The ordinary controller now shares the actual journal pipeline with the
+ // private 3111 rehearsal. Retain the full-file pin and independently pin
+ // the unchanged sections against their bytes in the pre-journal revision.
+ const pins={'application-release-publish.mjs':'a98714f32ee6fb33ac04967362ae196037e27be1a0c7103770f3e4d071fa922c',
   'application-release-navigation-policy.mjs':'3d39c96c07b177d05be0e3d43c34e9917c92280efb50cef549d92b1aeb45cc9e',
   'application-release-navigation-source.mjs':'be856391389cb1d3e35a3e55f9610f3edfe42d148eb5b04e77b935d976692b4f',
   'application-release-navigation-continuation.mjs':'466070f3ac4b036f7bbb4692fec21d00bb8c26eb5141246a7be80669ab6542ac'};
  for(const [file,hash]of Object.entries(pins)){
   assert.equal(createHash('sha256').update(readFileSync(new URL('./'+file,import.meta.url),'utf8').replace(/\r\n/g,'\n')).digest('hex'),hash);
+ }
+ const controller=readFileSync(new URL('./application-release-publish.mjs',import.meta.url),'utf8').replace(/\r\n/g,'\n');
+ for(const [first,last,hash]of [
+  ['export function applicationPublicationServicePlan','function invocation(','f87343aaf8602418955f37ad45094ac6f743f841415448715533116c2b45ac82'],
+  ['function jobLock(','export async function recoverOrdinaryApplicationPublication(','6581453d46f38705b74aac0983e9f8aa2db354d5ff8516b4947a51cebbca090c'],
+ ]){
+  const start=controller.indexOf(first),end=controller.indexOf(last,start);
+  assert.ok(start>=0&&end>start);
+  assert.equal(createHash('sha256').update(controller.slice(start,end)).digest('hex'),hash);
  }
 });

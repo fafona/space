@@ -1259,7 +1259,9 @@ export async function recoverApplicationPublicationUnderLock(lock){
   historyObservation.finish();
   const window=inspectOnlineRetentionWindow({history:readOnlineRetentionHistory(),actualActive:active,current:pm().map(normalizeRetirementProcess)});
   if(window.active.target!==recoveryBaseline)fail('application_release_recovery_window');
-  return{kind,target,actualTarget:recoveryBaseline,publicProof,oldVersionsAndEvidenceRetained:true,mailEnabled:false};
+  if(s?.port===ORDINARY_RELEASE_RESERVED_PORT&&active.port!==s.oldPort)fail('ordinary_release_reserved_slot_recovery_port');
+  const reservedSlot=s?.port===ORDINARY_RELEASE_RESERVED_PORT?{port:s.port,rollbackPort:active.port,rollbackTarget:active.target}:undefined;
+  return{kind,target,actualTarget:recoveryBaseline,publicProof,oldVersionsAndEvidenceRetained:true,mailEnabled:false,...(reservedSlot?{reservedSlot}:{})};
  };
  if(!existsSync(stateFile))return confirmBaseline(null,'ordinary-application-baseline-preserved-before-stage');
  const s=JSON.parse(safeFile(stateFile));if(s.lane!==APPLICATION_RELEASE_LANE||s.target!==target||s.baseline!==recoveryBaseline)fail('application_release_recovery_state');

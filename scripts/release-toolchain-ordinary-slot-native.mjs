@@ -3,13 +3,17 @@
 // ownership guards as the published controller. No formal controller execution.
 import assert from 'node:assert/strict';
 import {spawn, spawnSync} from 'node:child_process';
-import {createHash} from 'node:crypto';
+import {createHash, randomUUID} from 'node:crypto';
 import * as fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import {BOOKING_HANDOFF_PM2_PROVENANCE} from './booking-handoff-policy.mjs';
+import {
+  readOrdinaryApplicationPublicationRecord, runJournaledOrdinaryApplicationPublication, writeOrdinaryApplicationRecoveryRecord,
+} from './application-release-publish.mjs';
+import {bookingHostRead} from './booking-handoff-host-io.mjs';
 import {normalizeRetirementProcess, parseRetirementSockets} from './online-release-retirement.mjs';
 import {inspectToolchainNginxProfile} from './release-toolchain-profiles.mjs';
 import {onlineProxy} from './online-traffic-release-policy.mjs';
@@ -18,6 +22,7 @@ import {
   assertOrdinaryReleaseReservedSlot, assertOrdinaryReleaseReservedSlotAdmission, ordinaryReservedOnlineProxy,
 } from './online-release-reserved-slot-publication-policy.mjs';
 import {ORDINARY_RELEASE_RESERVED_PORT, selectOnlineCandidatePort} from './online-release-ordinary-slot-policy.mjs';
+import {sealIsolatedOrdinaryReleaseSlotRetention} from './release-toolchain-ordinary-slot-retention-native.mjs';
 import {rehearseOrdinaryReleaseSlotWorker} from './release-toolchain-ordinary-slot-worker-acceptance.mjs';
 
 const address = '127.0.0.1';
@@ -141,9 +146,12 @@ export default function observedRelease(_req,res) {
 }
 
 async function runNative() {
-  const {temp, packages} = assertIsolatedRunner();
-  const root = fs.mkdtempSync(path.join(temp, 'ordinary-slot-native.'));
+  const {temp,packages} = assertIsolatedRunner();
+  // The actual journal writer checks every ancestor. RUNNER_TEMP is runner
+  // owned, so only root-owned directories in this disposable namespace qualify.
+  const root = fs.mkdtempSync('/var/lib/faolla-ordinary-slot-lab-');
   fs.chmodSync(root, 0o700);
+  const rehearsalId = randomUUID();
   const {resolvedBinary: nginx} = inspectToolchainNginxProfile('/usr/sbin/nginx');
   const node = fs.realpathSync(process.execPath);
   const pm2Dir = path.join(packages, 'node_modules/pm2'), pm2Entry = path.join(pm2Dir, 'bin/pm2');
@@ -154,12 +162,12 @@ async function runNative() {
   }
   const moduleRoot = path.join(source, 'node_modules');
   assert.equal(JSON.parse(text(path.join(moduleRoot, 'next/package.json'))).version, '16.3.4');
-  const pm2Home = path.join(root, 'pm2'), router = path.join(root, 'router');
-  for (const dir of [pm2Home, router]) privateDir(dir);
+  const pm2Home = path.join(root, 'pm2');
+  privateDir(pm2Home);
   const env = {PATH:'/usr/sbin:/usr/bin:/sbin:/bin', HOME:root, PM2_HOME:pm2Home, LANG:'C.UTF-8',
     LC_ALL:'C.UTF-8', NODE_OPTIONS:'', NODE_PATH:'', NEXT_TELEMETRY_DISABLED:'1'};
   const events = [];
-  let step = 'isolation', pm2Daemon, nginxMaster, nginxChild, nginxClosed, workerEvidence, scenarioCompleted = false;
+  let step = 'isolation', pm2Daemon, router, workerEvidence, journalEvidence, scenarioCompleted = false;
   const heldListeners = [];
   const progress = code => {step = code; events.push(code); console.log(JSON.stringify({step:code}));};
   function run(binary, args, {cwd=root, timeout=12000}={}) {
@@ -206,18 +214,29 @@ async function runNative() {
   }
   const sockets = () => parseRetirementSockets(run('/usr/bin/ss', ['-ltnpH']), run('/usr/bin/ss', ['-tnpH']));
   const occupied = () => new Set(sockets().listeners.map(row => row.port));
-  const nginxFile = path.join(router, 'nginx.conf'), nginxPid = path.join(router, 'nginx.pid');
-  const ngx = args => run(nginx, ['-p', router+'/', '-c', nginxFile, ...args], {cwd:router});
+  const ngx = (owned,args) => run(nginx, ['-p', owned.directory+'/', '-c', owned.file, ...args], {cwd:owned.directory});
   const observeSlot = (phase, expected) => {
     const {listeners, established:connections} = sockets();
     return assertOrdinaryReleaseReservedSlot({phase, expected, listeners, connections,
-      processes:registry(), nginxText:ngx(['-T'])});
+      processes:registry(), nginxText:ngx(router,['-T'])});
   };
   function reload() {
-    sameProcess(nginxMaster);
-    assert.equal(text(nginxPid).trim(), String(nginxMaster.pid));
-    ngx(['-t']);
-    ngx(['-s','reload']);
+    sameProcess(router.master);
+    assert.equal(text(router.pid).trim(), String(router.master.pid));
+    ngx(router,['-t']);
+    ngx(router,['-s','reload']);
+  }
+  async function stopRouter() {
+    if (!router) return;
+    if (router.master) {
+      sameProcess(router.master);
+      assert.equal(text(router.pid).trim(), String(router.master.pid));
+      ngx(router,['-s','quit']);
+      await until(()=>currentFact(router.master)===null,'slot_native_router_cleanup');
+      const closed = await Promise.race([router.closed, delay(2000, null)]);
+      requireFact(closed?.code === 0 && !closed.signal, 'slot_native_router_cleanup');
+    }
+    router = undefined;
   }
   function installFixtureModules(cwd) {
     const destination = path.join(cwd, 'node_modules');
@@ -261,16 +280,232 @@ async function runNative() {
         FAOLLA_BACKGROUND_JOBS_PAUSED:'1', MERCHANT_BOOKING_NOTIFICATION_WORKER_ENABLED:'0',
         MERCHANT_ENTERPRISE_AUTOMATION_WORKER_ENABLED:'0', MERCHANT_ENTERPRISE_INVITATION_WORKER_ENABLED:'0'}};
   }
-  const nginxOriginal = `user root; worker_processes 1; working_directory ${router};
-pid ${nginxPid}; error_log ${router}/nginx-error.log notice;
+  async function startRouter(label) {
+    requireFact(!router && ['publication','rollback'].includes(label), 'slot_native_router_case');
+    const directory = path.join(root,label), journalRoot = path.join(directory,'journal');
+    privateDir(directory);
+    privateDir(journalRoot);
+    router = {directory,journalRoot,file:path.join(directory,'nginx.conf'),pid:path.join(directory,'nginx.pid')};
+    router.original = `user root; worker_processes 1; working_directory ${directory};
+pid ${router.pid}; error_log ${directory}/nginx-error.log notice;
 events {worker_connections 32;}
-http {access_log off; client_body_temp_path ${router}/client; proxy_temp_path ${router}/proxy;
-fastcgi_temp_path ${router}/fastcgi; uwsgi_temp_path ${router}/uwsgi; scgi_temp_path ${router}/scgi;
+http {access_log off; client_body_temp_path ${directory}/client; proxy_temp_path ${directory}/proxy;
+fastcgi_temp_path ${directory}/fastcgi; uwsgi_temp_path ${directory}/uwsgi; scgi_temp_path ${directory}/scgi;
 server {listen ${address}:${ingressPort}; server_name localhost;
 add_header X-Faolla-Card-Release "${baselineTarget}" always;
 location / {proxy_pass http://${address}:${baselinePort}; proxy_set_header Connection close;}
 }}
 `;
+    put(router.file,router.original);
+    ngx(router,['-t']);
+    const fd = fs.openSync(path.join(directory, 'nginx-process.log'), 'wx', 0o600);
+    let child;
+    try {child = spawn(nginx, ['-p',directory+'/', '-c',router.file,'-g','daemon off;'],
+      {cwd:directory, env, stdio:['ignore',fd,fd]});} finally {fs.closeSync(fd);}
+    router.closed = new Promise(resolve=>child.once('close', (code,signal)=>resolve({code,signal})));
+    await new Promise((resolve,reject)=>{child.once('spawn',resolve); child.once('error',reject);});
+    router.master = fact(child.pid);
+    requireFact(router.master?.executable === nginx && router.master.cwd === directory, 'slot_native_router_identity');
+    await until(async()=>{
+      assert.equal(text(router.pid).trim(), String(router.master.pid));
+      verifyVersion(await versionAt(ingressPort), baselineTarget, true); return true;
+    }, 'slot_native_legacy_ingress_not_ready');
+    assert.equal(text(router.file),router.original);
+  }
+
+  const reservedSlot = Object.freeze({port:candidatePort, rollbackPort:baselinePort, rollbackTarget:baselineTarget});
+  const inventorySha256 = digest(fs.readFileSync(fileURLToPath(import.meta.url)));
+  async function journalCase({failAfterSwitch,identity,confirmLegacy}) {
+    const isolated = router, before = fs.readFileSync(isolated.file);
+    assert.throws(()=>onlineProxy(isolated.original,baselinePort,candidatePort,candidateTarget), /online_proxy_identity_invalid$/);
+    const routed = ordinaryReservedOnlineProxy(isolated.original,baselinePort,candidatePort,candidateTarget);
+    const receipt = {oldHash:digest(before),newHash:digest(routed)};
+    let adapterState = null, attempt, sealed, recoveryName, observedFault = false, foreignDriftRejected = false;
+    const identityState = status => {adapterState = {target:candidateTarget,baseline:baselineTarget,status};};
+    const execute = runJournaledOrdinaryApplicationPublication({
+      root:isolated.journalRoot,target:candidateTarget,baseline:baselineTarget,inventorySha256,
+      readState:()=>adapterState,
+      review:async()=>{
+        await confirmLegacy();
+        verifyVersion(await versionAt(ingressPort),baselineTarget,true);
+        assert.deepEqual(fs.readFileSync(isolated.file),before);
+        return {kind:'ordinary-slot-isolated-loopback-only-review',formalReviewClaimed:false,fixtureOnly:true};
+      },
+      afterAdmission:received=>{
+        assert.equal(path.dirname(received.directory),isolated.journalRoot);
+        attempt = received;
+      },
+      stage:async(args,owned)=>{
+        assert.equal(owned,attempt);
+        assert.deepEqual(args,['stage-application',candidateTarget,baselineTarget]);
+        identityState('preparing');
+        observeSlot('private',identity);
+        verifyVersion(await versionAt(candidatePort),candidateTarget);
+        verifyVersion(await versionAt(ingressPort),baselineTarget,true);
+        assert.deepEqual(fs.readFileSync(isolated.file),before);
+        identityState('ready-no-database');
+      },
+      activate:async(args,owned)=>{
+        assert.equal(owned,attempt);
+        assert.deepEqual(args,['activate',candidateTarget]);
+        assertOnlineProxyRestoreOwnership(fs.readFileSync(isolated.file),receipt);
+        identityState('activating');
+        atomically(isolated.file,routed);
+        reload();
+        await until(async()=>{verifyVersion(await versionAt(ingressPort),candidateTarget,true);return true;},
+          'slot_native_candidate_ingress_not_ready');
+        observeSlot('routed',identity);
+        if (failAfterSwitch) {
+          atomically(control(candidateTarget),'unhealthy\n');
+          const unhealthy = await versionAt(ingressPort);
+          assert.equal(unhealthy.status,503);
+          assert.equal(unhealthy.route,candidateTarget);
+          assertOnlineCandidateVersion(unhealthy.body,candidateTarget);
+          observedFault = true;
+          throw Error('slot_native_injected_routed_health_failure');
+        }
+        await confirmLegacy();
+        identityState('active');
+      },
+      audit:async()=>{
+        assert.equal(failAfterSwitch,false);
+        assert.equal(adapterState?.status,'active');
+        const observed = await versionAt(ingressPort);
+        verifyVersion(observed,candidateTarget,true);
+        assert.equal(digest(fs.readFileSync(isolated.file)),receipt.newHash);
+        observeSlot('routed',identity);
+        const retentionRoot = path.join(isolated.directory,'retention-records');
+        privateDir(retentionRoot);
+        sealed = await sealIsolatedOrdinaryReleaseSlotRetention({root:retentionRoot,baselineTarget,baselinePort});
+        assert.equal(sealed.target,candidateTarget);
+        assert.equal(sealed.actualActive.port,candidatePort);
+        assert.equal(sealed.certificate.rollback.target,baselineTarget);
+        assert.equal(sealed.certificate.rollback.port,baselinePort);
+        assert.equal(sealed.history.headSha256,sealed.certSha256);
+        workerEvidence = await rehearseOrdinaryReleaseSlotWorker({loopbackPort:candidatePort,candidateTarget,retention:sealed});
+        assert.equal(workerEvidence.completedCycles,2);
+        assert.equal(workerEvidence.retentionCertificateSha256,sealed.certSha256);
+        verifyVersion(await versionAt(ingressPort),candidateTarget,true);
+        observeSlot('routed',identity);
+        await confirmLegacy();
+        return {kind:'ordinary-application-release-readonly-verified',target:candidateTarget,baseline:baselineTarget,
+          certificateSha256:sealed.certSha256,manifestSha256:sealed.certificate.applicationRelease.manifestSha256,
+          naturalCycle:workerEvidence,reservedSlot,loopbackProof:{status:observed.status,target:observed.body.buildId,
+            route:observed.route,configSha256:receipt.newHash},
+          isolatedFixture:true,isolatedRehearsalId:rehearsalId,isolatedAttemptId:attempt.attemptId,
+          formalHostAdapterExecuted:false,publicationAuthority:false};
+      },
+      verifyExistingCompletion:()=>false, // This case owns a fresh root; an existing completion is an error.
+      recover:async owned=>{
+        assert.equal(owned,attempt);
+        const installed = fs.readFileSync(isolated.file), hash = digest(installed);
+        if (observedFault) {
+          assert.equal(hash,receipt.newHash);
+          assert.throws(()=>assertOnlineProxyRestoreOwnership(Buffer.concat([installed,Buffer.from('# foreign drift\n')]),receipt),
+            /rollback_proxy_not_owned$/);
+          foreignDriftRejected = true;
+        }
+        assertOnlineProxyRestoreOwnership(installed,receipt);
+        if (hash!==receipt.oldHash) {
+          atomically(isolated.file,before);
+          reload();
+        }
+        await until(async()=>{verifyVersion(await versionAt(ingressPort),baselineTarget,true);return true;},
+          'slot_native_rollback_unconfirmed');
+        const restored = await versionAt(ingressPort);
+        verifyVersion(restored,baselineTarget,true);
+        assert.deepEqual(fs.readFileSync(isolated.file),before);
+        await confirmLegacy();
+        observeSlot('private',identity);
+        identityState('rolled-back');
+        const result = {kind:'ordinary-application-verified-rollback',target:candidateTarget,actualTarget:restored.body.buildId,
+          reservedSlot,loopbackProof:{status:restored.status,route:restored.route,restoredConfigSha256:receipt.oldHash},
+          oldVersionsAndEvidenceRetained:true,mailEnabled:false,isolatedFixture:true,
+          isolatedRehearsalId:rehearsalId,isolatedAttemptId:attempt.attemptId,
+          formalHostAdapterExecuted:false,publicationAuthority:false};
+        recoveryName = writeOrdinaryApplicationRecoveryRecord({root:isolated.journalRoot,target:candidateTarget,baseline:baselineTarget,
+          inventorySha256,result});
+        return result;
+      },
+    });
+    const completedPath = path.join(isolated.journalRoot,'completed.json');
+    let filename, recorded, certificateCopy;
+    if (failAfterSwitch) {
+      await assert.rejects(execute,/application_publication_recovered_not_published$/);
+      assert.equal(observedFault,true);
+      assert.equal(foreignDriftRejected,true);
+      assert.equal(adapterState?.status,'rolled-back');
+      assert.equal(fs.existsSync(completedPath),false);
+      assert.equal((await versionAt(candidatePort)).status,503);
+      filename = recoveryName;
+      recorded = readOrdinaryApplicationPublicationRecord(isolated.journalRoot,filename);
+      assert.equal(recorded.value.kind,'ordinary-application-verified-rollback');
+      assert.equal(recorded.value.target,candidateTarget);
+      assert.equal(recorded.value.actualTarget,baselineTarget);
+      assert.deepEqual(recorded.value.reservedSlot,reservedSlot);
+      assert.equal(recorded.value.loopbackProof.restoredConfigSha256,receipt.oldHash);
+      assert.equal(recorded.value.loopbackProof.status,200);
+      assert.equal(recorded.value.loopbackProof.route,baselineTarget);
+      assert.equal(recorded.value.publicationAuthority,false);
+      assert.equal(recorded.value.formalHostAdapterExecuted,false);
+      assert.equal(recorded.value.isolatedRehearsalId,rehearsalId);
+      assert.equal(recorded.value.isolatedAttemptId,attempt.attemptId);
+      const failure = JSON.parse(bookingHostRead(path.join(attempt.directory,'controller-failure.json')));
+      assert.equal(failure.kind,'ordinary-application-controller-failed');
+      assert.equal(failure.target,candidateTarget);
+      assert.equal(failure.attemptId,attempt.attemptId);
+      assert.equal(failure.errorSha256,digest('slot_native_injected_routed_health_failure'));
+      assert.equal(failure.originalFailureRetained,true);
+    } else {
+      const proof = await execute;
+      assert.equal(adapterState?.status,'active');
+      assert.equal(recoveryName,undefined);
+      assert.equal(fs.existsSync(path.join(attempt.directory,'controller-failure.json')),false);
+      filename = 'completed.json';
+      recorded = readOrdinaryApplicationPublicationRecord(isolated.journalRoot,filename);
+      assert.equal(recorded.value.kind,'ordinary-application-publication-completed');
+      assert.equal(recorded.value.target,candidateTarget);
+      assert.equal(recorded.value.baseline,baselineTarget);
+      assert.equal(recorded.value.mailEnabled,false);
+      assert.deepEqual(recorded.value.proof,proof);
+      assert.deepEqual(recorded.value.proof.reservedSlot,reservedSlot);
+      assert.equal(proof.certificateSha256,sealed.certSha256);
+      assert.equal(proof.loopbackProof.configSha256,receipt.newHash);
+      assert.equal(proof.loopbackProof.status,200);
+      assert.equal(proof.loopbackProof.route,candidateTarget);
+      assert.equal(proof.publicationAuthority,false);
+      assert.equal(proof.formalHostAdapterExecuted,false);
+      assert.equal(proof.isolatedRehearsalId,rehearsalId);
+      assert.equal(proof.isolatedAttemptId,attempt.attemptId);
+      assert.ok(sealed.certificateFile.startsWith(isolated.directory+'/retention-records/'));
+      const certificateBytes = bookingHostRead(sealed.certificateFile);
+      assert.deepEqual(JSON.parse(certificateBytes),sealed.certificate);
+      certificateCopy = {source:sealed.certificateFile,sha256:digest(certificateBytes),canonicalSha256:sealed.certSha256};
+    }
+    const admitted = JSON.parse(bookingHostRead(path.join(attempt.directory,'admission.json')));
+    assert.equal(admitted.kind,'ordinary-application-publication-admitted');
+    assert.equal(admitted.target,candidateTarget);
+    assert.equal(admitted.baseline,baselineTarget);
+    assert.equal(admitted.attemptId,attempt.attemptId);
+    assert.equal(admitted.inventorySha256,inventorySha256);
+    assert.deepEqual(admitted.selected,{stage:['stage-application',candidateTarget,baselineTarget],activate:['activate',candidateTarget]});
+    assert.equal(admitted.review.formalReviewClaimed,false);
+    return {attemptId:attempt.attemptId,state:adapterState.status,sha256:recorded.sha256,
+      name:filename,kind:recorded.value.kind,source:path.join(isolated.journalRoot,filename),certificateCopy};
+  }
+
+  function exportFixtureEvidence(output, record) {
+    assert.match(output,/^ordinary-release-slot-(?:publication|recovery|retention-certificate)\.json$/);
+    const destination = path.join(temp,output);
+    const bytes = fs.readFileSync(record.source);
+    assert.equal(digest(bytes),record.sha256);
+    fs.copyFileSync(record.source,destination,fs.constants.COPYFILE_EXCL);
+    // The exported JSON is exclusively synthetic. The original remains 0600
+    // and is read back by the actual private record readers before this copy.
+    fs.chmodSync(destination,0o644);
+    assert.deepEqual(fs.readFileSync(destination),bytes);
+    return {filename:output,sha256:record.sha256};
+  }
 
   try {
     assertLoopbackNetwork();
@@ -301,21 +536,8 @@ location / {proxy_pass http://${address}:${baselinePort}; proxy_set_header Conne
       verifyVersion(await versionAt(rollbackPort), rollbackTarget);
     };
     for (let port=3103; port<=3108; port++) heldListeners.push(await listen(port));
-    put(nginxFile, nginxOriginal);
-    ngx(['-t']);
-    const fd = fs.openSync(path.join(router, 'nginx-process.log'), 'wx', 0o600);
-    try {nginxChild = spawn(nginx, ['-p',router+'/', '-c',nginxFile,'-g','daemon off;'],
-      {cwd:router, env, stdio:['ignore',fd,fd]});} finally {fs.closeSync(fd);}
-    nginxClosed = new Promise(resolve=>nginxChild.once('close', (code,signal)=>resolve({code,signal})));
-    await new Promise((resolve,reject)=>{nginxChild.once('spawn',resolve); nginxChild.once('error',reject);});
-    nginxMaster = fact(nginxChild.pid);
-    requireFact(nginxMaster?.executable === nginx && nginxMaster.cwd === router, 'slot_native_router_identity');
-    await until(async()=>{
-      assert.equal(text(nginxPid).trim(), String(nginxMaster.pid));
-      verifyVersion(await versionAt(ingressPort), baselineTarget, true); return true;
-    }, 'slot_native_legacy_ingress_not_ready');
-    const before = fs.readFileSync(nginxFile);
-    assert.equal(before.toString(), nginxOriginal);
+    await startRouter('publication');
+    const before = fs.readFileSync(router.file);
 
     progress('occupied_reserved_slot_refused');
     assert.equal(selectOnlineCandidatePort({occupiedPorts:occupied(), ordinary:true, allowReserved:false}),null);
@@ -326,7 +548,7 @@ location / {proxy_pass http://${address}:${baselinePort}; proxy_set_header Conne
     assert.throws(()=>observeSlot('vacant'), /ordinary_release_reserved_slot_port_occupied$/);
     assert.equal(registry().some(row=>row.name===candidate.name), false);
     verifyVersion(await versionAt(ingressPort), baselineTarget, true);
-    assert.deepEqual(fs.readFileSync(nginxFile), before);
+    assert.deepEqual(fs.readFileSync(router.file), before);
     await closeListener(blocker);
     assert.equal(selectOnlineCandidatePort({occupiedPorts:occupied(), ordinary:true,allowReserved:true}),candidatePort);
     observeSlot('vacant');
@@ -349,46 +571,27 @@ location / {proxy_pass http://${address}:${baselinePort}; proxy_set_header Conne
     assert.equal(wrong.status,200); assert.equal(wrong.body?.synthetic,true);
     assert.throws(()=>assertOnlineCandidateVersion(wrong.body,candidateTarget), /candidate_version_mismatch$/);
     verifyVersion(await versionAt(ingressPort), baselineTarget, true);
-    assert.deepEqual(fs.readFileSync(nginxFile), before);
+    assert.deepEqual(fs.readFileSync(router.file), before);
     atomically(control(candidateTarget), 'healthy\n');
     verifyVersion(await versionAt(candidatePort), candidateTarget);
     observeSlot('private', identity);
 
-    progress('candidate_routed_and_worker_gate_verified');
-    assert.throws(()=>onlineProxy(nginxOriginal, baselinePort,candidatePort,candidateTarget), /online_proxy_identity_invalid$/);
-    const after = ordinaryReservedOnlineProxy(nginxOriginal, baselinePort,candidatePort,candidateTarget);
-    const receipt = {oldHash:digest(before),newHash:digest(after)};
-    assertOnlineProxyRestoreOwnership(fs.readFileSync(nginxFile), receipt);
-    atomically(nginxFile, after);
-    reload();
-    await until(async()=>{verifyVersion(await versionAt(ingressPort),candidateTarget,true);return true;},
-      'slot_native_candidate_ingress_not_ready');
-    observeSlot('routed',identity);
-    workerEvidence = await rehearseOrdinaryReleaseSlotWorker({loopbackPort:candidatePort,candidateTarget});
-    assert.equal(workerEvidence.completedCycles, 2);
-    await confirmLegacy();
+    progress('journaled_candidate_routed_and_worker_gate_verified');
+    const publication = await journalCase({failAfterSwitch:false,identity,confirmLegacy});
     verifyVersion(await versionAt(ingressPort),candidateTarget,true);
+    await stopRouter();
 
-    progress('post_switch_failure_restores_byte_exact_legacy_route');
-    atomically(control(candidateTarget), 'unhealthy\n');
-    const unhealthy = await versionAt(ingressPort);
-    assert.equal(unhealthy.status,503);
-    assert.equal(unhealthy.route,candidateTarget);
-    assertOnlineCandidateVersion(unhealthy.body,candidateTarget);
-    const installed = fs.readFileSync(nginxFile);
-    assert.equal(digest(installed), receipt.newHash);
-    assert.throws(()=>assertOnlineProxyRestoreOwnership(Buffer.concat([installed,Buffer.from('# foreign drift\n')]),receipt),
-      /rollback_proxy_not_owned$/);
-    assertOnlineProxyRestoreOwnership(installed,receipt);
-    atomically(nginxFile,before);
-    reload();
-    await until(async()=>{verifyVersion(await versionAt(ingressPort),baselineTarget,true);return true;},
-      'slot_native_rollback_unconfirmed');
-    assert.equal(digest(fs.readFileSync(nginxFile)),receipt.oldHash);
+    progress('journaled_post_switch_failure_restores_byte_exact_legacy_route');
+    await startRouter('rollback');
+    const rollbackEvidence = await journalCase({failAfterSwitch:true,identity,confirmLegacy});
+    assert.notEqual(publication.attemptId,rollbackEvidence.attemptId);
+    assert.notEqual(publication.sha256,rollbackEvidence.sha256);
+    assert.notEqual(path.dirname(publication.source),path.dirname(rollbackEvidence.source));
+    verifyVersion(await versionAt(ingressPort),baselineTarget,true);
     await confirmLegacy();
-    observeSlot('private',identity);
-    assert.equal((await versionAt(candidatePort)).status,503);
+    await stopRouter();
     assertLoopbackNetwork();
+    journalEvidence = {publication, rollback:rollbackEvidence};
     scenarioCompleted = true;
   } catch (error) {
     const ownCode = typeof error.message === 'string' && /^slot_native_[a-z0-9_]+$/.test(error.message);
@@ -402,16 +605,7 @@ location / {proxy_pass http://${address}:${baselinePort}; proxy_set_header Conne
     for (const listener of heldListeners) {
       try {await closeListener(listener);} catch {cleanupFailures.push('fixture_listener');}
     }
-    if (nginxMaster) {
-      try {
-        sameProcess(nginxMaster);
-        assert.equal(text(nginxPid).trim(), String(nginxMaster.pid));
-        ngx(['-s','quit']);
-        await until(()=>currentFact(nginxMaster)===null,'slot_native_router_cleanup');
-        const closed = await Promise.race([nginxClosed, delay(2000, null)]);
-        requireFact(closed?.code === 0 && !closed.signal, 'slot_native_router_cleanup');
-      } catch {cleanupFailures.push('router');}
-    }
+    try {await stopRouter();} catch {cleanupFailures.push('router');}
     if (pm2Daemon) {
       try {
         const saved = registry().filter(row=>row.status==='online').map(row=>fact(row.pid));
@@ -426,9 +620,17 @@ location / {proxy_pass http://${address}:${baselinePort}; proxy_set_header Conne
   }
   assert.equal(scenarioCompleted,true);
   assert.deepEqual(sockets().listeners,[]);
-  console.log(JSON.stringify({kind:'ordinary-release-slot-isolated-acceptance',slot:'127.0.0.1:3111',
+  const publication = exportFixtureEvidence('ordinary-release-slot-publication.json',journalEvidence.publication);
+  const recovery = exportFixtureEvidence('ordinary-release-slot-recovery.json',journalEvidence.rollback);
+  const retention = {...exportFixtureEvidence('ordinary-release-slot-retention-certificate.json',journalEvidence.publication.certificateCopy),
+    canonicalSha256:journalEvidence.publication.certificateCopy.canonicalSha256};
+  console.log(JSON.stringify({kind:'ordinary-release-slot-isolated-acceptance',slot:'127.0.0.1:3111',rehearsalId,
     realPm2:true,realNext:true,realNginx:true,authenticatedProductionCredentialsLoaded:false,
     productionConnected:false,fullProductionControllerExecuted:false,publicationAuthority:false,
+    actualOrdinaryPublicationCoordinatorExecuted:true, actualOrdinaryPublicationJournalExecuted:true,
+    hostApplicationStateJournalExecuted:false, productionHostBoundEntryExecuted:false,
+    cases:{publication:{attemptId:journalEvidence.publication.attemptId,state:journalEvidence.publication.state,...publication},
+      rollback:{attemptId:journalEvidence.rollback.attemptId,state:journalEvidence.rollback.state,...recovery},retention},
     scopedIngressOnly:true,blockedPrivateSlotKeptLegacy:true,
     wrongPrivateVersionKeptLegacy:true,postSwitchHealthFailureRestoredLegacy:true,
     approvedLegacyProcessesUnchanged:true,allPrivateListenersStopped:true,workerEvidence,events}));

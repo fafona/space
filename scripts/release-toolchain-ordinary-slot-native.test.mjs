@@ -40,3 +40,19 @@ test('3111 workflow is unprivileged repository access and strips environment bef
   assert.match(workflow, /\/usr\/sbin\/ip link set dev lo up/);
   assert.doesNotMatch(workflow, /pull_request_target|workflow_dispatch|secrets\.|contents:\s*write|\benvironment:|\bssh\b/i);
 });
+
+test('isolated CI retains both actual writer records and the verified retention certificate, never whole workspaces or dumps', () => {
+  const upload = workflow.slice(workflow.indexOf('uses: actions/upload-artifact@'));
+  const fixture = readFileSync(entry,'utf8');
+  for (const artifact of ['ordinary-release-slot-publication.json','ordinary-release-slot-recovery.json',
+    'ordinary-release-slot-retention-certificate.json']) {
+    assert.ok(upload.includes('/'+artifact),artifact);
+    assert.ok(fixture.includes(artifact),artifact);
+  }
+  assert.doesNotMatch(upload,/\*|\.env|dump\.pm2/);
+  assert.match(fixture,/runJournaledOrdinaryApplicationPublication\(\{/);
+  assert.match(fixture,/writeOrdinaryApplicationRecoveryRecord\(\{/);
+  assert.match(fixture,/readOrdinaryApplicationPublicationRecord\(isolated\.journalRoot,filename\)/);
+  assert.match(fixture,/fs\.copyFileSync\(record\.source,destination,fs\.constants\.COPYFILE_EXCL\)/);
+  assert.match(fixture,/productionHostBoundEntryExecuted:false/);
+});

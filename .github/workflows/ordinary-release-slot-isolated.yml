@@ -61,11 +61,15 @@ jobs:
               cd -- "$GITHUB_WORKSPACE"
               exec "$1" "$GITHUB_WORKSPACE/scripts/release-toolchain-ordinary-slot-native.mjs"
             ' -- "$pinned_node" 2>&1 | tee "$temp/ordinary-release-slot-isolated.jsonl"
-      - name: Preserve only sanitized isolated outcomes
+      - name: Preserve verified isolated records and sanitized outcomes
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ordinary-release-slot-isolated
-          path: ${{ runner.temp }}/ordinary-release-slot-isolated.jsonl
+          path: |
+            ${{ runner.temp }}/ordinary-release-slot-isolated.jsonl
+            ${{ runner.temp }}/ordinary-release-slot-publication.json
+            ${{ runner.temp }}/ordinary-release-slot-recovery.json
+            ${{ runner.temp }}/ordinary-release-slot-retention-certificate.json
           if-no-files-found: warn
           retention-days: 7

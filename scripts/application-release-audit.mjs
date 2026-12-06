@@ -116,9 +116,11 @@ export async function observeApplicationRelease(target,{requireCompletion=true}=
   need(cycle,'worker_cycles_pending');verifyUnchanged();
   if(requireCompletion)need(state.applicationCompletion.workerPid===worker.pid,'completion_worker');
   mark('audit-history-final');historyObservation.finish();verifyRuntime();
+  const reservedSlot=state.port===ORDINARY_RELEASE_RESERVED_PORT?{port:state.port,rollbackPort:window.stableRollback.port,rollbackTarget:window.stableRollback.target}:undefined;
   return{kind:'ordinary-application-release-readonly-verified',target,baseline:state.baseline,certificateSha256:history.headSha256,
    manifestSha256:proof.manifestSha256,workerPid:worker.pid,naturalCycle:cycle,publicProof,savedProcessConfigurationVerified:true,
-   rollbackRetained:true,otherProcessesUnchanged:true,businessDataWrittenByAudit:false,mailEnabled:false,recordedSchema,at:new Date().toISOString()};
+   rollbackRetained:true,otherProcessesUnchanged:true,businessDataWrittenByAudit:false,mailEnabled:false,recordedSchema,
+   ...(reservedSlot?{reservedSlot}:{}),at:new Date().toISOString()};
  });
  },{emit:reviewedChatApplicationSource()?value=>console.error(JSON.stringify(value)):undefined});
 }

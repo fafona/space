@@ -18,6 +18,7 @@ const ROOT='/var/lib/faolla-application-publications',RELEASE='/var/lib/faolla-o
 const need=(value,reason)=>{if(!value)throw Error('application_publication_'+reason);};
 const digest=value=>createHash('sha256').update(value).digest('hex');
 const state=target=>{try{return JSON.parse(bookingHostRead(RELEASE+'/'+target+'/state.json'));}catch(error){if(error.code==='ENOENT')return null;throw error;}};
+const protectedJournalOwners=new WeakMap();
 export function applicationPublicationServicePlan(target,baseline){
  need(/^[a-f0-9]{40}$/.test(target??'')&&/^[a-f0-9]{40}$/.test(baseline??'')&&target!==baseline,'identity');
  const source='/var/lib/faolla-online-code/'+target,entry=source+'/scripts/application-release-publish.mjs';
@@ -47,7 +48,9 @@ function invocation(action,target,baseline){
   process.argv.length===5&&process.argv[2]===action&&fileURLToPath(import.meta.url)===plan.entry&&process.cwd()===plan.source,'invocation');
  const source=inspectPinnedExecutionSource({revision:target,directory:plan.source});
  const manifest=JSON.parse(fs.readFileSync(plan.source+'/'+APPLICATION_RELEASE_MANIFEST,'utf8'));
- need(manifest.baseline===baseline,'baseline');return {...plan,inventorySha256:source.inventorySha256};
+ need(manifest.baseline===baseline,'baseline');
+ const owned=Object.freeze({...plan,inventorySha256:source.inventorySha256});
+ protectedJournalOwners.set(owned,{action,target,baseline});return owned;
 }
 function directory(target){
  if(!fs.existsSync(ROOT)){ownedReleasePath('/var/lib',{directory:true});fs.mkdirSync(ROOT,{mode:0o700});bookingHostSync('/var/lib');}
@@ -60,6 +63,53 @@ function seal(root,name,value){
  bookingHostWriteOnce(temporary,JSON.stringify(value)+'\n');
  need(!fs.existsSync(destination),'record_exists');fs.renameSync(temporary,destination);bookingHostSync(root);
  need(bookingHostRead(destination)===JSON.stringify(value)+'\n','record_readback');
+}
+function journalRoot(root,authority){
+ const owner=protectedJournalOwners.get(authority);
+ if(owner){need(root===ROOT+'/'+owner.target,'journal_root');return owner;}
+ // The reusable controller can only write its test-format artifacts to an
+ // owned CI root, never substitute adapter operations on a protected path.
+ const outer=process.env.FAOLLA_SLOT_OUTER_NETNS;
+ need(typeof root==='string'&&/^\/var\/lib\/faolla-ordinary-slot-lab-[A-Za-z0-9]{6}\/(?:publication|rollback)\/journal(?![\s\S])/.test(root)&&
+  process.platform==='linux'&&process.getuid?.()===0&&process.pid===1&&process.env.GITHUB_ACTIONS==='true'&&
+  process.env.RUNNER_ENVIRONMENT==='github-hosted'&&process.env.RUNNER_OS==='Linux'&&/^net:\[\d+\]$/.test(outer??'')&&
+  fs.readlinkSync('/proc/self/ns/net')!==outer,'journal_root');
+ return null;
+}
+function journalIdentity(root,target,baseline,inventorySha256,authority,action){
+ applicationPublicationServicePlan(target,baseline);
+ need(/^[a-f0-9]{64}(?![\s\S])/.test(inventorySha256??''),'journal_inventory');
+ const owner=journalRoot(root,authority);
+ if(owner)need(owner.action===action&&owner.target===target&&owner.baseline===baseline&&authority.inventorySha256===inventorySha256,'journal_identity');
+ ownedReleasePath(root,{directory:true,privateMode:true});
+}
+function assertReservedSlotRecord(value,baseline){
+ if(value===undefined)return;
+ need(value&&Object.keys(value).sort().join(',')==='port,rollbackPort,rollbackTarget'&&value.port===3111&&
+  Number.isSafeInteger(value.rollbackPort)&&value.rollbackPort>=3103&&value.rollbackPort<=3110&&value.rollbackTarget===baseline,'reserved_slot_record');
+}
+export function readOrdinaryApplicationPublicationRecord(root,name,authority){
+ journalRoot(root,authority);
+ ownedReleasePath(root,{directory:true,privateMode:true});
+ need(typeof name==='string'&&/^(?:completed\.json|recovery-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.json)(?![\s\S])/.test(name),'record_name');
+ const persisted=bookingHostRead(root+'/'+name,{binary:true}),value=JSON.parse(persisted.toString('utf8'));
+ need(persisted.equals(Buffer.from(JSON.stringify(value)+'\n')),'record_encoding');
+ return {value,sha256:digest(persisted)};
+}
+function completeRecord(root,{target,baseline,proof,recovered=false}){
+ assertReservedSlotRecord(proof?.reservedSlot,baseline);
+ if(proof?.reservedSlot)need(proof.kind==='ordinary-application-release-readonly-verified'&&proof.target===target&&proof.baseline===baseline,'reserved_completion_identity');
+ seal(root,'completed.json',{kind:'ordinary-application-publication-completed',target,baseline,proof,
+  ...(recovered?{controllerReceiptRecoveredWithoutReplay:true}:{}),mailEnabled:false,at:new Date().toISOString()});
+}
+export function writeOrdinaryApplicationRecoveryRecord({root,target,baseline,inventorySha256,result,authority}){
+ journalIdentity(root,target,baseline,inventorySha256,authority,'recover');
+ need(result?.target===target&&[target,baseline].includes(result.actualTarget),'recovery_identity');
+ assertReservedSlotRecord(result.reservedSlot,baseline);
+ if(result.reservedSlot)need(result.actualTarget===baseline&&result.oldVersionsAndEvidenceRetained===true,'reserved_recovery_identity');
+ const name='recovery-'+randomUUID()+'.json';
+ seal(root,name,{kind:'ordinary-application-recovery-verified',target,sourceInventorySha256:inventorySha256,...result,at:new Date().toISOString()});
+ return name;
 }
 function jobLock(root,work,{optional=false}={}){
  ownedReleasePath(root,{directory:true,privateMode:true});const file=root+'/controller.lock';
@@ -108,8 +158,7 @@ export async function recoverOrdinaryApplicationPublication(target,baseline){
  if(!fs.existsSync(operation)&&current?.applicationCompletion?.status==='completed'&&current.status==='active'){
   const proof=await observeApplicationRelease(target);
   if(!fs.existsSync(root+'/completed.json'))jobLock(root,()=>{
-   if(!fs.existsSync(root+'/completed.json'))seal(root,'completed.json',{kind:'ordinary-application-publication-completed',target,baseline,proof,
-    controllerReceiptRecoveredWithoutReplay:true,mailEnabled:false,at:new Date().toISOString()});
+   if(!fs.existsSync(root+'/completed.json'))completeRecord(root,{target,baseline,proof,recovered:true});
   },{optional:true});
   return{kind:'ordinary-application-complete-no-replay',target,actualTarget:target,proof};
  }
@@ -118,41 +167,61 @@ export async function recoverOrdinaryApplicationPublication(target,baseline){
   ?await withApplicationOrphanRecoveryLocks({target},lock=>recoverApplicationPublicationUnderLock(lock))
   :await withApplicationPublicationLocks({target,action:'recover'},lock=>recoverApplicationPublicationUnderLock(lock));
  const result=proof.result??proof;
- seal(root,'recovery-'+randomUUID()+'.json',{kind:'ordinary-application-recovery-verified',target,sourceInventorySha256:plan.inventorySha256,...result,at:new Date().toISOString()});
+ writeOrdinaryApplicationRecoveryRecord({root,target,baseline,inventorySha256:plan.inventorySha256,result,authority:plan});
  return result;
 }
 
-export async function runOrdinaryApplicationPublication(target,baseline){
- const plan=invocation('run',target,baseline),root=directory(target),readState=()=>state(target);
+// The protected host entry and the isolated integration lab use the same
+// locked, durable coordinator. Only host operations differ; the CLI still
+// requires its fixed production invocation and never accepts adapter inputs.
+export async function runJournaledOrdinaryApplicationPublication({root,target,baseline,inventorySha256,readState,review,
+ afterAdmission,stage,activate,audit,verifyExistingCompletion,recover,authority}){
+ journalIdentity(root,target,baseline,inventorySha256,authority,'run');
  return jobLock(root,()=>{
- const selected=ordinaryPublicationSteps(target,baseline,readState()),attemptId=randomUUID(),attempt=root+'/attempt-'+attemptId;
- fs.mkdirSync(attempt,{mode:0o700});bookingHostSync(root);
+ const selected=ordinaryPublicationSteps(target,baseline,readState()),attemptId=randomUUID(),directory=root+'/attempt-'+attemptId;
+ const attempt=Object.freeze({attemptId,directory});
+ fs.mkdirSync(directory,{mode:0o700});bookingHostSync(root);
  return executeOrdinaryApplicationPublication({target,
-  admit:async()=>{const review=await collectRemoteReleaseReview(target);assertReviewFresh(review,target);seal(attempt,'admission.json',{kind:'ordinary-application-publication-admitted',target,baseline,attemptId,selected,review,inventorySha256:plan.inventorySha256,mailEnabled:false,at:new Date().toISOString()});
-   const log=attempt+'/host-boot.log',fd=fs.openSync(log,fs.constants.O_WRONLY|fs.constants.O_CREAT|fs.constants.O_EXCL|fs.constants.O_NOFOLLOW,0o600);
-   try{const result=spawnSync('/usr/bin/node',[plan.source+'/scripts/application-release-host-reboot.mjs','reconcile'],{cwd:plan.source,env:bookingHostEnvironment(),stdio:['ignore',fd,fd],timeout:900000});need(result.status===0&&!result.signal&&!result.error,'host_boot_recovery_unconfirmed');}finally{fs.fsyncSync(fd);fs.closeSync(fd);}
+  admit:async()=>{const approved=await review();seal(directory,'admission.json',{kind:'ordinary-application-publication-admitted',target,baseline,attemptId,selected,review:approved,inventorySha256,mailEnabled:false,at:new Date().toISOString()});
+   await afterAdmission?.(attempt);
   },
   stage:async()=>{
    const args=ordinaryPublicationSteps(target,baseline,readState()).stage;
-   if(args)await child(plan.source,args,attempt+'/stage.log',1500000);
+   if(args)await stage(args,attempt);
    need(['ready-no-database','active'].includes(readState()?.status),'stage_incomplete');
   },
-  activate:async()=>{const args=ordinaryPublicationSteps(target,baseline,readState()).activate;if(args)await child(plan.source,args,attempt+'/activate.log',600000);},
-  audit:()=>observeApplicationRelease(target),
+  activate:async()=>{const args=ordinaryPublicationSteps(target,baseline,readState()).activate;if(args)await activate(args,attempt);},
+  audit,
   complete:async proof=>{
-   if(fs.existsSync(root+'/completed.json')){const completed=JSON.parse(bookingHostRead(root+'/completed.json'));need(completed.target===target&&applicationPublicationProof(readOnlineRetentionHistory(),target).completionCertificates.includes(completed.proof.certificateSha256),'completion_changed');return;}
-   seal(root,'completed.json',{kind:'ordinary-application-publication-completed',target,baseline,proof,mailEnabled:false,at:new Date().toISOString()});
+   if(fs.existsSync(root+'/completed.json')){const {value:completed}=readOrdinaryApplicationPublicationRecord(root,'completed.json',authority);need(completed.target===target&&await verifyExistingCompletion(completed),'completion_changed');return;}
+   completeRecord(root,{target,baseline,proof});
   },
-  failed:async error=>seal(attempt,'controller-failure.json',{kind:'ordinary-application-controller-failed',target,attemptId,errorSha256:digest(String(error?.message)),originalFailureRetained:true,at:new Date().toISOString()}),
-  recover:async()=>{
+  failed:async error=>seal(directory,'controller-failure.json',{kind:'ordinary-application-controller-failed',target,attemptId,errorSha256:digest(String(error?.message)),originalFailureRetained:true,at:new Date().toISOString()}),
+  recover:()=>recover(attempt),
+ });});
+}
+
+export async function runOrdinaryApplicationPublication(target,baseline){
+ const plan=invocation('run',target,baseline),root=directory(target);
+ return runJournaledOrdinaryApplicationPublication({root,target,baseline,inventorySha256:plan.inventorySha256,readState:()=>state(target),authority:plan,
+  review:async()=>{const review=await collectRemoteReleaseReview(target);assertReviewFresh(review,target);return review;},
+  afterAdmission:({directory})=>{
+   const log=directory+'/host-boot.log',fd=fs.openSync(log,fs.constants.O_WRONLY|fs.constants.O_CREAT|fs.constants.O_EXCL|fs.constants.O_NOFOLLOW,0o600);
+   try{const result=spawnSync('/usr/bin/node',[plan.source+'/scripts/application-release-host-reboot.mjs','reconcile'],{cwd:plan.source,env:bookingHostEnvironment(),stdio:['ignore',fd,fd],timeout:900000});need(result.status===0&&!result.signal&&!result.error,'host_boot_recovery_unconfirmed');}finally{fs.fsyncSync(fd);fs.closeSync(fd);}
+  },
+  stage:(args,{directory})=>child(plan.source,args,directory+'/stage.log',1500000),
+  activate:(args,{directory})=>child(plan.source,args,directory+'/activate.log',600000),
+  audit:()=>observeApplicationRelease(target),
+  verifyExistingCompletion:completed=>applicationPublicationProof(readOnlineRetentionHistory(),target).completionCertificates.includes(completed.proof.certificateSha256),
+  recover:async({directory})=>{
    // A fresh node has the immutable recovery invocation, independent of this
    // controller's event loop, argv and failed child's operation token.
-   const log=attempt+'/controller-recovery.log',fd=fs.openSync(log,fs.constants.O_WRONLY|fs.constants.O_CREAT|fs.constants.O_EXCL|fs.constants.O_NOFOLLOW,0o600);
+   const log=directory+'/controller-recovery.log',fd=fs.openSync(log,fs.constants.O_WRONLY|fs.constants.O_CREAT|fs.constants.O_EXCL|fs.constants.O_NOFOLLOW,0o600);
    try{const result=spawnSync('/usr/bin/node',[plan.entry,'recover',target,baseline],{cwd:plan.source,env:bookingHostEnvironment(),stdio:['ignore',fd,fd],timeout:1500000});need(result.status===0&&!result.signal&&!result.error,'independent_recovery_unconfirmed');}
    finally{fs.fsyncSync(fd);fs.closeSync(fd);}
    const current=JSON.parse(bookingHostRead(RELEASE+'/active.json'));return{actualTarget:current.target};
   },
- });});
+ });
 }
 
 export async function startOrdinaryApplicationPublication(target,baseline){
