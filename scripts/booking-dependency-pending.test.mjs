@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {runInNewContext} from 'node:vm';
+import {projectLegacyBookingPendingBody} from './test-support/ordinary-booking-history-projection.mjs';
 import ts from 'typescript';
 import {assertBookingDependencyToolNoPending} from './booking-dependency-pending.mjs';
 import {BOOKING_DEPENDENCY_STATES as STATES} from './booking-dependency-continuation-policy.mjs';
 const read=f=>readFileSync(new URL('./'+f,import.meta.url),'utf8').replaceAll('\r\n','\n'),source=read('booking-dependency-pending.mjs');
 function node(file,name){const ast=ts.createSourceFile('x.mjs',file,ts.ScriptTarget.Latest,true,ts.ScriptKind.JS),n=ast.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text===name);assert.ok(n,name);return n.getText(ast);}
 test('the full pending collector is byte-identical, so every old pending case and refusal remains',()=>{
- assert.equal(node(source,'bookingHandoffPendingBody'),node(read('booking-handoff-pending.mjs'),'bookingHandoffPendingBody'));
+ assert.equal(node(source,'bookingHandoffPendingBody'),projectLegacyBookingPendingBody(node(read('booking-handoff-pending.mjs'),'bookingHandoffPendingBody')));
  assert.equal(node(source,'validateBookingRollbackTerminal'),node(read('booking-handoff-pending.mjs'),'validateBookingRollbackTerminal'));
  assert.equal(node(source,'privateRead'),node(read('booking-handoff-pending.mjs'),'privateRead'));
  assert.throws(()=>assertBookingDependencyToolNoPending('exception'),/unexpected_pending_argument/);

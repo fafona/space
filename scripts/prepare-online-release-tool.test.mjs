@@ -17,7 +17,7 @@ import {CONTACT_WECHAT_STAGED_REPAIR} from './contact-wechat-staged-tool-repair-
 import {LOGIN_UNBUILT_REPAIR,LOGIN_UNBUILT_REPAIR_FILES,LOGIN_UNBUILT_REPAIR_PRESERVED} from './merchant-login-unbuilt-repair-policy.mjs';
 import {runInNewContext} from 'node:vm';
 import {WEB_RELEASE_FILES} from './web-presentation-release-policy.mjs';
-import {createOnlineReleaseToolPlan, executeOnlineReleaseToolPlan, verifyOnlineReleaseTool,
+import {createOnlineReleaseToolPlan, executeOnlineReleaseToolPlan, verifyOnlineReleaseTool, verifyOrdinaryHistoryBootstrap,
   verifyOnlineToolBootstrap, assertOnlineToolOwnedPath, assertOnlineToolNoPending,
   withOnlineToolPreparationLocks, prepareOnlineReleaseToolMain, TOOL_REQUIRED_FILES,
   TOOL_SPARSE_PATTERNS, UNPUBLISHED_CANDIDATE_INCIDENT, UNPUBLISHED_CANDIDATE_ABSENT_PATHS,
@@ -32,13 +32,13 @@ const stagedRepairPolicy = fileURLToPath(new URL('./attendance-staged-tool-repai
 const contactStagedRepairPolicy = fileURLToPath(new URL('./contact-wechat-staged-tool-repair-policy.mjs', import.meta.url));
 const loginUnbuiltRepairPolicy = fileURLToPath(new URL('./merchant-login-unbuilt-repair-policy.mjs', import.meta.url));
 const googleUnbuiltClosePolicy = fileURLToPath(new URL('./google-transition-unbuilt-close-policy.mjs', import.meta.url));
-test('bootstrap has four byte-verified builtin-only policy dependencies before verified CLI housekeeping', () => {
+test('bootstrap verifies all four builtin policy dependencies and the ordinary history source before loading it', () => {
   const source = fs.readFileSync(self, 'utf8');
   assert.deepEqual([...source.matchAll(/^import .+ from '([^']+)';$/gm)].map(match => match[1]),
     ['./google-transition-unbuilt-close-policy.mjs', 'node:fs', 'node:path', 'node:crypto', 'node:child_process', 'node:url', './attendance-staged-tool-repair-policy.mjs','./contact-wechat-staged-tool-repair-policy.mjs','./merchant-login-unbuilt-repair-policy.mjs']);
   assert.doesNotMatch(source, /\brequire\s*\(/);
-  assert.equal([...source.matchAll(/\bimport\s*\(/g)].length, 1);
-  assert.ok(source.indexOf('const prepared = prepareOnlineReleaseToolMain();') < source.indexOf('import(`file://${prepared.directory}/scripts/online-release-tool-retention.mjs`)'));
+  assert.equal([...source.matchAll(/\bimport\s*\(/g)].length, 2);
+  assert.ok(source.indexOf('prepareOnlineReleaseToolMain().then(prepared =>') < source.indexOf('import(`file://${prepared.directory}/scripts/online-release-tool-retention.mjs`)'));
   assert.match(source, /runOnlineReleaseToolRetention\(\{target: prepared\.target, bootstrapDirectory\}\)/);
   assert.match(source, /\.\.\.prepared, toolRetention/);
   assert.match(source, /toolRetention: \{status: 'pending', reason: 'online_tool_retention_module_unavailable'\}/);
@@ -58,7 +58,7 @@ test('bootstrap has four byte-verified builtin-only policy dependencies before v
   assert.match(source, /policyBytes\.equals\(Buffer\.from\(git\(plan\.app, \['show', `\$\{plan\.target\}:\$\{policyName\}`\]\)\)\)/);
   const ordinaryCli = source.slice(source.indexOf('export function prepareOnlineReleaseToolMain'));
   assert.doesNotMatch(ordinaryCli, /fixedStagedRepairReceipt|fixedContactWechatStagedRepairReceipt|fixedLoginUnbuiltRepairReceipt/);
-  assert.match(ordinaryCli, /verifyOnlineToolBootstrap\(plan\); assertOnlineToolNoPending\(\);/);
+  assert.match(ordinaryCli, /withOnlineToolPreparationLocks\([\s\S]*verifyOrdinaryHistoryBootstrap\(plan\);[\s\S]*import\('\.\/booking-handoff-pending\.mjs'\);\s*assertHeld\(\);\s*assertOrdinaryBookingCompatibleHistory\(\);\s*assertHeld\(\);[\s\S]*executeOnlineReleaseToolPlan/);
 });
 function fixturePath(location, kind = 'directory') {
   const value = fs.lstatSync(location);
@@ -93,7 +93,8 @@ function fixture(t) {
   files.set('public/downloads/nested/test.txt', 'omitted\n');
   files.set('public/downloads-other/keep.txt', 'keep sibling\n');
   files.set('docs/public/downloads/keep.md', 'keep non-root path\n');
-  files.set('.gitignore', '/node_modules\n/.next\n.env.local\n');
+  files.set('package.json', '{"private":true}\n');
+  files.set('.gitignore', '/node_modules\n/.next\n.env.local\n/scripts/ignored-module.mjs\n');
   for (const [name, value] of files) {const location = path.join(app, name); fs.mkdirSync(path.dirname(location), {recursive: true}); fs.writeFileSync(location, value);}
   fixtureGit(app, ['add', '.']); fixtureGit(app, ['commit', '-m', 'Synthetic source']);
   const target = fixtureGit(app, ['rev-parse', 'HEAD']).trim(); fixtureGit(app, ['update-ref', 'refs/remotes/origin/main', target]);
@@ -102,6 +103,44 @@ function fixture(t) {
   return {directory, app, toolRoot, target, plan, ports, calls, files};
 }
 function sparseFile(f) {return path.resolve(f.plan.directory, fixtureGit(f.plan.directory, ['rev-parse', '--git-path', 'info/sparse-checkout']).trim());}
+
+test('ordinary bootstrap rejects ignored executables and unchanged-index drift before importing', {skip: process.platform === 'win32' && 'POSIX permissions and inode checks'}, t => {
+  const f = fixture(t), self = path.join(f.app, 'scripts/prepare-online-release-tool.mjs');
+  assert.doesNotThrow(() => verifyOrdinaryHistoryBootstrap(f.plan, self, f.ports));
+  const ignored = path.join(f.app, 'scripts/ignored-module.mjs');
+  fs.writeFileSync(ignored, 'throw Error("must not run");');
+  assert.throws(() => verifyOrdinaryHistoryBootstrap(f.plan, self, f.ports), /history_bootstrap_source/);
+  fs.unlinkSync(ignored);
+  const dependency = 'scripts/booking-handoff-pending.mjs';
+  fixtureGit(f.app, ['update-index', '--assume-unchanged', dependency]);
+  fs.appendFileSync(path.join(f.app, dependency), '\nthrow Error("must not run");');
+  assert.throws(() => verifyOrdinaryHistoryBootstrap(f.plan, self, f.ports), /history_bootstrap_source/);
+});
+
+test('ordinary preparation cannot create a missing deployment lock and retains its own lock across module load', {skip: process.platform === 'win32' && 'POSIX modes and lock identity'}, async t => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'online-tool-lock-fixture-')));
+  t.after(() => {assert.ok(path.basename(root).startsWith('online-tool-lock-fixture-')); fs.rmSync(root, {recursive: true});});
+  const deployLock = path.join(root, 'deploy.lock'), operation = path.join(root, 'operation.lock');
+  const options = {checkPath: fixturePath, spawn: () => ({status: 0}), existingDeployLock: true};
+  assert.throws(() => withOnlineToolPreparationLocks({deployLock, maintenance: root}, () => assert.fail('worked without lock'), options), {code: 'ENOENT'});
+  assert.equal(fs.existsSync(deployLock), false);
+  fs.writeFileSync(deployLock, 'pre-existing', {mode: 0o600});
+  let release, capability;
+  const pending = new Promise(resolve => {release = resolve;});
+  const completion = withOnlineToolPreparationLocks({deployLock, maintenance: root}, async assertHeld => {
+    capability = assertHeld;
+    assertHeld();
+    await pending;
+    assertHeld();
+    throw Error('history refused');
+  }, options);
+  assert.equal(fs.existsSync(operation), true);
+  release();
+  await assert.rejects(completion, /history refused/);
+  assert.equal(fs.existsSync(operation), false);
+  assert.equal(fs.readFileSync(deployLock, 'utf8'), 'pre-existing');
+  assert.throws(capability);
+});
 
 test('fixed plan rejects traversal, arbitrary roots/options and mutated plans', () => {
   for (const target of ['', '../bad', 'a'.repeat(39), 'A'.repeat(40), 'a'.repeat(40) + '\n']) assert.throws(() => createOnlineReleaseToolPlan(target), /invocation_invalid/);

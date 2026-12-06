@@ -12,6 +12,7 @@ import {bookingHandoffFixture} from './test-support/booking-handoff-retention-fi
 import {assertBookingRollbackToolPreparation} from './booking-handoff-retention.mjs';
 import {buildOnlineRetentionReceipt} from './online-release-retention.mjs';
 import {retentionHash} from './online-release-retention-policy.mjs';
+import {projectLegacyBookingPendingBody} from './test-support/ordinary-booking-history-projection.mjs';
 import * as standard from './prepare-online-release-tool.mjs';
 const clone=structuredClone,hash=x=>createHash('sha256').update(x).digest('hex');
 const read=name=>fs.readFileSync(new URL(name,import.meta.url),'utf8').replaceAll('\r\n','\n');
@@ -31,7 +32,7 @@ test('the new guard is byte-for-byte the frozen original after removing only its
   const original=read('./prepare-online-release-tool.mjs');assertBookingBasePendingGuardSource(original);
   assert.equal(BOOKING_BASE_PENDING_GUARD_SHA256,'2d0b65ce8ff36b2658af66d54210a069523e66c2b969584118b36c0fe58c314b');
   const s=read('./booking-handoff-pending.mjs'),from=s.indexOf('function bookingHandoffPendingBody'),to=s.indexOf('export function assertBookingBasePendingGuardSource');
-  let body=s.slice(from,to).replace('function bookingHandoffPendingBody','export function assertOnlineToolNoPending');
+  let body=projectLegacyBookingPendingBody(s.slice(from,to)).replace('function bookingHandoffPendingBody','export function assertOnlineToolNoPending');
   body=body.replace('checkPath = assertOnlineToolOwnedPath, builtPair)','checkPath = assertOnlineToolOwnedPath)');
   const repairStart=body.indexOf('    // BEGIN exact already-built booking smoke repair;'),repairEnd=body.indexOf('    // END exact already-built booking smoke repair.\n',repairStart);
   assert.ok(repairStart>0&&repairEnd>repairStart);body=body.slice(0,repairStart)+body.slice(repairEnd+'    // END exact already-built booking smoke repair.\n'.length);

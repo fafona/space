@@ -146,6 +146,13 @@ export async function withReviewedApplicationExecution({target,baseline,lock},wo
  assertRecordedSchemaDatabase(manifest);
  assertApplicationReleasePackage(JSON.parse(sourceGit(REPOSITORY,['show',baseline+':package.json'])),JSON.parse(sourceGit(REPOSITORY,['show',target+':package.json'])));
  const prior=priorStates(target),state=ROOT+'/'+target+'/state.json';
+ // Only a new ordinary admission consumes the historical preflight. Existing
+ // continuity and independent recovery stay bound to the original inventory.
+ if(process.argv[2]==='stage-application'&&!fs.existsSync(state)){
+  const {assertOrdinaryApplicationHistoryPreflight}=await import('./application-release-history-preflight.mjs');
+  assertOrdinaryApplicationHistoryPreflight({target,baseline,lock});
+  need(isDeepStrictEqual(priorStates(target),prior),'prior_states_changed');
+ }
  if(fs.existsSync(state))need(JSON.parse(bookingHostRead(state)).applicationPriorStatesSha256===prior.sha256,'prior_states_changed');
  assertReviewFresh(review,target);
  const context={target,lock,prior,public:Object.freeze({kind:APPLICATION_RELEASE_LANE,target,baseline,manifestSha256:proof.manifestSha256,

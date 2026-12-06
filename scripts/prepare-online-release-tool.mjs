@@ -17,6 +17,7 @@ const STAGED_REPAIR_POLICY = 'scripts/attendance-staged-tool-repair-policy.mjs';
 const CONTACT_STAGED_REPAIR_POLICY = 'scripts/contact-wechat-staged-tool-repair-policy.mjs';
 const LOGIN_UNBUILT_REPAIR_POLICY = 'scripts/merchant-login-unbuilt-repair-policy.mjs';
 const GOOGLE_UNBUILT_CLOSE_POLICY = 'scripts/google-transition-unbuilt-close-policy.mjs';
+const ORDINARY_HISTORY = 'scripts/booking-handoff-pending.mjs';
 const SHA = /^[a-f0-9]{40}$/;
 export const TOOL_SPARSE_PATTERNS = '/*\n!/public/downloads/\n';
 export const TOOL_REQUIRED_FILES = Object.freeze([
@@ -24,6 +25,9 @@ export const TOOL_REQUIRED_FILES = Object.freeze([
   'scripts/online-release-rolling.mjs', 'scripts/online-release-rolling-policy.mjs',
   'scripts/online-release-retirement.mjs', 'scripts/online-release-retirement-policy.mjs',
   'scripts/online-release-ordinary-slot-policy.mjs', 'scripts/online-release-reserved-slot-publication-policy.mjs', 'scripts/application-release-slot-worker.mjs',
+  ORDINARY_HISTORY, 'scripts/ordinary-unpublished-template-closure-reader.mjs', 'scripts/ordinary-unpublished-template-closure-policy.mjs',
+  'scripts/ordinary-unpublished-template-closure-fs.mjs', 'scripts/ordinary-unpublished-template-closure-bootstrap.mjs',
+  'scripts/application-release-history-preflight.mjs',
   'scripts/web-presentation-release-policy.mjs', 'scripts/contact-card-release-policy.mjs',
   'scripts/online-static-recovery.mjs', 'scripts/apply-production-database-migrations.mjs',
   'scripts/check-database-backup-readiness.mjs', 'scripts/check-supabase-migrations.mjs',
@@ -325,7 +329,8 @@ function gitEnvironment() {
   // Do not inherit GIT_DIR, GIT_WORK_TREE, config injection, credential helpers
   // or caller SSH commands. No command in this tool contacts a remote.
   return {PATH: '/usr/bin:/bin', HOME: '/root', LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8',
-    GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0'};
+    GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0',
+    GIT_NO_REPLACE_OBJECTS: '1', GIT_ALLOW_PROTOCOL: ''};
 }
 export function runOnlineToolGit(cwd, args, input) {
   const result = spawnSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'core.autocrlf=false', '-c', 'core.eol=lf', ...args], {
@@ -526,12 +531,22 @@ export function assertOnlineToolNoPending({maintenance = MAINTENANCE, releaseRoo
 }
 
 export function withOnlineToolPreparationLocks({deployLock, maintenance}, work, {
-  checkPath = assertOnlineToolOwnedPath, spawn = spawnSync,
+  checkPath = assertOnlineToolOwnedPath, spawn = spawnSync, existingDeployLock = false,
 } = {}) {
   checkPath(path.dirname(deployLock)); checkPath(maintenance);
-  if (exists(deployLock)) checkPath(deployLock, 'file');
-  const fd = fs.openSync(deployLock, fs.constants.O_RDWR | fs.constants.O_CREAT | (fs.constants.O_NOFOLLOW ?? 0), 0o600);
+  if (existingDeployLock || exists(deployLock)) checkPath(deployLock, 'file');
+  const fd = fs.openSync(deployLock, fs.constants.O_RDWR | (existingDeployLock ? 0 : fs.constants.O_CREAT) | (fs.constants.O_NOFOLLOW ?? 0), 0o600);
   const operation = path.join(maintenance, 'operation.lock'); let held = false, identity;
+  function release() {
+    try {
+      if (held) {
+        checkPath(operation); const actual = fs.lstatSync(operation);
+        if (!identity || actual.dev !== identity.dev || actual.ino !== identity.ino) fail('operation_lock_changed');
+        fs.rmdirSync(operation); // Only the empty directory this call created.
+      }
+    } finally {fs.closeSync(fd);}
+  }
+  let deferred = false;
   try {
     checkPath(deployLock, 'file');
     const opened = fs.fstatSync(fd), onDisk = fs.lstatSync(deployLock);
@@ -542,16 +557,21 @@ export function withOnlineToolPreparationLocks({deployLock, maintenance}, work, 
     if (locked.status !== 0 || locked.signal || locked.error) fail('deploy_lock_busy');
     fs.mkdirSync(operation, {mode: 0o700}); held = true; checkPath(operation);
     identity = fs.lstatSync(operation);
-    return work();
-  } finally {
-    try {
-      if (held) {
-        checkPath(operation); const actual = fs.lstatSync(operation);
-        if (!identity || actual.dev !== identity.dev || actual.ino !== identity.ino) fail('operation_lock_changed');
-        fs.rmdirSync(operation); // Only the empty directory this call created.
-      }
-    } finally {fs.closeSync(fd);}
-  }
+    function assertHeld() {
+      if (!held) fail('operation_lock_changed');
+      checkPath(deployLock, 'file'); checkPath(operation);
+      const current = fs.lstatSync(deployLock), openedNow = fs.fstatSync(fd), operationNow = fs.lstatSync(operation);
+      if (current.dev !== opened.dev || current.ino !== opened.ino || openedNow.dev !== opened.dev || openedNow.ino !== opened.ino ||
+          operationNow.dev !== identity.dev || operationNow.ino !== identity.ino || (operationNow.mode & 0o777) !== 0o700 ||
+          fs.readdirSync(operation).length) fail('operation_lock_changed');
+    }
+    const result = work(assertHeld);
+    if (result && typeof result.then === 'function') {
+      const completion = Promise.resolve(result).finally(release);
+      deferred = true; return completion;
+    }
+    return result;
+  } finally {if (!deferred) release();}
 }
 
 export function verifyOnlineToolBootstrap(plan, self = fileURLToPath(import.meta.url), ports = {}) {
@@ -576,29 +596,75 @@ export function verifyOnlineToolBootstrap(plan, self = fileURLToPath(import.meta
   git(plan.app, ['merge-base', '--is-ancestor', sourceHead, plan.target]);
 }
 
+// The ordinary history reader has transitive local imports. Before importing it
+// from a standalone bootstrap, match the entire scripts tree (no extras) and
+// package metadata to the reviewed Git object, not just the entry script. No
+// file is loaded from a previously installed tool as a substitute.
+export function verifyOrdinaryHistoryBootstrap(plan, self = fileURLToPath(import.meta.url), ports = {}) {
+  verifyOnlineToolBootstrap(plan, self, ports);
+  const {git = runOnlineToolGit, checkPath = assertOnlineToolOwnedPath} = ports;
+  const root = path.dirname(path.dirname(self));
+  const inventory = readOnlineToolInventory(plan, git);
+  const expected = new Map(inventory.filter(({name}) => name.startsWith('scripts/')).map(row => [row.name, row.oid]));
+  const manifest = inventory.find(({name}) => name === 'package.json');
+  if (!manifest || !expected.has(ORDINARY_HISTORY)) fail('history_bootstrap_source');
+  const hashFile = (file, oid) => {
+    checkPath(file, 'file');
+    const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
+    try {
+      const same = (a, b) => ['dev', 'ino', 'uid', 'mode', 'nlink', 'size', 'mtimeMs', 'ctimeMs'].every(key => a[key] === b[key]);
+      const before = fs.fstatSync(fd), onDisk = fs.lstatSync(file);
+      if (!same(before, onDisk) || !before.isFile() || before.nlink !== 1 || (before.mode & 0o022) ||
+        blobId(fs.readFileSync(fd)) !== oid || !same(before, fs.fstatSync(fd)) || !same(before, fs.lstatSync(file))) fail('history_bootstrap_source');
+    } finally {fs.closeSync(fd);}
+  };
+  const seen = new Set(), directories = new Set(['scripts']);
+  for (const name of expected.keys()) {
+    for (let folder = path.posix.dirname(name); folder !== '.'; folder = path.posix.dirname(folder)) directories.add(folder);
+  }
+  function walk(relative) {
+    const filename = path.join(root, relative); checkPath(filename);
+    for (const entry of fs.readdirSync(filename, {withFileTypes: true})) {
+      const child = `${relative}/${entry.name}`;
+      if (entry.isDirectory() && directories.has(child)) walk(child);
+      else if (entry.isFile() && expected.has(child)) {hashFile(path.join(root, child), expected.get(child)); seen.add(child);}
+      else fail('history_bootstrap_source');
+    }
+  }
+  hashFile(path.join(root, manifest.name), manifest.oid);
+  walk('scripts');
+  if (seen.size !== expected.size) fail('history_bootstrap_source');
+  validateTarget(plan, git);
+}
+
 export function prepareOnlineReleaseToolMain(args = process.argv.slice(2)) {
-  if (process.platform !== 'linux' || process.getuid?.() !== 0 || args.length !== 1) fail('invocation_invalid');
+  if (process.platform !== 'linux' || process.getuid?.() !== 0 || args.length !== 1 ||
+      process.execArgv.length || process.env.NODE_OPTIONS || process.env.NODE_PATH) fail('invocation_invalid');
   const plan = createOnlineReleaseToolPlan(args[0]);
   verifyOnlineToolBootstrap(plan);
-  return withOnlineToolPreparationLocks({deployLock: `${APP}.deploy.lock`, maintenance: MAINTENANCE}, () => {
-    verifyOnlineToolBootstrap(plan); assertOnlineToolNoPending();
+  return withOnlineToolPreparationLocks({deployLock: `${APP}.deploy.lock`, maintenance: MAINTENANCE}, async assertHeld => {
+    verifyOrdinaryHistoryBootstrap(plan);
+    const {assertOrdinaryBookingCompatibleHistory} = await import('./booking-handoff-pending.mjs');
+    assertHeld();
+    assertOrdinaryBookingCompatibleHistory();
+    assertHeld();
     if (!exists(TOOL_ROOT)) {assertOnlineToolOwnedPath(path.dirname(TOOL_ROOT)); fs.mkdirSync(TOOL_ROOT, {mode: 0o700});}
     const previousUmask = process.umask(0o077);
     try {return executeOnlineReleaseToolPlan(plan);} finally {process.umask(previousUmask);}
-  });
+  }, {existingDeployLock: true});
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const prepared = prepareOnlineReleaseToolMain();
-    // Preparation's exported synchronous contract is unchanged. Only the CLI
-    // runs bounded housekeeping from the newly verified target checkout. The
-    // old bootstrap may still be executing and is explicitly protected.
-    const bootstrapDirectory = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-    import(`file://${prepared.directory}/scripts/online-release-tool-retention.mjs`)
-      .then(module => module.runOnlineReleaseToolRetention({target: prepared.target, bootstrapDirectory}))
-      .then(toolRetention => console.log(JSON.stringify({...prepared, toolRetention})))
-      .catch(() => console.log(JSON.stringify({...prepared,
-        toolRetention: {status: 'pending', reason: 'online_tool_retention_module_unavailable'}})));
+    prepareOnlineReleaseToolMain().then(prepared => {
+      // Only the CLI runs bounded housekeeping from the newly verified target
+      // checkout. The bootstrap may still be executing and stays protected.
+      const bootstrapDirectory = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+      return import(`file://${prepared.directory}/scripts/online-release-tool-retention.mjs`)
+        .then(module => module.runOnlineReleaseToolRetention({target: prepared.target, bootstrapDirectory}))
+        .then(toolRetention => console.log(JSON.stringify({...prepared, toolRetention})))
+        .catch(() => console.log(JSON.stringify({...prepared,
+          toolRetention: {status: 'pending', reason: 'online_tool_retention_module_unavailable'}})));
+    }).catch(error => {console.error(error.message); process.exitCode = 1;});
   }
   catch (error) {console.error(error.message); process.exitCode = 1;}
 }
