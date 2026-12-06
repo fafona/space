@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import test from 'node:test';
+
+const workflow=readFileSync(new URL('../.github/workflows/release-toolchain.yml',import.meta.url),'utf8');
+const runner=readFileSync(new URL('../.github/scripts/template270-standalone-source-ci.mjs',import.meta.url),'utf8');
+const splitName='      - name: Prepare Template270 Standalone Source\n';
+
+test('only the existing protected-main push job produces and registers a source-only Template270 package',()=>{
+ const sections=workflow.split(splitName);
+ assert.equal(sections.length,2);
+ const [unchanged,tail]=sections;
+ assert.match(unchanged,/^on:\n  pull_request:\n    paths:\n/m);
+ assert.match(unchanged,/^  push:\n    branches: \[main, master\]\n/m);
+ assert.doesNotMatch(unchanged,/^  (?:workflow_dispatch|workflow_call|pull_request_target|workflow_run):/m);
+ assert.equal([...workflow.matchAll(/^  ([a-z][a-z0-9_]*):\n    name:/gm)].map(m=>m[1]).join(','),'toolchain');
+ assert.match(unchanged,/\n    name: Packaged Tools And Real Ingress Boundary\n/);
+ assert.match(unchanged,/permissions:\n  contents: read\n\njobs:/);
+ assert.match(unchanged,/name: Preserve Synthetic Reports\n        if: always\(\)[\s\S]+name: release-toolchain-ingress-evidence/);
+ assert.match(tail,/\$\{\{ success\(\) && github\.event_name == 'push' && github\.repository == 'fafona\/space' &&\n +github\.ref == 'refs\/heads\/main' && github\.ref_protected \}\}/);
+ assert.equal([...tail.matchAll(/^        if: \$\{\{ success\(\) && steps\.template270_pack\.outcome == 'success' \}\}$/gm)].length,3);
+ assert.match(tail,/name: Read Back Template270 Standalone Source\n        if: >-\n          \$\{\{ success\(\) && steps\.template270_pack\.outcome == 'success' &&\n +steps\.template270_upload\.outputs\.artifact-id != '' && steps\.template270_upload\.outputs\.artifact-digest != '' \}\}/);
+ assert.equal([...tail.matchAll(/^          overwrite: false$/gm)].length,2);
+ assert.equal([...tail.matchAll(/^          if-no-files-found: error$/gm)].length,2);
+ assert.match(tail,/Read Back Template270 Standalone Source[\s\S]+artifact-ids: \$\{\{ steps\.template270_upload\.outputs\.artifact-id \}\}[\s\S]+Register Template270 Standalone Source[\s\S]+artifact-digest/);
+ assert.doesNotMatch(tail,/permissions:|secrets\.|environment:|github-token:|deploy|attestations:|workflow_dispatch|overwrite: true/);
+});
+
+test('runner writes only a new temporary package and registration and never treats the upload digest as the bundle hash',()=>{
+ for(const guard of ['GITHUB_REF_PROTECTED','GITHUB_WORKFLOW_SHA','GITHUB_WORKFLOW_REF','GITHUB_EVENT_PATH','event.forced===false',
+  "'--untracked-files=no'",'fs.mkdtempSync',"flag:'wx'",'O_NOFOLLOW','TEMPLATE270_ARTIFACT_ID','TEMPLATE270_ARCHIVE_SHA256',
+  "readOwned(downloaded+'/bundle.json').equals(bytes)", 'bundleSha256:template270Hash(bytes)', 'buildTemplate270ArtifactRegistration({...plan,artifactId,archiveSha256})'])
+  assert.ok(runner.includes(guard),guard);
+ assert.doesNotMatch(runner,/\b(?:fetch|install|deploy|readTemplate270ClosureReceipt|GITHUB_TOKEN|production_binding)\b/);
+});

@@ -2,6 +2,8 @@ import {createHash} from 'node:crypto';
 import {isDeepStrictEqual as same} from 'node:util';
 import {RELEASE_REPOSITORY,RELEASE_REQUIRED_JOBS,RELEASE_SAFETY_JOB,validateReviewRuns} from './release-toolchain-source.mjs';
 import {TEMPLATE270_TARGET,needTemplate270,template270Canonical,template270Hash} from './ordinary-unpublished-template-closure-policy.mjs';
+import {assertTemplate270ArtifactObservation,assertTemplate270ArtifactObservationBytes,template270ArtifactNames,
+ TEMPLATE270_ARTIFACT_SOURCE_SCOPE,TEMPLATE270_ARTIFACT_WORKFLOW_PATH} from './release-toolchain-template270-artifact-registration.mjs';
 
 export const TEMPLATE270_STANDALONE_FILES=Object.freeze([
  'scripts/ordinary-unpublished-template-closure-bootstrap.mjs',
@@ -10,7 +12,7 @@ export const TEMPLATE270_STANDALONE_FILES=Object.freeze([
  'scripts/ordinary-unpublished-template-closure-reader.mjs',
  'scripts/ordinary-unpublished-template-closure.mjs',
 ]);
-export const TEMPLATE270_STANDALONE_SCOPE='exact-template270-private-candidate-closure-source-only';
+export const TEMPLATE270_STANDALONE_SCOPE=TEMPLATE270_ARTIFACT_SOURCE_SCOPE;
 export const TEMPLATE270_STANDALONE_ARTIFACT='template270-standalone-source-v1';
 const ISOLATED_KIND='template270-standalone-isolated-fixture';
 const MAX_BYTES=2*1024*1024,MAX_SOURCE=256*1024,MAX_TTL=10*60*1000;
@@ -41,7 +43,8 @@ const gitBlob=bytes=>createHash('sha1').update('blob '+bytes.length+'\0').update
 
 function assertPin(pin,{isolated,nowMs}){
  if(!isolated)need(PRODUCTION_PIN!==null&&pin===PRODUCTION_PIN,'production_binding_missing');
- need(keys(pin,['kind','schemaVersion','repository','scope','historicalTarget','reviewedCommit','reviewedTree','approvalSha256','reviewSha256','artifact','files','notBefore','expiresAt']),
+ const productionFields=isolated?[]:['repositoryId','registrationSha256','registrationArtifactId','registrationArchiveSha256','observationSha256'];
+ need(keys(pin,['kind','schemaVersion','repository','scope','historicalTarget','reviewedCommit','reviewedTree','approvalSha256','reviewSha256','artifact','files','notBefore','expiresAt',...productionFields]),
   'pin_shape');
  need(pin.kind===(isolated?ISOLATED_KIND:'template270-standalone-independent-production-pin')&&pin.schemaVersion===1&&
   pin.repository===RELEASE_REPOSITORY&&pin.scope===TEMPLATE270_STANDALONE_SCOPE&&pin.historicalTarget===TEMPLATE270_TARGET&&
@@ -49,9 +52,13 @@ function assertPin(pin,{isolated,nowMs}){
   sha256(pin.approvalSha256)&&sha256(pin.reviewSha256),'pin_identity');
  need(date(pin.notBefore)&&date(pin.expiresAt)&&Number.isSafeInteger(nowMs)&&Date.parse(pin.notBefore)<=nowMs&&
   nowMs<Date.parse(pin.expiresAt)&&Date.parse(pin.expiresAt)-Date.parse(pin.notBefore)<=MAX_TTL,'approval_expired_or_future');
- need(keys(pin.artifact,['name','id','workflowRunId','runAttempt','headSha','sha256'])&&pin.artifact.name===TEMPLATE270_STANDALONE_ARTIFACT&&
+ need(keys(pin.artifact,['name','id','workflowRunId','runAttempt','headSha','sha256',...(isolated?[]:['archiveSha256'])])&&
   positiveInt(pin.artifact.id)&&positiveInt(pin.artifact.workflowRunId)&&positiveInt(pin.artifact.runAttempt)&&
+  pin.artifact.name===(isolated?TEMPLATE270_STANDALONE_ARTIFACT:template270ArtifactNames(pin.artifact.workflowRunId,pin.artifact.runAttempt).artifactName)&&
   pin.artifact.headSha===pin.reviewedCommit&&sha256(pin.artifact.sha256),'artifact_pin');
+ if(!isolated)need(positiveInt(pin.repositoryId)&&sha256(pin.registrationSha256)&&sha256(pin.observationSha256)&&positiveInt(pin.registrationArtifactId)&&
+  pin.registrationArtifactId!==pin.artifact.id&&sha256(pin.registrationArchiveSha256)&&sha256(pin.artifact.archiveSha256)&&
+  new Set([pin.registrationSha256,pin.registrationArchiveSha256,pin.artifact.archiveSha256,pin.artifact.sha256,pin.observationSha256]).size===5,'registration_pin');
  need(Array.isArray(pin.files)&&pin.files.length===TEMPLATE270_STANDALONE_FILES.length&&pin.files.every((f,i)=>
   keys(f,['path','mode','gitBlob','sha256'])&&f.path===TEMPLATE270_STANDALONE_FILES[i]&&f.mode==='100644'&&sha1(f.gitBlob)&&sha256(f.sha256)),
  'source_inventory_pin');
@@ -80,7 +87,7 @@ function validateReview(review,pin,nowMs,isolated){
  const prRuns=validateCiGroup(pr.ci,{pin,commit:pr.head,branch:pr.branch,event:'pull_request',pr:true,nowMs});
  const mainRuns=validateCiGroup(review.mainCi,{pin,commit:pin.reviewedCommit,branch:'main',event:'push',pr:false,nowMs});
  need(!prRuns.some(r=>mainRuns.some(main=>r.runId===main.runId)),'review_ci_reused');
- const run=mainRuns.find(r=>r.workflow==='.github/workflows/release-toolchain.yml');
+ const run=mainRuns.find(r=>r.workflow===TEMPLATE270_ARTIFACT_WORKFLOW_PATH);
  need(run.runId===pin.artifact.workflowRunId&&run.attempt===pin.artifact.runAttempt&&run.headSha===pin.artifact.headSha&&
   run.jobs.includes(RELEASE_SAFETY_JOB),'artifact_review_run_mismatch');
 }
@@ -101,7 +108,7 @@ function validateBundle(bundle,pin,isolated){
  }
  return contents;
 }
-function verify({reviewBytes,bundleBytes,approvalBytes},pin,options){
+function verify({reviewBytes,bundleBytes,approvalBytes,registrationBytes,observationBytes},pin,options){
  const {isolated,nowMs}=options;assertPin(pin,options);
  const limited=bytes=>Buffer.isBuffer(bytes)&&bytes.length>0&&bytes.length<=MAX_BYTES;
  need([reviewBytes,bundleBytes,approvalBytes].every(limited),'bytes_invalid');
@@ -109,12 +116,23 @@ function verify({reviewBytes,bundleBytes,approvalBytes},pin,options){
  need(template270Hash(reviewBytes)===pin.reviewSha256,'review_checksum');
  need(template270Hash(bundleBytes)===pin.artifact.sha256,'artifact_checksum');
  const approval=parse(approvalBytes);
- need(keys(approval,['kind','schemaVersion','receiptId','repository','scope','historicalTarget','reviewedCommit','reviewedTree','reviewSha256','artifactSha256','notBefore','expiresAt'])&&
+ need(keys(approval,['kind','schemaVersion','receiptId','repository','scope','historicalTarget','reviewedCommit','reviewedTree','reviewSha256','artifactSha256','notBefore','expiresAt',...(isolated?[]:['registrationSha256','observationSha256'])])&&
   approval.kind===(isolated?'isolated-scope-approval-fixture':'independently-recorded-template270-scope-approval-v1')&&approval.schemaVersion===1&&
   typeof approval.receiptId==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9-]{5,90}(?![\s\S])/.test(approval.receiptId)&&
   ['repository','scope','historicalTarget','reviewedCommit','reviewedTree','reviewSha256','notBefore','expiresAt'].every(k=>approval[k]===pin[k])&&
-  approval.artifactSha256===pin.artifact.sha256,'approval_scope_mismatch');
- validateReview(parse(reviewBytes),pin,nowMs,isolated);
+  approval.artifactSha256===pin.artifact.sha256&&
+  (isolated||approval.registrationSha256===pin.registrationSha256&&approval.observationSha256===pin.observationSha256),'approval_scope_mismatch');
+ const review=parse(reviewBytes);validateReview(review,pin,nowMs,isolated);
+ if(!isolated){
+  need(limited(registrationBytes)&&template270Hash(registrationBytes)===pin.registrationSha256,'registration_checksum');
+  const observation=assertTemplate270ArtifactObservationBytes(observationBytes,pin.observationSha256);
+  assertTemplate270ArtifactObservation({registrationBytes,observation,nowMs,registrationArtifactId:pin.registrationArtifactId,
+   registrationArchiveSha256:pin.registrationArchiveSha256,expected:{commit:pin.reviewedCommit,tree:pin.reviewedTree,repositoryId:pin.repositoryId,
+    runId:pin.artifact.workflowRunId,runAttempt:pin.artifact.runAttempt,bundleSha256:pin.artifact.sha256,
+    artifactId:pin.artifact.id,archiveSha256:pin.artifact.archiveSha256}});
+  const jobs=review.mainCi.jobsByRun[pin.artifact.workflowRunId];
+  need(jobs.find(j=>j.name===RELEASE_SAFETY_JOB)?.id===observation.job.id,'registration_review_job_mismatch');
+ }
  const contents=validateBundle(parse(bundleBytes),pin,isolated);
  // Release and closure authority are deliberately absent from the returned
  // view. In particular it contains neither executable files nor credentials.
@@ -136,7 +154,7 @@ export function requireTemplate270StandaloneProductionPin(){
 // pinned anchor. Today absence of that anchor stops before inspecting them.
 export function verifyTemplate270ReviewedStandaloneSource(input){
  const trusted=requireTemplate270StandaloneProductionPin();
- need(arguments.length===1&&keys(input,['reviewBytes','bundleBytes','approvalBytes']),'invocation_invalid');
+ need(arguments.length===1&&keys(input,['reviewBytes','bundleBytes','approvalBytes','registrationBytes','observationBytes']),'invocation_invalid');
  return verify(input,trusted,{isolated:false,nowMs:Date.now()}).proof;
 }
 export function openTemplate270IsolatedStandaloneFixture(input,{nowMs=Date.now(),expectedPinSha256}={}){
