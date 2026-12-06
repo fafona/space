@@ -9,6 +9,7 @@ on:
       - 'scripts/online-release*'
       - 'scripts/online-traffic*'
       - 'scripts/ordinary-release-slot-*.test.mjs'
+      - 'scripts/ordinary-unpublished-template-*'
       - 'scripts/booking-atomic-worker*'
       - 'scripts/release-toolchain*'
       - 'scripts/test-support/release-toolchain-*'
@@ -19,6 +20,7 @@ on:
       - 'scripts/test-support/booking-handoff-active-*'
       - '.github/workflows/release-toolchain.yml'
       - '.github/scripts/install-ci-packages.sh'
+      - '.github/scripts/template270-standalone-source-ci.mjs'
       - 'scripts/ci-package-install.test.mjs'
   push:
     branches: [main, master]
@@ -274,3 +276,46 @@ jobs:
             ${{ runner.temp }}/release-toolchain-publication-protocol-evidence.tar
             ${{ runner.temp }}/release-toolchain-post-save-evidence.tar
           if-no-files-found: warn
+      - name: Prepare Template270 Standalone Source
+        id: template270_pack
+        if: >-
+          ${{ success() && github.event_name == 'push' && github.repository == 'fafona/space' &&
+              github.ref == 'refs/heads/main' && github.ref_protected }}
+        shell: bash
+        run: node .github/scripts/template270-standalone-source-ci.mjs prepare
+      - name: Upload Template270 Standalone Source
+        id: template270_upload
+        if: ${{ success() && steps.template270_pack.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ steps.template270_pack.outputs.artifact_name }}
+          path: ${{ steps.template270_pack.outputs.source_path }}
+          if-no-files-found: error
+          overwrite: false
+          retention-days: 7
+      - name: Read Back Template270 Standalone Source
+        if: >-
+          ${{ success() && steps.template270_pack.outcome == 'success' &&
+              steps.template270_upload.outputs.artifact-id != '' && steps.template270_upload.outputs.artifact-digest != '' }}
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ steps.template270_upload.outputs.artifact-id }}
+          path: ${{ steps.template270_pack.outputs.download_directory }}
+          merge-multiple: true
+      - name: Register Template270 Standalone Source
+        if: ${{ success() && steps.template270_pack.outcome == 'success' }}
+        shell: bash
+        env:
+          TEMPLATE270_RUN_DIRECTORY: ${{ steps.template270_pack.outputs.directory }}
+          TEMPLATE270_ARTIFACT_ID: ${{ steps.template270_upload.outputs.artifact-id }}
+          TEMPLATE270_ARCHIVE_SHA256: ${{ steps.template270_upload.outputs.artifact-digest }}
+        run: node .github/scripts/template270-standalone-source-ci.mjs register "$TEMPLATE270_RUN_DIRECTORY"
+      - name: Upload Template270 Standalone Source Registration
+        if: ${{ success() && steps.template270_pack.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ steps.template270_pack.outputs.registration_name }}
+          path: ${{ steps.template270_pack.outputs.registration_path }}
+          if-no-files-found: error
+          overwrite: false
+          retention-days: 7
