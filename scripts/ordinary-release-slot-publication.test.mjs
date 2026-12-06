@@ -91,3 +91,12 @@ test('requires live admission before bind/ingress, but independent recovery does
   assert.match(recover,/if\(s.status==='activating'\)\{\s*await verifyBase\(s\);restoreConfigs\(s\)/);
   assert.match(recover,/ready-no-database[\s\S]*configUnchanged\(s\);return confirmBaseline/);
 });
+
+test('stage and forward verification share a fixed admission directory outside the release journal',()=>{
+  const source=readFileSync(new URL('./online-traffic-release.mjs',import.meta.url),'utf8');
+  assert.match(source,/const RESERVED_SLOT_ADMISSIONS_DIRECTORY='\/var\/lib\/faolla-ordinary-release-slot-admissions'/);
+  assert.match(source,/return readReservedSlotAdmissionFromDirectory\(RESERVED_SLOT_ADMISSIONS_DIRECTORY,identity\)/);
+  assert.doesNotMatch(source,/\$\{root\}\/reserved-slot-admissions/);
+  assert.match(source,/applicationReservedSlot=readReservedAdmission\(\{target,baseline,controller,retentionHeadSha256\}\);\s*if\(!applicationReservedSlot\)fail\('no_candidate_port'\)/);
+  assert.match(source,/readReservedAdmission\(\{target:s\.target,[^\n]+\}\)\?\.sha256!==stateProof\.sha256/);
+});

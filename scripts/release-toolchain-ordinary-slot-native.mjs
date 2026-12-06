@@ -13,15 +13,18 @@ import {BOOKING_HANDOFF_PM2_PROVENANCE} from './booking-handoff-policy.mjs';
 import {
   readOrdinaryApplicationPublicationRecord, runJournaledOrdinaryApplicationPublication, writeOrdinaryApplicationRecoveryRecord,
 } from './application-release-publish.mjs';
-import {bookingHostRead} from './booking-handoff-host-io.mjs';
+import {readApplicationPriorStates} from './application-release-authority.mjs';
+import {bookingHostRead, bookingHostWriteOnce} from './booking-handoff-host-io.mjs';
+import {assertOnlineToolNoPending} from './prepare-online-release-tool.mjs';
 import {normalizeRetirementProcess, parseRetirementSockets} from './online-release-retirement.mjs';
 import {inspectToolchainNginxProfile} from './release-toolchain-profiles.mjs';
 import {onlineProxy} from './online-traffic-release-policy.mjs';
+import {readReservedSlotAdmissionFromDirectory, RESERVED_SLOT_ADMISSIONS_DIRECTORY} from './online-traffic-release.mjs';
 import {
   assertOnlineCandidateVersion, assertOnlineProxyRestoreOwnership,
-  assertOrdinaryReleaseReservedSlot, assertOrdinaryReleaseReservedSlotAdmission, ordinaryReservedOnlineProxy,
+  assertOrdinaryReleaseReservedSlot, ordinaryReservedOnlineProxy,
 } from './online-release-reserved-slot-publication-policy.mjs';
-import {ORDINARY_RELEASE_RESERVED_PORT, selectOnlineCandidatePort} from './online-release-ordinary-slot-policy.mjs';
+import {ORDINARY_RELEASE_RESERVED_PORT, STANDARD_ONLINE_CANDIDATE_PORTS, selectOnlineCandidatePort} from './online-release-ordinary-slot-policy.mjs';
 import {sealIsolatedOrdinaryReleaseSlotRetention} from './release-toolchain-ordinary-slot-retention-native.mjs';
 import {rehearseOrdinaryReleaseSlotWorker} from './release-toolchain-ordinary-slot-worker-acceptance.mjs';
 
@@ -46,6 +49,7 @@ const formalAnchors = [
   '/root/.pm2/pm2.pid', '/www/wwwroot/merchant-space',
   '/www/wwwroot/merchant-space.current', '/var/lib/faolla-online-release',
   '/var/lib/faolla-maintenance/merchant-space', '/var/lib/faolla-online-code',
+  RESERVED_SLOT_ADMISSIONS_DIRECTORY,
 ];
 
 function assertIsolatedRunner() {
@@ -70,6 +74,76 @@ function assertIsolatedRunner() {
   requireFact(path.dirname(packages) === temp && /^ordinary-slot-packages\.[A-Za-z0-9]{8}$/.test(path.basename(packages)),
     'slot_native_packages_path');
   return {temp, packages};
+}
+
+function rehearseAdmissionStorage(root, progress) {
+  const releaseRoot = path.join(root,'faolla-online-release');
+  const maintenance = path.join(root,'maintenance');
+  const directory = path.join(root,path.basename(RESERVED_SLOT_ADMISSIONS_DIRECTORY));
+  assert.equal(path.dirname(directory), path.dirname(releaseRoot));
+  assert.notEqual(directory, releaseRoot);
+  privateDir(releaseRoot);
+  privateDir(maintenance);
+  put(path.join(maintenance,'state.json'), JSON.stringify({phase:'ended'}));
+  const active = path.join(releaseRoot,'active.json');
+  put(active, JSON.stringify({target:baselineTarget,port:baselinePort}));
+  for (const [target,status] of [[baselineTarget,'active'],[rollbackTarget,'rolled-back']]) {
+    const operation = path.join(releaseRoot,target);
+    privateDir(operation);
+    put(path.join(operation,'state.json'),JSON.stringify({target,status}));
+  }
+  const binding = {target:candidateTarget,baseline:baselineTarget,controller:candidateTarget,retentionHeadSha256:'c'.repeat(64)};
+  const admission = {schemaVersion:1,kind:'ordinary-release-reserved-slot-admission',...binding,address,port:candidatePort};
+  const raw = JSON.stringify(admission)+'\n';
+  const states = readApplicationPriorStates(candidateTarget, releaseRoot);
+  assert.equal(states.rows.length,2);
+  const activeBefore = bookingHostRead(active);
+  const standardBusy = [baselinePort,rollbackPort];
+  const expectedStandard = STANDARD_ONLINE_CANDIDATE_PORTS.find(port=>!standardBusy.includes(port));
+  assert.ok(expectedStandard && expectedStandard!==candidatePort);
+  function unchangedOrdinary(allowReserved=false) {
+    assertOnlineToolNoPending({maintenance,releaseRoot});
+    assert.deepEqual(readApplicationPriorStates(candidateTarget,releaseRoot),states);
+    assert.equal(bookingHostRead(active),activeBefore);
+    assert.equal(selectOnlineCandidatePort({occupiedPorts:standardBusy,ordinary:true,allowReserved}),expectedStandard);
+  }
+  unchangedOrdinary();
+  assert.equal(readReservedSlotAdmissionFromDirectory(directory,binding),null);
+  privateDir(directory);
+  assert.equal(readReservedSlotAdmissionFromDirectory(directory,binding),null);
+  progress('ordinary_preflights_pass_without_reserved_receipt');
+
+  const receipt = path.join(directory,candidateTarget+'.json');
+  bookingHostWriteOnce(receipt,raw);
+  const proof = readReservedSlotAdmissionFromDirectory(directory,binding);
+  assert.deepEqual(proof,{admission,sha256:digest(raw)});
+  assert.equal(bookingHostRead(receipt),raw);
+  unchangedOrdinary(true);
+  progress('sibling_receipt_read_back_ordinary_preflights_unchanged');
+
+  const mismatchedTarget = 'f'.repeat(40);
+  bookingHostWriteOnce(path.join(directory,mismatchedTarget+'.json'),raw);
+  assert.throws(()=>readReservedSlotAdmissionFromDirectory(directory,{...binding,target:mismatchedTarget,controller:mismatchedTarget}),
+    /ordinary_release_reserved_slot_admission_invalid$/);
+  assert.throws(()=>readReservedSlotAdmissionFromDirectory(directory,{...binding,controller:rollbackTarget}),
+    /ordinary_release_reserved_slot_admission_invalid$/);
+  const malformedTarget = 'd'.repeat(40);
+  bookingHostWriteOnce(path.join(directory,malformedTarget+'.json'),'{"invalid":true}\n');
+  assert.throws(()=>readReservedSlotAdmissionFromDirectory(directory,{...binding,target:malformedTarget,controller:malformedTarget}),
+    /ordinary_release_reserved_slot_admission_invalid$/);
+  const linkedTarget = '1'.repeat(40);
+  fs.symlinkSync(receipt,path.join(directory,linkedTarget+'.json'));
+  assert.throws(()=>readReservedSlotAdmissionFromDirectory(directory,{...binding,target:linkedTarget,controller:linkedTarget}),
+    /online_tool_unsafe_path$/);
+  unchangedOrdinary();
+  const oldCollision = path.join(releaseRoot,'reserved-slot-admissions');
+  privateDir(oldCollision);
+  assert.throws(()=>assertOnlineToolNoPending({maintenance,releaseRoot}),/online_tool_release_entry_invalid$/);
+  assert.throws(()=>readApplicationPriorStates(candidateTarget,releaseRoot),/application_release_authority_prior_entry$/);
+  fs.rmdirSync(oldCollision); // Empty rehearsal fixture only.
+  unchangedOrdinary(true);
+  progress('invalid_and_wrong_version_receipts_refused_journal_guards_unchanged');
+  return {directory,binding,proof};
 }
 
 function fact(pid) {
@@ -509,6 +583,7 @@ location / {proxy_pass http://${address}:${baselinePort}; proxy_set_header Conne
 
   try {
     assertLoopbackNetwork();
+    const admissionStorage = rehearseAdmissionStorage(root,progress);
     progress('isolated_next_build');
     const build = buildArtifact();
     const baseline = writeApplication(build, baselineTarget, baselinePort);
@@ -554,9 +629,7 @@ location / {proxy_pass http://${address}:${baselinePort}; proxy_set_header Conne
     observeSlot('vacant');
 
     progress('owned_candidate_private');
-    const binding = {target:candidateTarget,baseline:baselineTarget,controller:'d'.repeat(40),retentionHeadSha256:'c'.repeat(64)};
-    const admission = {schemaVersion:1,kind:'ordinary-release-reserved-slot-admission',...binding,address,port:candidatePort};
-    assert.equal(assertOrdinaryReleaseReservedSlotAdmission(JSON.stringify(admission)+'\n',binding).admission.port,candidatePort);
+    assert.deepEqual(readReservedSlotAdmissionFromDirectory(admissionStorage.directory,admissionStorage.binding),admissionStorage.proof);
     pm2(['start', candidatePm2]);
     await until(async()=>{verifyVersion(await versionAt(candidatePort),candidateTarget);return true;},
       'slot_native_candidate_not_ready');

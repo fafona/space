@@ -1,6 +1,6 @@
 import {APPLICATION_RELEASE_LANE,APPLICATION_RELEASE_MANIFEST,assertApplicationReleaseManifest,assertApplicationReleasePackage,assertRecordedSchemaDatabase} from './application-release-compatibility.mjs';
 import {applicationPublicationProof} from './application-release-publication-proof.mjs';
-import {parseSourceTree,sourceGit,assertReviewFresh,inspectPinnedExecutionSource} from './release-toolchain-source.mjs';
+import {parseSourceTree,sourceGit,assertReviewFresh,inspectPinnedExecutionSource,ownedReleasePath} from './release-toolchain-source.mjs';
 import {commitApplicationRetention} from './application-release-retention.mjs';
 import {applicationReleaseProbeFetch} from './application-release-probe.mjs';
 import {observeApplicationRelease} from './application-release-audit.mjs';
@@ -734,11 +734,21 @@ function reservedStateProof(s){
  if(stored.sha256!==proven.sha256)fail('ordinary_release_reserved_slot_state');
  return proven;
 }
-function readReservedAdmission({target,baseline,controller,retentionHeadSha256}){
- // Independent root-owned, private authorization. This controller never creates,
- // alters or consumes the file. No argv/env/automatic overflow opt-in exists.
- const text=bookingHostRead(`${root}/reserved-slot-admissions/${target}.json`);
- return assertOrdinaryReleaseReservedSlotAdmission(text,{target,baseline,controller,retentionHeadSha256});
+export const RESERVED_SLOT_ADMISSIONS_DIRECTORY='/var/lib/faolla-ordinary-release-slot-admissions';
+// Read-only storage check, shared with the isolated rehearsal. The formal
+// controller binds a fixed directory independent of the release journal.
+export function readReservedSlotAdmissionFromDirectory(directory,identity){
+ const {target}=identity;
+ if(typeof target!=='string'||!/^[a-f0-9]{40}(?![\s\S])/.test(target))fail('ordinary_release_reserved_slot_admission_identity');
+ const receipt=`${directory}/${target}.json`;
+ try{lstatSync(directory);}catch(error){if(error.code==='ENOENT')return null;throw error;}
+ ownedReleasePath(directory,{directory:true,privateMode:true});
+ try{lstatSync(receipt);}catch(error){if(error.code==='ENOENT')return null;throw error;}
+ return assertOrdinaryReleaseReservedSlotAdmission(bookingHostRead(receipt),identity);
+}
+function readReservedAdmission(identity){
+ // Never creates, alters, consumes or falls back to a legacy path.
+ return readReservedSlotAdmissionFromDirectory(RESERVED_SLOT_ADMISSIONS_DIRECTORY,identity);
 }
 async function observeReservedRegistry(lock,work){
  assertOnlineRetentionHeldLocks(lock);
@@ -768,7 +778,7 @@ async function verifyReservedForward(s,lock,{phase,requireAdmission}){
  const controller=assertApplicationExecutionSource().revision;
  if(stateProof&&requireAdmission){
   if(controller!==s.target||history.headSha256!==s.retentionHeadSha256)fail('ordinary_release_reserved_slot_admission_identity');
-  if(readReservedAdmission({target:s.target,baseline:s.baseline,controller,retentionHeadSha256:s.retentionHeadSha256}).sha256!==stateProof.sha256)fail('ordinary_release_reserved_slot_admission_changed');
+  if(readReservedAdmission({target:s.target,baseline:s.baseline,controller,retentionHeadSha256:s.retentionHeadSha256})?.sha256!==stateProof.sha256)fail('ordinary_release_reserved_slot_admission_changed');
  }
  return observeReservedRegistry(lock,async({rows,daemon,daemonPeer},check)=>{
   const factsTarget=s.port===ORDINARY_RELEASE_RESERVED_PORT;
@@ -1587,9 +1597,8 @@ try{
    const controller=assertApplicationExecutionSource().revision;
    if(controller!==target)fail('ordinary_release_reserved_slot_admission_identity');
    const {retentionHeadSha256}=snapshotOnlineRetention(all,target,old.name);
-   const admissionLocation=`${root}/reserved-slot-admissions/${target}.json`;
-   if(!existsSync(admissionLocation))fail('no_candidate_port');
    applicationReservedSlot=readReservedAdmission({target,baseline,controller,retentionHeadSha256});
+   if(!applicationReservedSlot)fail('no_candidate_port');
    port=selectOnlineCandidatePort({occupiedPorts:STANDARD_ONLINE_CANDIDATE_PORTS.filter(port=>sockets.includes(`:${port} `)),ordinary,allowReserved:true});
   }
   if(!port)fail('no_candidate_port');
