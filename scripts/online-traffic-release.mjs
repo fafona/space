@@ -64,6 +64,8 @@ import {CONTACT_WECHAT_STAGED_REPAIR} from './contact-wechat-staged-tool-repair-
 import {assertContactWechatStagedRepairCandidate} from './contact-wechat-staged-tool-repair.mjs';
 import {BACKUP_RELEASE_LANE,BACKUP_RELEASE_BASELINE,BACKUP_FOCUSED_TESTS,assertBackupReleaseClosure,backupProtectedEnvironment,assertBackupEnvironment,backupCandidateOverrides,backupCandidateEnvironmentText,buildBackupReleaseCandidate} from './super-admin-backup-release-policy.mjs';
 
+export {RESERVED_SLOT_ADMISSIONS_DIRECTORY,readReservedSlotAdmissionFromDirectory};
+
 const app='/www/wwwroot/merchant-space', nginx='/www/server/nginx/sbin/nginx';
 const controllerModuleUrl=import.meta.url;
 const chatEntry=process.argv[1]?.endsWith('/scripts/application-release-chat-continuation.mjs');
@@ -734,10 +736,10 @@ function reservedStateProof(s){
  if(stored.sha256!==proven.sha256)fail('ordinary_release_reserved_slot_state');
  return proven;
 }
-export const RESERVED_SLOT_ADMISSIONS_DIRECTORY='/var/lib/faolla-ordinary-release-slot-admissions';
+const RESERVED_SLOT_ADMISSIONS_DIRECTORY='/var/lib/faolla-ordinary-release-slot-admissions';
 // Read-only storage check, shared with the isolated rehearsal. The formal
 // controller binds a fixed directory independent of the release journal.
-export function readReservedSlotAdmissionFromDirectory(directory,identity){
+function readReservedSlotAdmissionFromDirectory(directory,identity){
  const {target}=identity;
  if(typeof target!=='string'||!/^[a-f0-9]{40}(?![\s\S])/.test(target))fail('ordinary_release_reserved_slot_admission_identity');
  const receipt=`${directory}/${target}.json`;
