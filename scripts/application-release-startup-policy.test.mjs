@@ -46,11 +46,10 @@ test('maintenance head binding changes exactly one field and cannot authorize fo
  for(const alter of [v=>v.headSha256='a'.repeat(64),v=>v.entries.pop(),v=>v.entries[65].kind='retire',v=>v.entries[65].previousSha256='a'.repeat(64),v=>v.entries[65].processes[0].pid++,v=>v.entries[64].rollback.target=T]){const v=structuredClone(history);alter(v);assert.throws(()=>assertStartupMaintenanceSuffix(v));}
 });
 
-test('ordinary controller and navigation have exact pins; the old selector, locks and phase ordering are unchanged',()=>{
- // The ordinary controller now shares the actual journal pipeline with the
- // private 3111 rehearsal. Retain the full-file pin and independently pin
- // the unchanged sections against their bytes in the pre-journal revision.
- const pins={'application-release-publish.mjs':'a98714f32ee6fb33ac04967362ae196037e27be1a0c7103770f3e4d071fa922c',
+test('ordinary controller and navigation have exact pins; startup, authority and lock mechanics stay at the accepted source',()=>{
+ // Completion and recovery evidence now have stricter checks. Keep the
+ // full-file pin and independently preserve the protected boundaries of #322.
+ const pins={'application-release-publish.mjs':'24951b6bee53ef17138b0c192459ad4239e7f46245596f0243215d156de9105f',
   'application-release-navigation-policy.mjs':'3d39c96c07b177d05be0e3d43c34e9917c92280efb50cef549d92b1aeb45cc9e',
   'application-release-navigation-source.mjs':'be856391389cb1d3e35a3e55f9610f3edfe42d148eb5b04e77b935d976692b4f',
   'application-release-navigation-continuation.mjs':'466070f3ac4b036f7bbb4692fec21d00bb8c26eb5141246a7be80669ab6542ac'};
@@ -58,9 +57,14 @@ test('ordinary controller and navigation have exact pins; the old selector, lock
   assert.equal(createHash('sha256').update(readFileSync(new URL('./'+file,import.meta.url),'utf8').replace(/\r\n/g,'\n')).digest('hex'),hash);
  }
  const controller=readFileSync(new URL('./application-release-publish.mjs',import.meta.url),'utf8').replace(/\r\n/g,'\n');
+ const evidence=controller.indexOf('const receiptHash=');
+ const startup=controller.indexOf('export async function startOrdinaryApplicationPublication(');
+ assert.ok(evidence>0&&startup>evidence);
+ assert.equal(createHash('sha256').update(controller.slice(0,evidence)).digest('hex'),'a02a8a4ea7120d8ae5f849585fb3e9a79ad315acf310513fff57652135d810be');
+ assert.equal(createHash('sha256').update(controller.slice(startup)).digest('hex'),'de75379a93af90f99c220adeefa3b5aaa014c10547d874147a9401e142660817');
  for(const [first,last,hash]of [
   ['export function applicationPublicationServicePlan','function invocation(','f87343aaf8602418955f37ad45094ac6f743f841415448715533116c2b45ac82'],
-  ['function jobLock(','export async function recoverOrdinaryApplicationPublication(','6581453d46f38705b74aac0983e9f8aa2db354d5ff8516b4947a51cebbca090c'],
+  ['function jobLock(','export async function executeOrdinaryApplicationPublication(','68661336c5e97c114e98334658e2b28294659b78c6eb402e9b6d38557861ff84'],
  ]){
   const start=controller.indexOf(first),end=controller.indexOf(last,start);
   assert.ok(start>=0&&end>start);

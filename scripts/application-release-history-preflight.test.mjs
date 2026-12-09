@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {assertOrdinaryApplicationHistoryPreflight} from './application-release-history-preflight.mjs';
+import {applicationHistoryPreflightRefusalCode,assertOrdinaryApplicationHistoryPreflight} from './application-release-history-preflight.mjs';
 import {toolOnlySourcePath} from './release-toolchain-source.mjs';
 import {TOOL_REQUIRED_FILES} from './prepare-online-release-tool.mjs';
 
@@ -21,6 +21,13 @@ test('new ordinary publication runs history admission with its original lock aft
   let last = -1;
   for (const step of steps) {const index = source.indexOf(step); assert.ok(index > last, step); last = index;}
   assert.equal(file.match(/assertOrdinaryApplicationHistoryPreflight\(\{/g)?.length, 1, 'other/recovery lane cannot consume this new gate');
+});
+
+test('preflight reports exactly the two known numeric Template270 refusal codes without exposing unknown output', () => {
+  for (const code of ['template270_closure_production_binding_missing','template270_closure_production_reader_not_qualified','online_tool_release_pending'])
+    assert.equal(applicationHistoryPreflightRefusalCode(code),code);
+  for (const code of ['template270_closure_secret_123','template270_closure_production_binding_missing\n','private/path','online_tool_release_pending\n',null,{}])
+    assert.equal(applicationHistoryPreflightRefusalCode(code),'application_history_unconfirmed');
 });
 
 test('historical closure helpers are classified exactly as release tools, not application code', () => {

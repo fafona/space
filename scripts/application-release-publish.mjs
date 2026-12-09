@@ -88,6 +88,29 @@ function assertReservedSlotRecord(value,baseline){
  need(value&&Object.keys(value).sort().join(',')==='port,rollbackPort,rollbackTarget'&&value.port===3111&&
   Number.isSafeInteger(value.rollbackPort)&&value.rollbackPort>=3103&&value.rollbackPort<=3110&&value.rollbackTarget===baseline,'reserved_slot_record');
 }
+const receiptHash=value=>typeof value==='string'&&/^[a-f0-9]{64}(?![\s\S])/.test(value);
+function completionProofIdentity(proof,target,baseline){
+ return proof?.kind==='ordinary-application-release-readonly-verified'&&proof.target===target&&proof.baseline===baseline&&
+  receiptHash(proof.certificateSha256)&&receiptHash(proof.manifestSha256);
+}
+export async function assertExistingOrdinaryApplicationCompletion(completed,{target,baseline,proof},verifyRetention){
+ need(completed?.kind==='ordinary-application-publication-completed'&&completed.target===target&&completed.baseline===baseline&&completed.mailEnabled===false&&
+  completionProofIdentity(completed.proof,target,baseline)&&completionProofIdentity(proof,target,baseline)&&
+  completed.proof.manifestSha256===proof.manifestSha256,'completion_changed');
+ const persisted=completed.proof.reservedSlot,current=proof.reservedSlot;
+ assertReservedSlotRecord(persisted,baseline);assertReservedSlotRecord(current,baseline);
+ need(persisted===undefined?current===undefined:current!==undefined&&persisted.rollbackPort===current.rollbackPort,'completion_changed');
+ need(await verifyRetention(completed)===true,'completion_changed');
+}
+function completionInCurrentRetention(completed){
+ const {introduced,manifestSha256,completionCertificates}=applicationPublicationProof(readOnlineRetentionHistory(),completed.target);
+ return introduced.rollback.target===completed.baseline&&manifestSha256===completed.proof.manifestSha256&&
+  completionCertificates.includes(completed.proof.certificateSha256);
+}
+export function assertOrdinaryApplicationRecoveryTarget(result,{target,baseline}){
+ need(typeof result?.actualTarget==='string'&&[target,baseline].includes(result.actualTarget),'independent_recovery_unconfirmed');
+ return result;
+}
 export function readOrdinaryApplicationPublicationRecord(root,name,authority){
  journalRoot(root,authority);
  ownedReleasePath(root,{directory:true,privateMode:true});
@@ -96,11 +119,18 @@ export function readOrdinaryApplicationPublicationRecord(root,name,authority){
  need(persisted.equals(Buffer.from(JSON.stringify(value)+'\n')),'record_encoding');
  return {value,sha256:digest(persisted)};
 }
-function completeRecord(root,{target,baseline,proof,recovered=false}){
+export function ordinaryApplicationCompletionRecord({target,baseline,proof,recovered=false}){
+ need(completionProofIdentity(proof,target,baseline),'completion_proof_identity');
  assertReservedSlotRecord(proof?.reservedSlot,baseline);
- if(proof?.reservedSlot)need(proof.kind==='ordinary-application-release-readonly-verified'&&proof.target===target&&proof.baseline===baseline,'reserved_completion_identity');
- seal(root,'completed.json',{kind:'ordinary-application-publication-completed',target,baseline,proof,
-  ...(recovered?{controllerReceiptRecoveredWithoutReplay:true}:{}),mailEnabled:false,at:new Date().toISOString()});
+ // The event records audit completion, not the later journal write. Storage
+ // maintenance requires the receipt and its attested proof to bind one time.
+ const at=proof.at,parsed=typeof at==='string'&&at.length===24?Date.parse(at):NaN;
+ need(Number.isFinite(parsed)&&parsed<=Date.now()&&new Date(parsed).toISOString()===at,'completion_proof_time');
+ return{kind:'ordinary-application-publication-completed',target,baseline,proof,
+  ...(recovered?{controllerReceiptRecoveredWithoutReplay:true}:{}),mailEnabled:false,at};
+}
+function completeRecord(root,context){
+ seal(root,'completed.json',ordinaryApplicationCompletionRecord(context));
 }
 export function writeOrdinaryApplicationRecoveryRecord({root,target,baseline,inventorySha256,result,authority}){
  journalIdentity(root,target,baseline,inventorySha256,authority,'recover');
@@ -144,8 +174,12 @@ export async function executeOrdinaryApplicationPublication(operations){
   await operations.stage();await operations.activate();
   const proof=await operations.audit();await operations.complete(proof);return proof;
  }catch(error){
-  await operations.failed(error);
+  // Evidence failure must not prevent the independently authorized recovery
+  // from checking a possibly switched release. It still prevents completion.
+  let failureRecordUnavailable=false,failureRecordError;
+  try{await operations.failed(error);}catch(recordError){failureRecordUnavailable=true;failureRecordError=recordError;}
   const recovered=await operations.recover();
+  if(failureRecordUnavailable)throw Error('application_publication_failure_record_unconfirmed',{cause:failureRecordError});
   // A verified rollback is safe, but is not a successful publication.
   if(recovered.actualTarget===operations.target){const proof=await operations.audit();await operations.complete(proof);return proof;}
   throw Error('application_publication_recovered_not_published');
@@ -157,8 +191,12 @@ export async function recoverOrdinaryApplicationPublication(target,baseline){
  const operation='/var/lib/faolla-maintenance/merchant-space/operation.lock';
  if(!fs.existsSync(operation)&&current?.applicationCompletion?.status==='completed'&&current.status==='active'){
   const proof=await observeApplicationRelease(target);
-  if(!fs.existsSync(root+'/completed.json'))jobLock(root,()=>{
-   if(!fs.existsSync(root+'/completed.json'))completeRecord(root,{target,baseline,proof,recovered:true});
+  const verifyExisting=()=>assertExistingOrdinaryApplicationCompletion(readOrdinaryApplicationPublicationRecord(root,'completed.json',plan).value,
+   {target,baseline,proof},completionInCurrentRetention);
+  if(fs.existsSync(root+'/completed.json'))await verifyExisting();
+  else await jobLock(root,async()=>{
+   if(fs.existsSync(root+'/completed.json'))await verifyExisting();
+   else completeRecord(root,{target,baseline,proof,recovered:true});
   },{optional:true});
   return{kind:'ordinary-application-complete-no-replay',target,actualTarget:target,proof};
  }
@@ -193,11 +231,14 @@ export async function runJournaledOrdinaryApplicationPublication({root,target,ba
   activate:async()=>{const args=ordinaryPublicationSteps(target,baseline,readState()).activate;if(args)await activate(args,attempt);},
   audit,
   complete:async proof=>{
-   if(fs.existsSync(root+'/completed.json')){const {value:completed}=readOrdinaryApplicationPublicationRecord(root,'completed.json',authority);need(completed.target===target&&await verifyExistingCompletion(completed),'completion_changed');return;}
+   if(fs.existsSync(root+'/completed.json')){
+    await assertExistingOrdinaryApplicationCompletion(readOrdinaryApplicationPublicationRecord(root,'completed.json',authority).value,
+     {target,baseline,proof},verifyExistingCompletion);return;
+   }
    completeRecord(root,{target,baseline,proof});
   },
   failed:async error=>seal(directory,'controller-failure.json',{kind:'ordinary-application-controller-failed',target,attemptId,errorSha256:digest(String(error?.message)),originalFailureRetained:true,at:new Date().toISOString()}),
-  recover:()=>recover(attempt),
+  recover:async()=>assertOrdinaryApplicationRecoveryTarget(await recover(attempt),{target,baseline}),
  });});
 }
 
@@ -212,7 +253,7 @@ export async function runOrdinaryApplicationPublication(target,baseline){
   stage:(args,{directory})=>child(plan.source,args,directory+'/stage.log',1500000),
   activate:(args,{directory})=>child(plan.source,args,directory+'/activate.log',600000),
   audit:()=>observeApplicationRelease(target),
-  verifyExistingCompletion:completed=>applicationPublicationProof(readOnlineRetentionHistory(),target).completionCertificates.includes(completed.proof.certificateSha256),
+  verifyExistingCompletion:completionInCurrentRetention,
   recover:async({directory})=>{
    // A fresh node has the immutable recovery invocation, independent of this
    // controller's event loop, argv and failed child's operation token.

@@ -467,7 +467,7 @@ location / {proxy_pass http://${address}:${baselinePort}; proxy_set_header Conne
           naturalCycle:workerEvidence,reservedSlot,loopbackProof:{status:observed.status,target:observed.body.buildId,
             route:observed.route,configSha256:receipt.newHash},
           isolatedFixture:true,isolatedRehearsalId:rehearsalId,isolatedAttemptId:attempt.attemptId,
-          formalHostAdapterExecuted:false,publicationAuthority:false};
+          formalHostAdapterExecuted:false,publicationAuthority:false,at:new Date().toISOString()};
       },
       verifyExistingCompletion:()=>false, // This case owns a fresh root; an existing completion is an error.
       recover:async owned=>{
@@ -538,6 +538,7 @@ location / {proxy_pass http://${address}:${baselinePort}; proxy_set_header Conne
       filename = 'completed.json';
       recorded = readOrdinaryApplicationPublicationRecord(isolated.journalRoot,filename);
       assert.equal(recorded.value.kind,'ordinary-application-publication-completed');
+      assert.equal(recorded.value.at,recorded.value.proof.at);
       assert.equal(recorded.value.target,candidateTarget);
       assert.equal(recorded.value.baseline,baselineTarget);
       assert.equal(recorded.value.mailEnabled,false);

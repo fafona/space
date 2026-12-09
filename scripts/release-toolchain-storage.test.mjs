@@ -9,6 +9,7 @@ import {STORAGE_GIB as G, STORAGE_BASELINE, STORAGE_UNITS, storageEvent, planSto
   storagePressure, storageUnitFiles, executeStorageEvent} from './release-toolchain-storage-policy.mjs';
 import {storageFailure} from './release-toolchain-storage-host.mjs';
 import {toolOnlySourcePath} from './release-toolchain-source.mjs';
+import {ordinaryApplicationCompletionRecord} from './application-release-publish.mjs';
 
 const target = 'a'.repeat(40), baseline = 'b'.repeat(40), retired = '/www/wwwroot/merchant-space.web-releases/cccccccccccc-online';
 const active = {target, directory: '/www/wwwroot/merchant-space.web-releases/aaaaaaaaaaaa-online', name: 'merchant-space-online-aaaaaaaaaaaa'};
@@ -21,6 +22,31 @@ function completed() {
       publicProof: ['https://faolla.com', 'https://launch.faolla.com'].map(origin => ({origin, status: 200, buildId: target}))}};
 }
 function eventInput() {return {active: structuredClone(active), completed: completed(), retentionHead: 'f'.repeat(64), now};}
+test('ordinary completion and no-replay recovery write the audit timestamp the unchanged storage reader expects', () => {
+  const auditedAt = Date.now() - 1500;
+  const proof = {...completed().proof, at: new Date(auditedAt).toISOString()};
+  const input = {...eventInput(), now: auditedAt + 1500};
+  for (const recovered of [false, true]) {
+    const written = ordinaryApplicationCompletionRecord({target, baseline, proof, recovered});
+    const persisted = JSON.parse(JSON.stringify(written) + '\n');
+    assert.equal(persisted.at, proof.at);
+    assert.equal(persisted.controllerReceiptRecoveredWithoutReplay, recovered ? true : undefined);
+    const event = storageEvent({...input, completed: persisted});
+    assert.equal(event.certificateSha256, proof.certificateSha256);
+    assert.deepEqual(storageEvent({...input, completed: persisted}), event);
+    assert.throws(() => storageEvent({...input, completed: {...persisted, at: new Date(auditedAt + 1).toISOString()}}),
+      /storage_lifecycle_publication_incomplete/);
+  }
+  const publisher = fs.readFileSync(new URL('./application-release-publish.mjs', import.meta.url), 'utf8');
+  assert.match(publisher, /seal\(root,'completed\.json',ordinaryApplicationCompletionRecord\(context\)\)/);
+});
+test('missing, future and non-canonical audit timestamps cannot be replaced with a fresh write time', () => {
+  for (const at of [undefined, null, Date.now(), '2026-02-30T00:00:00.000Z', '2026-01-01T00:00:00Z',
+    new Date(Date.now() + 86400000).toISOString()]) {
+    assert.throws(() => ordinaryApplicationCompletionRecord({target, baseline, proof: {...completed().proof, at}}),
+      /application_publication_completion_proof_time/);
+  }
+});
 test('complete current publication and head determine an idempotent event, not a build/preparing state', () => {
   const a = storageEvent(eventInput()); assert.equal(a.key.length, 64); assert.deepEqual(storageEvent(eventInput()), a);
   const changed = eventInput(); changed.retentionHead = '1'.repeat(64); assert.notEqual(storageEvent(changed).key, a.key);
