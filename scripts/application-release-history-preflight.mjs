@@ -47,10 +47,17 @@ async function main(args) {
   }, {existingDeployLock: true});
 }
 
+// Diagnostic output only; the fallback remains redacted. Allow the two exact
+// Template270 codes rather than opening arbitrary digit-bearing error output.
+export function applicationHistoryPreflightRefusalCode(code) {
+  return typeof code === 'string' && (code === 'template270_closure_production_binding_missing' ||
+    code === 'template270_closure_production_reader_not_qualified' || /^[a-z_]{1,160}(?![\s\S])/u.test(code))
+    ? code : 'application_history_unconfirmed';
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   await main(process.argv.slice(2)).then(result => console.log(JSON.stringify(result)), error => {
-    const code = error?.message ?? '';
-    console.error(code === 'template270_closure_production_binding_missing' || /^[a-z_]{1,160}$/.test(code) ? code : 'application_history_unconfirmed');
+    console.error(applicationHistoryPreflightRefusalCode(error?.message));
     process.exitCode = 1;
   });
 }

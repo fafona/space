@@ -30,6 +30,10 @@ node scripts/application-release-manifest.mjs <实际在线40位SHA> HEAD "明�
 
 ## 常规发布入口
 
+在排队重跑 CI、安装工具或提交服务器任务之前，可先用本地 `scripts/application-release-prelaunch-report.mjs <候选SHA> <在线基线SHA>` 整理已授权采集并保存在本地的正式历史预检输出。标准输入为 JSON：`kind` 固定为 `faolla-ordinary-prelaunch-transcript-v1`，包含 `target`、`baseline`、UTC ISO 格式 `observedAt`，以及 `result`（原 `exitCode`、`stdout`、`stderr`）。脚本不会发起新采集，不读生产路径或获取锁。缺失、超过 15 分钟、版本不符或输出不完整时标记为未确认；不要为填报告而在未经批准时重开取证。
+
+报告只列原预检明确拒绝的原因，不把通用 `release_pending` 归因于 Template270，也不从历史检查推断 3111 是否空闲。退出码 `2` 表示记录了明确阻塞，`3` 表示未确认或未记录拒绝；脚本没有可直接串接发布的成功退出码。即使报告未记录拒绝，正式预检也必须在原锁内重新通过。Template270 阻塞须由发布负责人单独走正式处置评审，不能通过重跑 CI、换端口或手改记录解除。
+
 在已安装源码目录运行：
 
 ```text
@@ -80,6 +84,10 @@ node scripts/application-release-manifest.mjs <实际在线40位SHA> HEAD "明�
 - 任何真实所有权、数据协议、凭证或配置冲突：保留证据并拒绝猜测性重试。
 
 成功恢复会保存闭合凭证，并将本次原空操作目录原 inode 归档至自己的操作记录目录。不会清空旧失败目录或解除别人的锁。真实回退不是发布成功。未知结果不得通过删除失败标记、换 UUID 重放副作用或修改检查门槛来伪装解决。
+
+失败记录不可写时，控制器仍尝试原有独立恢复。即使恢复调用返回，缺少失败凭证也以 `application_publication_failure_record_unconfirmed` 退出，不补签发布成功；服务管理器原有兜底不变。磁盘写入故障也可能独立阻止恢复，遇到未确认结果须先复核现场。独立验收保留 3111 的预约后台兼容和监听归属拒绝码；这些拒绝码不提供放行或重试依据。
+
+独立恢复退出后，若读回的活动版本既不是候选也不是原基线（或缺版本），常规发布控制器以 `application_publication_independent_recovery_unconfirmed` 拒绝，不称为已回退。若已有 `completed.json`，常规和无重放恢复入口均核对内外层目标、回滚基线、清单摘要、适用的 3111 保留信息及同一发布的保留链；合法的后续维护凭证仍可保留原完成记录。不一致不覆盖原件，不把另一版本的结果记到本次发布。
 
 ## 验收边界
 

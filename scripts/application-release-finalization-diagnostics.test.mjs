@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
-import {APPLICATION_FINALIZATION_PHASES,applicationFinalizationFailure,observeApplicationFinalization} from './application-release-finalization-diagnostics.mjs';
+import {APPLICATION_FINALIZATION_PHASES,applicationAuditCliRefusalCode,applicationFinalizationFailure,observeApplicationFinalization} from './application-release-finalization-diagnostics.mjs';
 import {executeOrdinaryApplicationPublication,ordinaryPublicationSteps,applicationPublicationServicePlan,runJournaledOrdinaryApplicationPublication,writeOrdinaryApplicationRecoveryRecord,readOrdinaryApplicationPublicationRecord} from './application-release-publish.mjs';
+import {assertApplicationSlotWorkerReady} from './application-release-slot-worker.mjs';
+import {assertOrdinaryReleaseReservedSlot} from './online-release-reserved-slot-publication-policy.mjs';
 const target='a'.repeat(40),hash=value=>createHash('sha256').update(value).digest('hex');
 
 test('only exact known error codes survive; arbitrary text, credentials and stack never leave the reporter',()=>{
@@ -18,8 +20,32 @@ test('only exact known error codes survive; arbitrary text, credentials and stac
 test('error getters, proxies and foreign inherited message properties are not evaluated',()=>{
  let calls=0;const getter={};Object.defineProperty(getter,'message',{get(){calls++;throw Error('secret');}});
  const proxy=new Proxy({},{get(){calls++;throw Error('secret');},getOwnPropertyDescriptor(){calls++;throw Error('secret');}});
- for(const error of [getter,proxy,Object.create({message:'secret'}),null,'secret'])assert.equal(applicationFinalizationFailure(error).exceptionMessageSha256,hash(''));
+ for(const error of [getter,proxy,Object.create({message:'secret'}),null,'secret']){
+  assert.equal(applicationFinalizationFailure(error).exceptionMessageSha256,hash(''));
+  assert.equal(applicationAuditCliRefusalCode(error),'unconfirmed');
+ }
  assert.equal(calls,0);
+});
+test('real reserved-slot guards retain their exact refusal through both audit outputs',async()=>{
+ const cwd='/isolated/'+target.slice(0,12)+'-online',expected={name:'merchant-space-online-'+target.slice(0,12),cwd,pid:123,pmId:7};
+ const processes=[{...expected,status:'online',port:3111,executable:cwd+'/node_modules/next/dist/bin/next',args:['start','-H','127.0.0.1','-p','3111']}];
+ for(const [phase,code,guard] of [
+  ['audit-worker','application_release_3111_worker_compatibility_required',()=>assertApplicationSlotWorkerReady({})],
+  ['audit-runtime','ordinary_release_reserved_slot_listener_owner',()=>assertOrdinaryReleaseReservedSlot({phase:'routed',listeners:[{port:3111,address:'127.0.0.1',pid:124}],connections:[],processes,expected})],
+ ]){
+  const records=[];let original;
+  await assert.rejects(observeApplicationFinalization(target,'audit',mark=>{mark(phase);try{return guard();}catch(error){original=error;throw error;}},{emit:record=>records.push(record)}),error=>error===original&&error.message===code);
+  assert.equal(applicationAuditCliRefusalCode(original),code);
+  assert.deepEqual(records.filter(row=>row.event==='threw').map(row=>[row.phase,row.code]),[[phase,code]]);
+  assert.ok(records.every(row=>!row.publicationAuthority&&!row.publicationCompleted&&row.event!=='returned'));
+ }
+});
+test('audit CLI still recognizes its existing scalar format but does not expand it to arbitrary numeric or multiline errors',()=>{
+ assert.equal(applicationAuditCliRefusalCode(Error('application_release_audit_worker_source')),'application_release_audit_worker_source');
+ for(const message of ['application_release_3111_worker_compatibility_required_secret','arbitrary_3111','ordinary_release_reserved_slot_listener_owner\n','password=private-token']){
+  assert.equal(applicationAuditCliRefusalCode(Error(message)),'unconfirmed');
+  assert.equal(applicationFinalizationFailure(Error(message)).code,'unclassified');
+ }
 });
 test('observation returns the same result, with monotonic diagnostic timings but no completion authority',async()=>{
  const records=[],value={verified:true};let clock=100,calls=0;
@@ -81,6 +107,7 @@ test('diagnostics do not alter a rolled-back candidate refusal, the 30-second pr
  const audit=readFileSync(new URL('./application-release-audit.mjs',import.meta.url),'utf8');
  const release=readFileSync(new URL('./online-traffic-release.mjs',import.meta.url),'utf8');
  assert.match(audit,/observeApplicationFinalization\(target,'audit',async mark=>/);
+ assert.match(audit,/code:applicationAuditCliRefusalCode\(error\)/);
  for(const phase of APPLICATION_FINALIZATION_PHASES.audit.filter(phase=>phase!=='audit-entry'))assert.ok(audit.includes("mark('"+phase+"')"),phase);
  assert.match(audit,/requireCompletion=true/);assert.match(audit,/requireCompletion\)need\(state.applicationCompletion/);
  assert.match(audit,/deadlineAtMs:Date.now\(\)\+30000/);

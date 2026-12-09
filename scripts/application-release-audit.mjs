@@ -13,7 +13,7 @@ import {captureApplicationHistoryObservation} from './application-release-histor
 import {reviewedNavigationApplicationSource,reviewedStartupApplicationSource,reviewedChatApplicationSource,reviewedCardBridgeSource} from './application-release-authority.mjs';
 import {chatCycleAfter} from './application-release-chat-policy.mjs';
 import {withApplicationCliLifetime} from './application-release-cli-lifetime.mjs';
-import {observeApplicationFinalization} from './application-release-finalization-diagnostics.mjs';
+import {applicationAuditCliRefusalCode,observeApplicationFinalization} from './application-release-finalization-diagnostics.mjs';
 import {inspectOnlineRetentionWindow} from './online-release-retention-policy.mjs';
 import {assertOnlineRetentionPersistedProcesses} from './online-release-retention-writer.mjs';
 import {withPinnedFormalPm2Process} from './release-toolchain-proc-witness.mjs';
@@ -127,5 +127,5 @@ export async function observeApplicationRelease(target,{requireCompletion=true}=
 if(process.argv[1]&&pathToFileURL(path.resolve(process.argv[1])).href===import.meta.url){
  const [target,...extra]=process.argv.slice(2);
  if(extra.length)throw Error('application_release_audit_invocation');
- await withApplicationCliLifetime(()=>observeApplicationRelease(target)).then(value=>console.log(JSON.stringify(value)),error=>{console.error(JSON.stringify({kind:'application-release-audit-refused',code:/^[a-z_]{1,160}$/.test(error?.message??'')?error.message:'unconfirmed'}));process.exitCode=1;});
+ await withApplicationCliLifetime(()=>observeApplicationRelease(target)).then(value=>console.log(JSON.stringify(value)),error=>{console.error(JSON.stringify({kind:'application-release-audit-refused',code:applicationAuditCliRefusalCode(error)}));process.exitCode=1;});
 }

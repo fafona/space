@@ -9,6 +9,11 @@ modify user data, or send mail. A scheduler failure is an operations warning.
 - Every five minutes, check the active ordinary publication's completed proof
   and retention head. A newly completed publication or retirement starts a new
   event. Incomplete publications never authorize cleanup.
+- The ordinary publisher binds `completed.json` to the independent audit time
+  (`at` equals `proof.at`), including when recovering a missing receipt without
+  replay. The storage reader keeps its strict timestamp equality. An older
+  mismatched receipt remains evidence to investigate, not a reason to rewrite
+  it or to run cleanup by another path.
 - Reclaim **only webpack caches** of already-certified stopped web releases,
   after full retention history, current/rollback, process/FD/environment/maps,
   saved primary and backup PM2 dumps, pending states, static/Nginx, mounts,
