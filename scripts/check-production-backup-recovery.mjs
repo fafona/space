@@ -9,7 +9,16 @@ const DEFAULT_TIMEOUT_MS = 30_000;
 const PRIMARY_BACKUP_SLUG = "__platform_admin_data_backup__";
 const SECONDARY_BACKUP_SLUG = "__platform_admin_data_backup_backup__";
 const BACKUP_SLUGS = [PRIMARY_BACKUP_SLUG, SECONDARY_BACKUP_SLUG];
-const LATEST_BACKUP_PATH = "blocks->0->props->payload->backups->0";
+const MAX_BACKUPS_PER_COPY = 8; // Existing store bounds: platformAdminDataBackup.ts and strict validation.
+const BACKUP_HISTORY_PATH = "blocks->0->props->payload->backups";
+const LATEST_BACKUP_PATH = `${BACKUP_HISTORY_PATH}->0`;
+const BACKUP_METADATA_FIELDS = [
+  "id", "at", "source", "operator", "scheduleDateKey", "summary", "userManageCounts", "supportCounts",
+];
+const USER_COUNT_FIELDS = [
+  "siteCount", "userCount", "roleCount", "merchantAccountCount", "merchantSnapshotCount", "merchantConfigBackupCount",
+];
+const SUPPORT_COUNT_FIELDS = ["threadCount", "messageCount"];
 const SNAPSHOT_PROJECTIONS = [
   { key: "platformState", stage: "platform_state" },
   { key: "merchantSnapshot", stage: "merchant_snapshot" },
@@ -44,6 +53,18 @@ function hashJson(value) {
   return createHash("sha256").update(serialized).digest("hex");
 }
 
+// Match immutable JSON values independently of object-key order, preserving array order.
+function canonicalJson(value) {
+  if (Array.isArray(value)) return `[${Array.from(value, canonicalJson).join(",")}]`;
+  if (isRecord(value)) {
+    return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(",")}}`;
+  }
+  if (value === null || typeof value === "string" || typeof value === "boolean" || Number.isFinite(value)) {
+    return JSON.stringify(value);
+  }
+  throw new Error("invalid_backup_comparison_value");
+}
+
 function findBackupPayload(blocks) {
   if (!Array.isArray(blocks)) return null;
   const block = blocks.find(
@@ -56,22 +77,23 @@ function findBackupPayload(blocks) {
 }
 
 function backupEntriesFromRow(row) {
-  if (!isRecord(row)) {
-    return { payloadValid: false, entries: [] };
-  }
+  if (!isRecord(row)) return { rawIds: [], entries: [] };
   if (Object.hasOwn(row, "latest_backup")) {
     const entry = normalizeBackupEntry(row.latest_backup);
+    const rawIds = isArray(row.historyIds) ? row.historyIds : [row.latest_backup?.id];
     return {
-      payloadValid: isRecord(row.latest_backup),
       entries: entry ? [entry] : [],
+      rawIds: rawIds.map(trimText).filter(Boolean),
+      historyOutOfBounds: rawIds.length > MAX_BACKUPS_PER_COPY,
     };
   }
   const payload = findBackupPayload(row.blocks);
+  const rawEntries = isArray(payload?.backups) ? payload.backups : [];
   return {
-    payloadValid: Boolean(payload),
-    entries: isArray(payload?.backups)
-      ? payload.backups.map(normalizeBackupEntry).filter(Boolean)
-      : [],
+    entries: rawEntries.map(normalizeBackupEntry).filter(Boolean),
+    // Count named IDs before validation so a duplicate with a malformed snapshot cannot hide.
+    rawIds: rawEntries.map((entry) => trimText(entry?.id)).filter(Boolean),
+    historyOutOfBounds: rawEntries.length > MAX_BACKUPS_PER_COPY,
   };
 }
 
@@ -108,11 +130,15 @@ function validateBackupSnapshot(snapshot) {
   if (!isRecord(snapshot)) return false;
   return (
     validatePlatformState(snapshot.platformState) &&
-    validateMerchantSnapshot(snapshot.merchantSnapshot ?? null) &&
+    validateMerchantSnapshot(snapshot.merchantSnapshot) &&
     validateMerchantConfigArchive(snapshot.merchantConfigArchive) &&
     validateSupportInbox(snapshot.supportInbox) &&
     isArray(snapshot.merchantAccounts)
   );
+}
+
+function validateCounts(value, fields) {
+  return isRecord(value) && fields.every((key) => Number.isSafeInteger(value[key]) && value[key] >= 0);
 }
 
 function normalizeBackupEntry(value) {
@@ -120,15 +146,20 @@ function normalizeBackupEntry(value) {
   const id = trimText(value.id);
   const at = trimText(value.at);
   const timestamp = Date.parse(at);
-  if (!id || !Number.isFinite(timestamp) || !validateBackupSnapshot(value.snapshot)) {
+  if (!id || id !== value.id || !Number.isFinite(timestamp) ||
+    !["manual", "auto"].includes(value.source) || !trimText(value.operator) || !trimText(value.summary) ||
+    !(value.scheduleDateKey === null || (typeof value.scheduleDateKey === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value.scheduleDateKey))) ||
+    !validateCounts(value.userManageCounts, USER_COUNT_FIELDS) || !validateCounts(value.supportCounts, SUPPORT_COUNT_FIELDS) ||
+    !validateBackupSnapshot(value.snapshot)) {
     return null;
   }
   return {
     id,
     at: new Date(timestamp).toISOString(),
     timestamp,
-    source: value.source === "auto" ? "auto" : "manual",
+    source: value.source,
     snapshot: value.snapshot,
+    original: value,
   };
 }
 
@@ -167,25 +198,21 @@ export function validatePlatformAdminBackupRows(rows, options = {}) {
     24 * 30,
   );
   const entriesById = new Map();
-  const copies = {};
+  const copies = new Map();
+  let ambiguousCopyIdentity = false;
 
   for (const slug of BACKUP_SLUGS) {
-    const row = Array.isArray(rows)
-      ? rows.find((item) => trimText(item?.slug) === slug)
-      : null;
-    const { entries, payloadValid } = backupEntriesFromRow(row);
+    const matchingRows = isArray(rows) ? rows.filter((item) => trimText(item?.slug) === slug) : [];
+    if (matchingRows.length > 1) ambiguousCopyIdentity = true;
+    const { entries, rawIds, historyOutOfBounds } = backupEntriesFromRow(matchingRows[0]);
+    if (historyOutOfBounds || new Set(rawIds).size !== rawIds.length) ambiguousCopyIdentity = true;
     entries.forEach((entry) => {
       const existing = entriesById.get(entry.id);
       if (!existing || entry.timestamp > existing.timestamp) {
         entriesById.set(entry.id, entry);
       }
     });
-    copies[slug] = {
-      present: Boolean(row),
-      payloadValid,
-      validBackupCount: entries.length,
-      backupIds: new Set(entries.map((entry) => entry.id)),
-    };
+    copies.set(slug, { entries, rawIds });
   }
 
   const entries = [...entriesById.values()].sort(
@@ -197,7 +224,7 @@ export function validatePlatformAdminBackupRows(rows, options = {}) {
       schemaVersion: 1,
       status: "critical",
       checkedAt: now.toISOString(),
-      error: "no_valid_platform_admin_backup",
+      error: ambiguousCopyIdentity ? "latest_backup_copy_conflict" : "no_valid_platform_admin_backup",
       validBackupCount: 0,
       latestBackupAt: null,
       latestBackupAgeHours: null,
@@ -211,7 +238,36 @@ export function validatePlatformAdminBackupRows(rows, options = {}) {
   const ageHours = Math.max(0, (now.getTime() - latest.timestamp) / 3_600_000);
   let roundTripHash = "";
   let restoreScopesValidated = [];
+  let redundantCopies = 0;
+  let conflictingCopies = ambiguousCopyIdentity;
   try {
+    const expected = canonicalJson(latest.original);
+    for (const copy of copies.values()) {
+      const occurrences = copy.rawIds.filter((id) => id === latest.id).length;
+      if (occurrences === 0) continue;
+      const valid = copy.entries.filter((entry) => entry.id === latest.id);
+      if (occurrences !== 1 || valid.length !== 1 || canonicalJson(valid[0].original) !== expected) {
+        conflictingCopies = true;
+      } else {
+        redundantCopies += 1;
+      }
+    }
+    if (conflictingCopies) {
+      return {
+        schemaVersion: 1,
+        status: "critical",
+        checkedAt: now.toISOString(),
+        error: "latest_backup_copy_conflict",
+        warnings: ageHours > maximumAgeHours ? ["latest_backup_too_old"] : [],
+        validBackupCount: entries.length,
+        latestBackupAt: latest.at,
+        latestBackupAgeHours: Number(ageHours.toFixed(2)),
+        redundantCopies: 0,
+        restoreScopesValidated: [],
+        fullBusinessDatabaseCovered: false,
+        coverage: "platform_admin_only",
+      };
+    }
     roundTripHash = hashJson(latest.snapshot);
     restoreScopesValidated = simulateRestoreScopes(latest.snapshot);
   } catch {
@@ -230,9 +286,6 @@ export function validatePlatformAdminBackupRows(rows, options = {}) {
     };
   }
 
-  const redundantCopies = BACKUP_SLUGS.filter((slug) =>
-    copies[slug].backupIds.has(latest.id),
-  ).length;
   const warnings = [];
   if (redundantCopies < 2) warnings.push("latest_backup_not_redundant");
   if (ageHours > maximumAgeHours) warnings.push("latest_backup_too_old");
@@ -270,18 +323,19 @@ function normalizeSupabaseUrl(value) {
   }
 }
 
-function createBackupQuery(select) {
+function createBackupQuery(select, filters = {}) {
   return new URLSearchParams({
     select,
     merchant_id: "is.null",
     slug: `in.(${BACKUP_SLUGS.join(",")})`,
-    limit: "2",
+    limit: "3", // Detect rather than hide a duplicate destination row.
+    ...filters,
   });
 }
 
-async function requestBackupProjection(options, select, stage) {
+async function requestBackupProjection(options, select, stage, filters) {
   try {
-    const params = createBackupQuery(select);
+    const params = createBackupQuery(select, filters);
     const result = await requestOperationsJson({
       fetchImpl: options.fetchImpl,
       label: `platform_admin_backup_${stage}`,
@@ -309,44 +363,95 @@ async function requestBackupProjection(options, select, stage) {
   }
 }
 
+const ROW_IDENTITY_SELECT = `slug,row_id:id,updated_at,latest_id:${LATEST_BACKUP_PATH}->id,latest_source:${LATEST_BACKUP_PATH}->source`;
+const ROW_IDENTITY_FIELDS = ["slug", "row_id", "updated_at", "latest_id", "latest_source"];
+const HISTORY_ID_FIELDS = Array.from({ length: MAX_BACKUPS_PER_COPY }, (_, index) => `history_id_${index}`);
+
+function rejectBackupProjection(stage) {
+  const error = new Error("backup_projection_unconfirmed");
+  error.backupStage = stage;
+  error.backupProjectionUnconfirmed = true;
+  throw error;
+}
+
+function indexProjectedRows(rows, stage) {
+  const indexed = new Map();
+  for (const row of rows) {
+    if (!isRecord(row) || !BACKUP_SLUGS.includes(row.slug) || indexed.has(row.slug) ||
+      !ROW_IDENTITY_FIELDS.every((key) => Object.hasOwn(row, key)) ||
+      !(trimText(row.row_id) || Number.isSafeInteger(row.row_id)) ||
+      !trimText(row.updated_at) || !Number.isFinite(Date.parse(row.updated_at))) {
+      rejectBackupProjection(stage);
+    }
+    indexed.set(row.slug, row);
+  }
+  return indexed;
+}
+
 async function loadLatestBackupRows(options) {
-  const metadataRows = await requestBackupProjection(
-    options,
-    [
-      "slug",
-      `latest_id:${LATEST_BACKUP_PATH}->>id`,
-      `latest_at:${LATEST_BACKUP_PATH}->>at`,
-      `latest_source:${LATEST_BACKUP_PATH}->>source`,
-    ].join(","),
-    "metadata",
-  );
+  // Keep the existing latest-only snapshot content scope. Older positions expose IDs only.
+  const metadataSelect = [
+    ROW_IDENTITY_SELECT,
+    ...BACKUP_METADATA_FIELDS.filter((key) => key !== "id" && key !== "source")
+      .map((key) => `latest_${key}:${LATEST_BACKUP_PATH}->${key}`),
+    ...HISTORY_ID_FIELDS.map((key, index) => `${key}:${BACKUP_HISTORY_PATH}->${index}->id`),
+  ].join(",");
+  const metadata = indexProjectedRows(await requestBackupProjection(options, metadataSelect, "metadata"), "metadata");
+  if (!metadata.size) return [];
+  // Check for a ninth position on the server without reading any historical snapshot body.
+  const oversized = await requestBackupProjection(options, "slug", "history_bound", {
+    [`${BACKUP_HISTORY_PATH}->${MAX_BACKUPS_PER_COPY}`]: "not.is.null",
+  });
+  if (oversized.length) rejectBackupProjection("history_bound");
+
   const rowsBySlug = new Map();
-  for (const row of metadataRows) {
-    const slug = trimText(row?.slug);
-    if (!BACKUP_SLUGS.includes(slug)) continue;
+  for (const [slug, row] of metadata) {
+    const requiredKeys = [...HISTORY_ID_FIELDS, ...BACKUP_METADATA_FIELDS.map((key) => `latest_${key}`)];
+    if (!requiredKeys.every((key) => Object.hasOwn(row, key)) || row.history_id_0 !== row.latest_id) {
+      rejectBackupProjection("metadata");
+    }
+    const historyIds = [];
+    let tail = false;
+    for (const key of HISTORY_ID_FIELDS) {
+      const id = row[key];
+      if (id === null) tail = true;
+      else if (tail || !trimText(id)) rejectBackupProjection("metadata");
+      else historyIds.push(id.trim());
+    }
     rowsBySlug.set(slug, {
       slug,
-      latest_backup: {
-        id: trimText(row?.latest_id),
-        at: trimText(row?.latest_at),
-        source: trimText(row?.latest_source),
+      historyIds,
+      latest_backup: row.latest_id === null ? null : {
+        ...Object.fromEntries(BACKUP_METADATA_FIELDS.map((key) => [key, row[`latest_${key}`]])),
         snapshot: {},
       },
     });
   }
 
+  const activeMetadata = new Map([...metadata].filter(([, row]) => row.latest_id !== null));
+  if (!activeMetadata.size) return [...rowsBySlug.values()];
   for (const projection of SNAPSHOT_PROJECTIONS) {
-    const projectedRows = await requestBackupProjection(
+    const snapshotPath = `${LATEST_BACKUP_PATH}->snapshot->${projection.key}`;
+    const projectedRows = indexProjectedRows(await requestBackupProjection(
       options,
-      `slug,snapshot_value:${LATEST_BACKUP_PATH}->snapshot->${projection.key}`,
+      `${ROW_IDENTITY_SELECT},snapshot_value:${snapshotPath}`,
       projection.stage,
-    );
-    for (const row of projectedRows) {
-      const slug = trimText(row?.slug);
-      const target = rowsBySlug.get(slug);
-      if (!target) continue;
-      target.latest_backup.snapshot[projection.key] = row?.snapshot_value;
+      // JSON null is a legitimate value for these two fields. `->` preserves JSON null,
+      // while a missing member returns SQL NULL and cannot count as a successful read.
+      { [snapshotPath]: "not.is.null", [`${LATEST_BACKUP_PATH}->scheduleDateKey`]: "not.is.null" },
+    ), projection.stage);
+    if (projectedRows.size !== activeMetadata.size) rejectBackupProjection(projection.stage);
+    for (const [slug, row] of projectedRows) {
+      const initial = activeMetadata.get(slug);
+      if (!initial || !ROW_IDENTITY_FIELDS.every((key) => row[key] === initial[key]) ||
+        !Object.hasOwn(row, "snapshot_value")) rejectBackupProjection(projection.stage);
+      rowsBySlug.get(slug).latest_backup.snapshot[projection.key] = row.snapshot_value;
     }
+  }
+  const finalMetadata = indexProjectedRows(await requestBackupProjection(options, metadataSelect, "metadata_readback"), "metadata_readback");
+  if (finalMetadata.size !== metadata.size || [...metadata].some(([slug, row]) =>
+    !finalMetadata.has(slug) || canonicalJson(finalMetadata.get(slug)) !== canonicalJson(row))) {
+    rejectBackupProjection("metadata_readback");
   }
   return [...rowsBySlug.values()];
 }
@@ -354,6 +459,7 @@ async function loadLatestBackupRows(options) {
 function classifyBackupReadFailure(error) {
   const stage = trimText(error?.backupStage);
   const stageDetail = stage ? { stage } : {};
+  if (error?.backupProjectionUnconfirmed) return { detail: "backup_projection_unconfirmed", ...stageDetail };
   const status = Number(error?.status);
   const code = trimText(error?.code);
   if (Number.isInteger(status) && status > 0) {
