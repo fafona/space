@@ -556,6 +556,21 @@ function assertOnlyBookingDiagnostics(stderr) {
   }
 }
 
+function assertDeployTransportFixtureCompleted(result, elapsedMs, inputEofObserved) {
+  // Only fixed metadata leaves the fixture. Child error objects can include
+  // command arguments; stdout/stderr and the captured envelope stay private.
+  const diagnostic = JSON.stringify({
+    kind: "deploy_transport_fixture_execution",
+    errorCode: result.error?.code ?? null,
+    signal: result.signal,
+    status: result.status,
+    elapsedMs: Math.round(elapsedMs),
+    inputEofObserved,
+  });
+  assert.ok(!result.error, diagnostic);
+  assert.ok(result.signal === null, diagnostic);
+}
+
 async function runDeployTransportScenario({
   statuses,
   expectedStatus,
@@ -699,6 +714,7 @@ ssh() {
     command printf '%s\n' 'stdin-closed' > "$FAKE_SSH_CAPTURE_DIR/stdin-closed"
   else
     cat > "$FAKE_SSH_CAPTURE_DIR/stdin-$fake_index"
+    printf 'complete\n' > "$FAKE_SSH_CAPTURE_DIR/input-eof-$fake_index"
   fi
   IFS=',' read -r -a fake_statuses <<< "$FAKE_SSH_STATUSES"
   fake_status_index=$((fake_index - 1))
@@ -744,6 +760,7 @@ sleep() { :; }
 `;
   const callsPath = join(captureDirectory, "calls");
   const script = `set -euo pipefail\n${fakeSsh}\n: > "$FAKE_SSH_CALLS"\n${transport}\n`;
+  const fixtureStartedAt = performance.now();
   const result = spawnSync(resolveBashExecutable(), ["-s"], {
     cwd: repositoryRoot,
     input: script,
@@ -843,6 +860,11 @@ sleep() { :; }
   });
 
   try {
+    assertDeployTransportFixtureCompleted(
+      result,
+      performance.now() - fixtureStartedAt,
+      await pathExists(join(captureDirectory, "input-eof-1")),
+    );
     if (sshMode === "partial-frame") {
       // A timeout or missing handshake is a fixture failure, never proof that
       // the transport preserved the producer's failure status.
@@ -1259,6 +1281,30 @@ test("one-time personal recovery deploy config is secret-only, fail-closed, and 
   assert.ok(gateEnableIndex > hmacWriteIndex);
   assert.match(envCheckScript, /JSON\.stringify\(recoveryCase\) !== rawCase/);
   assert.match(envCheckScript, /!\/\^\[0-9a-f\]\{64\}\$\/\.test\(hmacSecret\)/);
+});
+
+test("transport fixture timeout stays a refusal even when the child handles TERM and returns an exit status", () => {
+  const startedAt = performance.now();
+  const result = spawnSync(process.execPath, ["-e", [
+    "process.on('SIGTERM', () => process.exit(143));",
+    "process.stdout.write('fixture-ready\\n');",
+    "setInterval(() => {}, 1000);",
+    "// PRIVATE_FIXTURE_ARGUMENT_MUST_NOT_ENTER_DIAGNOSTICS",
+  ].join("\n")], {encoding: "utf8", timeout: 2_000, windowsHide: true});
+  assert.equal(result.error?.code, "ETIMEDOUT");
+  assert.equal(result.stdout, "fixture-ready\n");
+  if (process.platform !== "win32") assert.equal(result.status, 143);
+  // The actual timed-out child has been reaped; do not leave a hanging fixture.
+  assert.throws(() => process.kill(result.pid, 0), {code: "ESRCH"});
+  assert.throws(() => assertDeployTransportFixtureCompleted(result, performance.now() - startedAt, false), error => {
+    const diagnostic = JSON.parse(error.message);
+    assert.equal(diagnostic.kind, "deploy_transport_fixture_execution");
+    assert.equal(diagnostic.errorCode, "ETIMEDOUT");
+    assert.equal(diagnostic.inputEofObserved, false);
+    assert.ok(diagnostic.elapsedMs >= 2_000);
+    assert.doesNotMatch(error.message, /PRIVATE_FIXTURE_ARGUMENT|fixture-ready/);
+    return true;
+  });
 });
 
 test("deploy keeps every config value in an integrity-checked SSH stdin envelope", async (t) => {
