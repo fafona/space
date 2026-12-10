@@ -75,6 +75,38 @@ test('only the exact running stage publisher job is admitted through its real an
  }
  for(const text of ['','1:cpu:/system.slice/anything\n','1:name=systemd:/one\n2:name=systemd:/one\n','0::/one\n0::/one\n'])assert.throws(()=>template270SystemdCgroup(text));
 });
+test('systemd show may omit only the five empty structured arrays, preserving every required field and command',()=>{
+ const empty=['EnvironmentFiles','ExecStartPre','ExecStartPost','ExecStop','ExecReload'];
+ const omitted=publisherFixture();for(const key of empty)delete omitted.fields[key];
+ assert.equal(assertTemplate270PublisherJob(jobInput(omitted)).id,'12');
+ for(const key of TEMPLATE270_PUBLISHER_PROPERTIES){
+  const f=publisherFixture();delete f.fields[key];
+  if(empty.includes(key))assert.equal(assertTemplate270PublisherJob(jobInput(f)).id,'12',key);
+  else assert.throws(()=>assertTemplate270PublisherJob(jobInput(f)),{message:'template270_native_publisher_unit_fields'},key);
+ }
+ for(const key of empty){
+  const f=structuredClone(omitted);f.fields[key]='/private/unexpected';
+  assert.throws(()=>assertTemplate270PublisherJob(jobInput(f)),{message:'template270_native_publisher_unit'},key);
+ }
+ const unknown=structuredClone(omitted);unknown.fields.Unexpected='';
+ assert.throws(()=>assertTemplate270PublisherJob(jobInput(unknown)),{message:'template270_native_publisher_unit_fields'});
+ const duplicate=jobInput(omitted);duplicate.unitText+='Id='+omitted.fields.Id+'\n';
+ assert.throws(()=>assertTemplate270PublisherJob(duplicate),{message:'template270_native_publisher_unit'});
+ const reserved=jobInput(omitted);reserved.unitText+='__proto__=unexpected\n';
+ assert.throws(()=>assertTemplate270PublisherJob(reserved),{message:'template270_native_publisher_unit_fields'});
+});
+test('publisher identity failures use distinct fixed codes without reflecting observed values',()=>{
+ for(const [code,mutate]of [
+  ['publisher_job_context',v=>v.source='/private/context'],
+  ['publisher_caller_command',v=>v.caller.commandLine.push('SECRET=private')],
+  ['publisher_parent_command',v=>v.parent.commandLine.push('SECRET=private')],
+  ['publisher_unit_fields',v=>v.fields.Secret='private'],
+  ['publisher_command_fields',v=>v.fields.ExecStart=v.fields.ExecStart.replace('ignore_errors=no','secret=private')],
+  ['publisher_command_fields',v=>v.fields.ExecStart=v.fields.ExecStart.replace(' ; pid=',' ; __proto__=private ; pid=')],
+ ]){
+  const f=publisherFixture();mutate(f);assert.throws(()=>assertTemplate270PublisherJob(jobInput(f)),{message:'template270_native_'+code});
+ }
+});
 test('native read-only adapters preserve the exact existing collector and process witness implementations',()=>{
  const read=name=>fs.readFileSync(new URL('./'+name,import.meta.url),'utf8');
  const pm2=read('release-toolchain-pm2-observation.mjs'),native=read('application-release-template270-native-pm2.mjs');
