@@ -318,7 +318,7 @@
       "before": null,
       "after": [
         "100644",
-        "c287425f73cb1559ebca9f135cd19b7a5e2cf018"
+        "85c0ee29614407f0c1f91d70e466344ad3f88945"
       ]
     },
     {
@@ -328,6 +328,15 @@
       "after": [
         "100644",
         "d5edf1bb1aa08f62f53cd3f1dcad13067532c678"
+      ]
+    },
+    {
+      "file": "scripts/application-release-template270-native-pm2.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "3e2246a747de5df224afc7c3fac3ec084f0b4d05"
       ]
     },
     {
@@ -349,12 +358,21 @@
       ]
     },
     {
+      "file": "scripts/application-release-template270-native-process.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "244bbb8731c5bed04ee1f321def1b57eca2a7f54"
+      ]
+    },
+    {
       "file": "scripts/application-release-template270-native.mjs",
       "role": "release-tool",
       "before": null,
       "after": [
         "100644",
-        "dba031249832f515cc0201c47668fe30b5dee52c"
+        "142625fc9827241406a1a6d0ad8202a3ee9abb3f"
       ]
     },
     {
@@ -363,7 +381,7 @@
       "before": null,
       "after": [
         "100644",
-        "29e2059fccac31302099bd3e3456d4a059a09fd0"
+        "c44d4229fb7b9c56c983ad58aace11e0ab3cc26b"
       ]
     },
     {
@@ -424,6 +442,18 @@
       "after": [
         "100644",
         "2fb82e40edd47b6788c61662575ff3beba64aee3"
+      ]
+    },
+    {
+      "file": "scripts/deploy-production-contract.test.mjs",
+      "role": "verification",
+      "before": [
+        "100644",
+        "7d78fb6f023acd122c9a36a51c4c775dcc21d579"
+      ],
+      "after": [
+        "100644",
+        "3a527fac1d29f2fbb34ae4b953478c64f588573e"
       ]
     },
     {
