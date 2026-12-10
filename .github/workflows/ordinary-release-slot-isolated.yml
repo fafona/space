@@ -6,12 +6,17 @@ on:
     paths:
       - '.github/workflows/ordinary-release-slot-isolated.yml'
       - '.github/scripts/install-ci-packages.sh'
+      - 'package.json'
       - 'package-lock.json'
       - 'scripts/online-release-*'
       - 'scripts/online-traffic-release*'
       - 'scripts/application-release-*'
       - 'scripts/booking-atomic-worker.mjs'
-      - 'scripts/release-toolchain-ordinary-slot-*'
+      # The slot harness imports shared host, source and process guards.
+      - 'scripts/booking-handoff-*'
+      - 'scripts/prepare-online-release-tool*'
+      - 'scripts/production-maintenance-*'
+      - 'scripts/release-toolchain-*'
       - 'scripts/test-support/application-release-retention-fixture.mjs'
       - 'scripts/test-support/booking-handoff-retention-fixture.mjs'
 

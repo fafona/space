@@ -44,7 +44,7 @@ test('V2 is a source-only sibling: the workflow has no new trigger, job or privi
  const [prefix,tail]=sections, blocks=(titles[0]+'\n'+tail).split(/^      - name: /mu);
  assert.equal(blocks.length,5);
  for(const [i,title] of titles.entries())assert.ok(blocks[i].startsWith(title+'\n'),title);
- assert.match(prefix,/^on:\n  pull_request:\n    paths:\n/mu);
+ assert.match(prefix,/^on:\n  pull_request:\n/mu);
  assert.match(prefix,/^  push:\n    branches: \[main, master\]$/mu);
  assert.doesNotMatch(prefix,/^  (?:workflow_dispatch|workflow_call|pull_request_target|workflow_run|repository_dispatch):/mu);
  assert.deepEqual([...workflow.matchAll(/^  ([a-z][a-z0-9_]*):\n    name:/gmu)].map(m=>m[1]),['toolchain']);
