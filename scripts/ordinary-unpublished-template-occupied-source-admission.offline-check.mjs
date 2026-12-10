@@ -10,7 +10,8 @@ import {
 } from './ordinary-unpublished-template-occupied-source-admission.mjs';
 import {buildTemplate270StandaloneGitBundle} from './ordinary-unpublished-template-standalone-package.mjs';
 
-// Use a real previously validated Linux binary, without running it here.
+// Explicit offline-lab check, not an auto-discovered CI test. It uses a real
+// previously validated Linux binary and the locally retained V1 commit.
 // The approvals below are synthetic test inputs and are never exported.
 const runtimePath=process.env.TEMPLATE270_LAB_NODE;
 assert.ok(runtimePath,'TEMPLATE270_LAB_NODE must identify the verified isolated Linux x64 Node v20.20.1');
