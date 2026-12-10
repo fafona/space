@@ -1,9 +1,25 @@
 // Pure acceptance of one independently observed, already-running publisher
 // ancestor. This cannot authorize a queued job or construct a lock capability.
 import {isDeepStrictEqual} from 'node:util';
-import {nativeNeed as need} from './application-release-template270-native-policy.mjs';
+import {nativeNeed as need,nativeDigest} from './application-release-template270-native-policy.mjs';
+import {assertNoTemplate270Reference} from './application-release-template270-native-proc.mjs';
 const same=(a,b,code)=>need(isDeepStrictEqual(a,b),code);
 const sha=v=>typeof v==='string'&&/^[a-f0-9]{40}$/u.test(v);
+export const TEMPLATE270_UNIT_INVENTORY_ARGS=Object.freeze(['show','--all','--no-pager','--property=Id','*.service','*.timer','*.path','*.socket']);
+export const TEMPLATE270_UNIT_DECLARATION_PROPERTIES=Object.freeze(['Id','Description','ExecStart','ExecStartPre','ExecStartPost','ExecStop','ExecStopPost','ExecReload',
+ 'WorkingDirectory','RootDirectory','Environment','EnvironmentFiles','FragmentPath','DropInPaths','ActiveState','SubState']);
+export function template270UnitInventory(text){
+ need(typeof text==='string'&&text.length<=32*1024**2,'unit_inventory');assertNoTemplate270Reference(text);
+ // show separates units with empty lines. Never trim or discard a nonempty
+ // line: list-units Description continuations are not unit identifiers.
+ const rows=text.split('\n').filter(row=>row!=='');need(rows.length>0&&rows.length<4096,'unit_inventory');
+ const units=rows.map(row=>{
+  const match=/^Id=([A-Za-z0-9@_.:\\-]+\.(?:service|timer|path|socket))(?![\s\S])/u.exec(row);
+  need(match,'unit_inventory');return match[1];
+ });
+ need(new Set(units).size===units.length,'unit_inventory');Object.freeze(units.sort());
+ return Object.freeze({units,sha256:nativeDigest(units)});
+}
 export function template270SystemdCgroup(text){
  need(typeof text==='string'&&text.length>0&&text.length<65536,'systemd_cgroup');
  const rows=text.trimEnd().split('\n').map(line=>{

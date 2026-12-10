@@ -13,7 +13,8 @@ import {TEMPLATE270_PRODUCTION_BINDING} from './ordinary-unpublished-template-cl
 import {toolOnlySourcePath} from './release-toolchain-source.mjs';
 import {captureProcessFact} from './application-release-template270-native-process.mjs';
 import {assertSameNodeProcess} from './release-toolchain-process-identity.mjs';
-import {TEMPLATE270_PUBLISHER_PROPERTIES,template270PublisherJob,template270SystemdCgroup,assertTemplate270PublisherJob} from './application-release-template270-native-job.mjs';
+import {TEMPLATE270_PUBLISHER_PROPERTIES,template270PublisherJob,template270SystemdCgroup,assertTemplate270PublisherJob,
+ TEMPLATE270_UNIT_INVENTORY_ARGS,TEMPLATE270_UNIT_DECLARATION_PROPERTIES,template270UnitInventory} from './application-release-template270-native-job.mjs';
 const h='a'.repeat(64),revision='a'.repeat(40);
 function observation(){return {kind:P.kind,target:P.target,baseline:P.baseline,bootId:'12345678-1234-1234-1234-123456789abc',
  artifacts:Object.fromEntries(Object.entries(FILES).map(([file,sha256])=>[file,{sha256,identity:'1:2:33152:0:1:4:5:6'}])),
@@ -47,6 +48,48 @@ test('native read cannot accept caller-supplied lock or facts, and leaves V1 unq
  assert.throws(()=>readTemplate270NativeClosure({},new Proxy({}, {get(){assert.fail('untrusted state read');}})),/history_lock_required/);
  for(const suffix of ['', '-policy','-proc','-files','-pm2','-process','-job'])assert.equal(toolOnlySourcePath('scripts/application-release-template270-native'+suffix+'.mjs'),true);
 });
+test('machine unit inventory uses the complete fixed query and keeps every declaration reference field',()=>{
+ assert.deepEqual(TEMPLATE270_UNIT_INVENTORY_ARGS,['show','--all','--no-pager','--property=Id','*.service','*.timer','*.path','*.socket']);
+ assert.equal(Object.isFrozen(TEMPLATE270_UNIT_INVENTORY_ARGS),true);
+ assert.deepEqual(TEMPLATE270_UNIT_DECLARATION_PROPERTIES,['Id','Description','ExecStart','ExecStartPre','ExecStartPost','ExecStop','ExecStopPost','ExecReload',
+  'WorkingDirectory','RootDirectory','Environment','EnvironmentFiles','FragmentPath','DropInPaths','ActiveState','SubState']);
+});
+
+test('machine unit inventory preserves escaped names and canonicalizes the complete set before hashing',()=>{
+ const units=['z.timer','user@1000.service','a.path','dbus.socket','systemd-fsck@dev-disk-by\\x2duuid.service','caps:A_B.service'];
+ const text=units.map(unit=>'Id='+unit).join('\n\n')+'\n',expected=[...units].sort();
+ const first=template270UnitInventory(text),second=template270UnitInventory([...units].reverse().map(unit=>'Id='+unit).join('\n')+'\n');
+ assert.deepEqual(first,{units:expected,sha256:nativeDigest(expected)});assert.deepEqual(second,first);
+ assert.equal(Object.isFrozen(first),true);assert.equal(Object.isFrozen(first.units),true);
+ assert.notEqual(template270UnitInventory('Id=other.service\n'+text).sha256,first.sha256);
+});
+
+test('multiline descriptions cannot invent unit IDs and their references remain checked in full declarations',()=>{
+ const description='diagnostic line\ncontinuation(with-parentheses)\nthird line';
+ const human='diagnostic.service loaded active running '+description+'\nother.timer loaded inactive dead timer\n';
+ const legacy=human.split('\n').filter(line=>line.trim()).map(line=>line.trim().split(/\s+/u)[0]);
+ assert.equal(legacy.length,4);assert.ok(legacy.some(unit=>!/^[A-Za-z0-9@_.:\\-]+$/u.test(unit)));
+ assert.throws(()=>template270UnitInventory(human),{message:'template270_native_unit_inventory'});
+ assert.deepEqual(template270UnitInventory('Id=other.timer\n\nId=diagnostic.service\n').units,['diagnostic.service','other.timer']);
+ const shown='Id=diagnostic.service\nDescription='+description+'\nExecStart=/usr/bin/true\n';
+ assert.doesNotThrow(()=>assertNoTemplate270Reference(shown));
+ assert.throws(()=>assertNoTemplate270Reference(shown.replace(description,description+'\n'+P.directory)),{message:'template270_native_candidate_reference_present'});
+ // The reference check runs on the raw input before an unknown record can be rejected or removed.
+ assert.throws(()=>template270UnitInventory('Description='+P.target+'\nId=clean.service\n'),{message:'template270_native_candidate_reference_present'});
+});
+
+test('unit inventory rejects malformed, unknown, dirty, duplicate and unbounded records without trimming',()=>{
+ for(const value of [undefined,null,Buffer.from('Id=a.service\n'),42,'','\n\n',' ','Id=','Id=.service','Id=a.target','Id=a.mount',
+  'Id=a.SERVICE','Names=a.service','a.service','Id=a.service extra','Id=a.service\r\n',' Id=a.service','Id=a.service ',
+  'Id=a.service\n \n','Id=a.service\nDescription=one\ncontinued description\n','Id=a.service\0','Id=a.service\u2028',
+  'Id=/a.service','Id=*.service','Id=é.service','Id=a.service\nId=a.service\n','Id=a.service\n\nId=a.service\n']){
+  assert.throws(()=>template270UnitInventory(value),{message:'template270_native_unit_inventory'});
+ }
+ const bounded=Array.from({length:4095},(_,i)=>'Id=unit-'+i+'.service').join('\n')+'\n';
+ assert.equal(template270UnitInventory(bounded).units.length,4095);
+ assert.throws(()=>template270UnitInventory(bounded+'Id=unit-4095.service\n'),{message:'template270_native_unit_inventory'});
+});
+
 function publisherFixture(){
  const target='a'.repeat(40),baseline='b'.repeat(40),source='/var/lib/faolla-online-code/'+target,unit='faolla-application-publish-'+target+'.service',entry=source+'/scripts/application-release-publish.mjs';
  const show=(action,pid)=>'{ path=/usr/bin/node ; argv[]=/usr/bin/node '+entry+' '+action+' '+target+' '+baseline+' ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid='+pid+' ; code=(null) ; status=0/0 }';

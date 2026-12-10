@@ -23,7 +23,8 @@ import {assertBookingAtomicWorkerGate,assertBookingAtomicWorkerEnvironment} from
 import {assertBookingWorkerExecutionRevision} from './release-toolchain-worker-release-contract.mjs';
 import {captureProcessFact} from './application-release-template270-native-process.mjs';
 import {assertSameNodeProcess} from './release-toolchain-process-identity.mjs';
-import {TEMPLATE270_PUBLISHER_PROPERTIES,template270PublisherJob,assertTemplate270PublisherJob} from './application-release-template270-native-job.mjs';
+import {TEMPLATE270_PUBLISHER_PROPERTIES,template270PublisherJob,assertTemplate270PublisherJob,
+ TEMPLATE270_UNIT_INVENTORY_ARGS,TEMPLATE270_UNIT_DECLARATION_PROPERTIES,template270UnitInventory} from './application-release-template270-native-job.mjs';
 import {bookingHostRun} from './booking-handoff-host-io.mjs';
 import {WEB_RELEASE_PROXY,WEB_RELEASE_FILES} from './web-presentation-release-policy.mjs';
 const APP='/www/wwwroot/merchant-space',ROOT='/var/lib/faolla-online-release',MAINTENANCE='/var/lib/faolla-maintenance/merchant-space';
@@ -116,11 +117,12 @@ function declarations(context,baseline){
   };verifyPublisher();
   records.push(['current-publisher',stableFact(caller),stableFact(parent),callerCgroup,parentCgroup]);
  }
- const units=observe('/usr/bin/systemctl',['list-units','--all','--plain','--no-legend','--no-pager','--type=service,timer,path,socket'])
-  .split('\n').filter(l=>l.trim()).map(l=>l.trim().split(/\s+/u)[0]);
- need(units.length>0&&units.length<4096&&units.every(u=>/^[A-Za-z0-9@_.:\\-]+$/u.test(u)),'unit_inventory');
+ // D-Bus enumeration order is not authority. Preserve the complete sorted
+ // inventory without retaining a second, unstable hash of the raw Id order.
+ const inventory=template270UnitInventory(bookingHostRun('/usr/bin/systemctl',TEMPLATE270_UNIT_INVENTORY_ARGS)),units=inventory.units;
+ records.push(['/usr/bin/systemctl',TEMPLATE270_UNIT_INVENTORY_ARGS,inventory.sha256]);
  for(let i=0;i<units.length;i+=48)observe('/usr/bin/systemctl',['show',...units.slice(i,i+48),
-  '--property=Id,ExecStart,ExecStartPre,ExecStartPost,ExecStop,ExecStopPost,ExecReload,WorkingDirectory,RootDirectory,Environment,EnvironmentFiles,FragmentPath,DropInPaths,ActiveState,SubState']);
+  '--property='+TEMPLATE270_UNIT_DECLARATION_PROPERTIES.join(',')]);
  let entries=0;
  const walk=(folder,depth=0)=>{
   if(!exists(folder)){records.push([folder,'absent']);return;}
