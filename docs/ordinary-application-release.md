@@ -28,6 +28,8 @@ node scripts/application-release-manifest.mjs <实际在线40位SHA> HEAD "明�
 
 工作进程共用的 `application-release-policy.mjs` 必须保持其已认证原字节。仅用于网站发布的登录构建校验文件分类由独立 `application-release-verification.mjs` 适配：只接受现有 `scripts/check-auth-middleware-build.mjs` 普通文件的修改，清单 v4 仍逐项绑定旧/新 blob，并完整执行原 v1/v2/v3 守卫；不允许新增、删除、执行模式变化或相邻脚本，不新增执行、数据库或后台任务控制权限。不要为此重启预约任务，也不要绕过工作进程的原字节校验。
 
+根目录现有 `README.md` 的内容修改由独立 `application-release-readme.mjs` 适配。清单 v6 以 `documentation` 角色绑定其旧/新 Git blob 和 `100644` 模式，再完整执行内层 v1–v5 守卫；文档不能代替应用变更或测试，也不接受新增、删除、改名、可执行模式及相邻文件。README 未变时，仍生成原版本清单。此分类不修改全局源码排除规则，README 继续计入历史应用指纹；线上验证按内层清单执行原只读数据库校验。
+
 ## 常规发布入口
 
 在排队重跑 CI、安装工具或提交服务器任务之前，可先用本地 `scripts/application-release-prelaunch-report.mjs <候选SHA> <在线基线SHA>` 整理已授权采集并保存在本地的正式历史预检输出。标准输入为 JSON：`kind` 固定为 `faolla-ordinary-prelaunch-transcript-v1`，包含 `target`、`baseline`、UTC ISO 格式 `observedAt`，以及 `result`（原 `exitCode`、`stdout`、`stderr`）。脚本不会发起新采集，不读生产路径或获取锁。缺失、超过 15 分钟、版本不符或输出不完整时标记为未确认；不要为填报告而在未经批准时重开取证。

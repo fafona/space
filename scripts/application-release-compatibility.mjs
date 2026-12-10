@@ -10,6 +10,7 @@ import {readFileSync} from 'node:fs';
 import {createVerificationApplicationManifest,assertVerificationApplicationManifest,verificationSchemaManifest} from './application-release-verification.mjs';
 import {createGuestManifest,assertGuestManifest} from './application-release-guest-chat-manifest.mjs';
 import {assertGuestSchemaDatabase} from './application-release-guest-chat-database.mjs';
+import {createReadmeApplicationManifest,assertReadmeApplicationManifest,readmeSchemaManifest} from './application-release-readme.mjs';
 
 export const RECORDED_APPLICATION_SCHEMA=Object.freeze({
  kind:'already-applied-booking-safeupdate-v1',version:'202611050213',
@@ -112,9 +113,12 @@ function createVerifiedApplicationManifest(input){
 function assertVerifiedApplicationManifest(value,input){
  return assertVerificationApplicationManifest(value,input,createSchemaApplicationManifest,assertSchemaApplicationManifest);
 }
-export function createApplicationReleaseManifest(input){return createGuestManifest(input,createVerifiedApplicationManifest,assertVerifiedApplicationManifest);}
-export function assertApplicationReleaseManifest(value,input){return assertGuestManifest(value,input,createVerifiedApplicationManifest,assertVerifiedApplicationManifest);}
+function createGuestApplicationManifest(input){return createGuestManifest(input,createVerifiedApplicationManifest,assertVerifiedApplicationManifest);}
+function assertGuestApplicationManifest(value,input){return assertGuestManifest(value,input,createVerifiedApplicationManifest,assertVerifiedApplicationManifest);}
+export function createApplicationReleaseManifest(input){return createReadmeApplicationManifest(input,createGuestApplicationManifest,assertGuestApplicationManifest);}
+export function assertApplicationReleaseManifest(value,input){return assertReadmeApplicationManifest(value,input,createGuestApplicationManifest,assertGuestApplicationManifest);}
 export function assertRecordedSchemaDatabase(value){
+ value=readmeSchemaManifest(value);
  if(value?.schemaVersion===5)return assertGuestSchemaDatabase(value);
  // Run the original read-only database proof with its exact nested schema,
  // never let a new outer manifest version turn an existing proof into a no-op.

@@ -51,5 +51,5 @@ test('new migration workflow retains all previous backup, identity, source and n
  for(const step of b.jobs.migrate.steps)if(step.run){const r=spawnSync(bash,['-n'],{input:step.run,encoding:'utf8',windowsHide:true,timeout:10000});assert.equal(r.status,0,step.name+': '+r.stderr);}
  const migrate=read('scripts/application-release-guest-chat-migrate.mjs');assert.match(migrate,/O_EXCL/);assert.match(migrate,/--nonblock/);assert.ok(migrate.indexOf("write(directory+'/apply-attempt.json'")<migrate.indexOf('templateQuery(guestMigrationSql'));
  assert.doesNotMatch(migrate,/\['stop'|\['restart'|drop table|truncate table/);
- assert.match(read('scripts/online-traffic-release.mjs'),/\[2,3,5\]\.includes\(closure.manifest.schemaVersion\)\)assertRecordedSchemaDatabase/);
+ assert.match(read('scripts/online-traffic-release.mjs'),/const closure=applicationReleaseClosure\(s.target,s.baseline\);\s+assertRecordedSchemaDatabase\(closure.manifest\);/);
 });
