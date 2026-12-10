@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 
 const workflow=readFileSync(new URL('../.github/workflows/release-toolchain.yml',import.meta.url),'utf8');
+const isolatedRerun=readFileSync(new URL('../.github/workflows/release-evidence-rerun-isolated.yml',import.meta.url),'utf8');
 const runner=readFileSync(new URL('../.github/scripts/template270-standalone-source-ci.mjs',import.meta.url),'utf8');
 const splitName='      - name: Prepare Template270 Standalone Source\n';
 
@@ -37,4 +38,18 @@ test('runner writes only a new temporary package and registration and never trea
   "readOwned(downloaded+'/bundle.json').equals(bytes)", 'bundleSha256:template270Hash(bytes)', 'buildTemplate270ArtifactRegistration({...plan,artifactId,archiveSha256})'])
   assert.ok(runner.includes(guard),guard);
  assert.doesNotMatch(runner,/\b(?:fetch|install|deploy|readTemplate270ClosureReceipt|GITHUB_TOKEN|production_binding)\b/);
+});
+
+test('PR-only artifact rehearsal exercises the same pinned upload name and never authorizes release',()=>{
+ const productionUpload=workflow.split('      - name: Preserve Synthetic Reports\n')[1].split('      - name: Prepare Template270 Standalone Source\n')[0];
+ const isolationUpload=isolatedRerun.split('      - name: Upload the synthetic artifact with the real release naming rule\n')[1].split('      - name: Read back this attempt by exact artifact ID\n')[0];
+ for(const field of ['uses','name','overwrite']){
+  const fieldLine=new RegExp(`^ +${field}: .+$`,'m');
+  assert.equal(isolationUpload.match(fieldLine)?.[0],productionUpload.match(fieldLine)?.[0],field);
+ }
+ assert.match(isolatedRerun,/^on:\n  pull_request:\n    branches: \[main\]/m);
+ assert.doesNotMatch(isolatedRerun,/^  (?:push|workflow_dispatch|workflow_call|pull_request_target|workflow_run|schedule):|^    environment:|secrets\.|overwrite: true/m);
+ assert.match(isolatedRerun,/permissions:\n  contents: read/);
+ assert.match(isolatedRerun,/github\.head_ref == 'review\/release-rerun-evidence-20261210'/);
+ assert.match(isolatedRerun,/artifact-ids: \$\{\{ steps\.artifact\.outputs\.artifact-id \}\}/);
 });
