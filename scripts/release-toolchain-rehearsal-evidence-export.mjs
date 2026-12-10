@@ -30,7 +30,10 @@ function fromGitHub({runId,attempt,revision},get){
  const jobs=get(`${prefix}/attempts/${attempt}/jobs?per_page=100`);
  need(Array.isArray(jobs?.jobs)&&jobs.total_count===jobs.jobs.length&&jobs.jobs.length===1,'jobs');
  const job=jobs.jobs[0];
- need(integer(job?.id)&&job.name===policy.job&&job.run_id===runId&&job.run_attempt===attempt&&job.status==='completed','job');
+ // The exact-attempt endpoint binds the attempt even when the job omits that field.
+ need(integer(job?.id)&&job.name===policy.job&&job.run_id===runId&&
+  (job.run_attempt===undefined||job.run_attempt===attempt)&&
+  (job.head_sha===undefined||job.head_sha===revision)&&job.status==='completed','job');
  const steps=Array.isArray(job.steps)?job.steps.filter(step=>step?.name===policy.step):[];
  need(steps.length===1&&steps[0].status==='completed'&&steps[0].conclusion==='success','upload');
  const start=Date.parse(steps[0].started_at),end=Date.parse(steps[0].completed_at);
@@ -76,10 +79,15 @@ export function exportRehearsalEvidence({runId,attempt,revision,root},{get,getZi
  fs.mkdirSync(directory,{mode:0o700});
  const zip=path.join(directory,'original.zip'),marker=path.join(directory,'verified.json');
  writeNewFile(zip,bytes);
+ need(isDeepStrictEqual(first,fromGitHub({runId,attempt,revision},get)),'source_changed');
  const report={kind:'faolla-synthetic-rehearsal-evidence-export-v1',repository:repo,...first,
-  archivedBeforeRerun:true,originalArchiveVerified:true,innerArchiveContentsVerified:false,
+  currentAttemptVerifiedAfterArchiveReadback:true,originalArchiveVerified:true,innerArchiveContentsVerified:false,
   productionEligibilityVerified:false,publicationAuthority:false};
- writeNewFile(marker,Buffer.from(JSON.stringify(report,null,2)+'\n'));
+ const staging=path.join(directory,'verified.pending');
+ writeNewFile(staging,Buffer.from(JSON.stringify(report,null,2)+'\n'));
+ // Publish only the already durable marker, atomically and without replacing a path.
+ fs.linkSync(staging,marker);
+ fs.unlinkSync(staging);
  return Object.freeze({...report,directory});
 }
 

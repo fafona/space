@@ -12,7 +12,7 @@
 ## CI 制品与登记
 
 - 逻辑包名 `template270-standalone-source-v1`。GitHub 保存名为 `template270-standalone-source-v1-r<run-id>-a<attempt>`，登记另存为 `template270-standalone-source-registration-v1-r<run-id>-a<attempt>`。各次尝试的名称不同；同一次尝试若重名会失败，不替换已有记录。演练报告首次运行保留旧名 `release-toolchain-ingress-evidence`；重跑用 `release-toolchain-ingress-evidence-r<run-id>-a<attempt>`，预约工作进程的校验只读取已审查运行和尝试对应的制品，不能用首次报告代替重跑证据。GitHub 重跑后旧制品可能无法通过列表或旧 ID 取得，不能把不同名称视为保留保证。
-- 需要保留演练报告时，在重跑前先用正常配置的 GitHub CLI 执行 `node scripts/release-toolchain-rehearsal-evidence-export.mjs <run-id> <当前attempt> <PR头或推送提交完整SHA> <已存在的本地目录绝对路径>`。工具核对当前尝试、确切上传步骤及制品 ID，按官方大小和 SHA-256 保存原始 ZIP 并读回；只在成功后记录 `verified.json`。拒绝、无法下载、核对期间状态变化或没有完成标记时不要重跑；不覆盖、不清理不完整记录。导出不自行重跑，也不是正式发布或签发许可。独立源码包及登记若也需要保存，仍需按下述规则单独核验和保存，两者不在演练报告导出的范围内。
+- 需要保留演练报告时，在重跑前先用正常配置的 GitHub CLI 执行 `node scripts/release-toolchain-rehearsal-evidence-export.mjs <run-id> <当前attempt> <PR头或推送提交完整SHA> <已存在的私有本地目录绝对路径>`。工具核对当前尝试、确切上传步骤及制品 ID，按官方大小和 SHA-256 保存原始 ZIP 并读回，再次核对该次尝试仍是当前尝试，才原子写出不覆盖的 `verified.json`。这只是落盘后的一次观察，不锁定 GitHub 的重跑入口；同一维护者应协调独占操作并在重跑前复核尝试未变。导出未成功（包括无法创建完成标记或发现状态变化）时不要重跑；不清理不完整记录。导出不自行重跑，也不是正式发布或签发许可。独立源码包及登记若也需要保存，仍需按下述规则单独核验和保存，两者不在演练报告导出的范围内。
 - 源码包的 ZIP 只包含 `bundle.json`。GitHub 返回 ZIP 的 SHA-256 和制品 ID；任务按该 ID 从本次工作流下载，检查解出的唯一文件与原始 Git 文件生成的规范化字节完全相同，记录该原始 JSON 的 SHA-256（不是 ZIP 的值）。登记 ZIP 只包含 `registration.json`，绑定仓库、提交、树、run ID、attempt、源码包制品 ID 和两种摘要。若上传后复核、登记或后续任务失败，已上传的裸包不具备正式来源证据。
 - 独立审查应在运行结束后，从 GitHub 只读取得确切尝试、该尝试的工具链任务及登记步骤、两个制品的身份和归档摘要；核对运行完成且成功、下载的原始 ZIP 摘要匹配，解包时只接受一个预期的普通文件并复核其 SHA-256。制品元数据不能单独证明重跑次数，必须核对同一尝试的任务证据。登记自身、去敏观察记录和两份制品的摘要都属于待批准证据；没有带外独立批准，不能把它们绑定到正式入口。工作流不会设置生产 pin、发布权限或收尾授权。
 
