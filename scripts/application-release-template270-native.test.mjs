@@ -7,7 +7,7 @@ import {createHash} from 'node:crypto';
 import {spawn,spawnSync} from 'node:child_process';
 import {TEMPLATE270_NATIVE as P,TEMPLATE270_NATIVE_FILES as FILES,nativeDigest,assertTemplate270NativeObservation,assertTemplate270NativeReceipt,template270NativeStable} from './application-release-template270-native-policy.mjs';
 import {assertNoTemplate270Reference,sampleTemplate270Processes,assertTemplate270ProcessEnvironment} from './application-release-template270-native-proc.mjs';
-import {hashTemplate270File,template270ReceiptStorage} from './application-release-template270-native-files.mjs';
+import {hashTemplate270File,hashTemplate270Dependencies,template270ReceiptStorage} from './application-release-template270-native-files.mjs';
 import {readTemplate270NativeClosure} from './application-release-template270-native.mjs';
 import {TEMPLATE270_PRODUCTION_BINDING} from './ordinary-unpublished-template-closure-policy.mjs';
 import {toolOnlySourcePath} from './release-toolchain-source.mjs';
@@ -125,6 +125,47 @@ test('streamed source hashing accepts real >32 MiB artifacts and detects concurr
  assert.equal(hashTemplate270File(file,{checkPath,gitBlob:true}).digest,createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex'));
  let mutated=false;const io={...fs,readSync(...args){const result=fs.readSync(...args);if(!mutated){mutated=true;fs.appendFileSync(file,'extra');}return result;}};
  assert.throws(()=>hashTemplate270File(file,{checkPath,io}),/source_file_grew|source_file_changed/);
+});
+function dependencyFixture(t){
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'template270-dependencies-')),directory=root+'/node_modules';
+ t.after(()=>{assert.ok(path.basename(root).startsWith('template270-dependencies-'));fs.rmSync(root,{recursive:true});});
+ for(const name of ['@esbuild/linux-x64/bin','esbuild/bin','.bin'])fs.mkdirSync(directory+'/'+name,{recursive:true,mode:0o700});
+ const first=directory+'/@esbuild/linux-x64/bin/esbuild',second=directory+'/esbuild/bin/esbuild';
+ fs.writeFileSync(first,'exact synthetic executable\n',{mode:0o700});fs.linkSync(first,second);fs.symlinkSync('../esbuild/bin/esbuild',directory+'/.bin/esbuild');
+ const checkPath=(file,kind='directory')=>{assert.ok(file===directory||file.startsWith(directory+'/'));const st=fs.lstatSync(file);
+  assert.equal(st.isSymbolicLink(),false);assert.equal(kind==='file'?st.isFile():st.isDirectory(),true);assert.equal(st.uid,process.getuid());assert.equal(st.mode&0o022,0);};
+ return {root,directory,first,second,checkPath};
+}
+function originalDependencyDigest(directory){
+ const hash=createHash('sha256');const walk=(folder,prefix='')=>{for(const name of fs.readdirSync(folder).sort()){
+  const file=folder+'/'+name,key=prefix?prefix+'/'+name:name,st=fs.lstatSync(file);
+  if(st.isSymbolicLink())hash.update(JSON.stringify([key,'link',fs.readlinkSync(file)]));
+  else if(st.isDirectory()){hash.update(JSON.stringify([key,'directory',st.mode&0o777]));walk(file,key);}
+  else hash.update(JSON.stringify([key,'file',st.mode&0o777,createHash('sha256').update(fs.readFileSync(file)).digest('hex')]));
+ }};walk(directory);return hash.digest('hex');
+}
+test('real internal dependency hardlinks retain the original per-path digest; source files still require one link',{skip:process.platform!=='linux'},t=>{
+ const f=dependencyFixture(t);assert.equal(fs.lstatSync(f.first).nlink,2);assert.equal(fs.lstatSync(f.first).ino,fs.lstatSync(f.second).ino);
+ assert.equal(hashTemplate270Dependencies(f.directory,{checkPath:f.checkPath}),originalDependencyDigest(f.directory));
+ assert.throws(()=>hashTemplate270File(f.first,{checkPath:f.checkPath}),/source_file_size/);
+ assert.throws(()=>hashTemplate270File(f.first,{checkPath:f.checkPath,gitBlob:true}),/source_file_size/);
+ fs.linkSync(f.first,f.root+'/outside');assert.equal(fs.lstatSync(f.first).nlink,3);
+ assert.throws(()=>hashTemplate270Dependencies(f.directory,{checkPath:f.checkPath}),/dependency_external_hardlink/);
+});
+test('dependency content, inode cohort and late external-link drift refuse a real filesystem sample',{skip:process.platform!=='linux'},t=>{
+ for(const kind of ['content','replacement','late-external']){
+  const f=dependencyFixture(t);let changed=false,rootReads=0;const io={...fs};
+  if(kind==='late-external')io.lstatSync=(file,...args)=>{
+   if(file===f.directory&&++rootReads===3){changed=true;fs.linkSync(f.first,f.root+'/outside');}
+   return fs.lstatSync(file,...args);
+  };
+  else io.readSync=(...args)=>{const count=fs.readSync(...args);if(!changed){changed=true;
+   if(kind==='content')fs.appendFileSync(f.first,'changed');
+   else{fs.unlinkSync(f.second);fs.writeFileSync(f.second,'exact synthetic executable\n',{mode:0o700});}
+  }return count;};
+  assert.throws(()=>hashTemplate270Dependencies(f.directory,{checkPath:f.checkPath,io}),/source_file_grew|source_file_changed|dependency_changed|dependency_hardlink_changed/,kind);
+  assert.equal(changed,true,kind);
+ }
 });
 test('real private sidecar fsync and atomic directory commit preserve interrupted evidence and never overwrite',{skip:process.platform!=='linux'},t=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'template270-store-'));fs.chmodSync(root,0o700);

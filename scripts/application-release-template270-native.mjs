@@ -8,7 +8,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {TEMPLATE270_NATIVE as P,TEMPLATE270_NATIVE_FILES as FILES,nativeNeed as need,nativeDigest,
  assertTemplate270NativeObservation,assertTemplate270NativeReceipt,template270NativeStable} from './application-release-template270-native-policy.mjs';
 import {assertNoTemplate270Reference as noReference,sampleTemplate270Processes,assertTemplate270ProcessEnvironment} from './application-release-template270-native-proc.mjs';
-import {hashTemplate270File,template270ReceiptStorage} from './application-release-template270-native-files.mjs';
+import {hashTemplate270File,hashTemplate270Dependencies,template270ReceiptStorage} from './application-release-template270-native-files.mjs';
 import {template270Canonical} from './ordinary-unpublished-template-closure-policy.mjs';
 import {readTemplate270NativeHistoryContext,withTemplate270OrdinaryHistoryWindow} from './ordinary-unpublished-template-occupied-history-gate.mjs';
 import {assertOnlineToolOwnedPath,withOnlineToolPreparationLocks,createOnlineReleaseToolPlan,verifyOrdinaryHistoryBootstrap} from './prepare-online-release-tool.mjs';
@@ -67,23 +67,6 @@ function source(context){
  const rows=parseSourceTree(sourceGit(APP,['ls-tree','-r','-z',revision]));
  return {revision,inventorySha256:nativeDigest(rows)};
 }
-function dependencies(directory){
- assertOnlineToolOwnedPath(directory);const digest=createHash('sha256');let count=0,total=0;
- const walk=(folder,prefix='')=>{
-  for(const name of fs.readdirSync(folder).sort()){
-   need(++count<300000,'dependency_limit');const file=folder+'/'+name,key=prefix?prefix+'/'+name:name,st=fs.lstatSync(file);
-   need(st.uid===0,'dependency_owner');
-   if(st.isSymbolicLink()){
-    need(fs.realpathSync(file).startsWith(directory+'/'),'dependency_link');digest.update(JSON.stringify([key,'link',fs.readlinkSync(file)]));
-   }else{
-    need(!(st.mode&0o022),'dependency_writable');
-    if(st.isDirectory()){digest.update(JSON.stringify([key,'directory',st.mode&0o777]));walk(file,key);}
-    else {need(st.isFile(),'dependency_type');const value=hashTemplate270File(file);total+=value.bytes;need(total<=8*1024**3,'dependency_bytes');digest.update(JSON.stringify([key,'file',st.mode&0o777,value.digest]));}
-   }
-  }
- };
- walk(directory);return digest.digest('hex');
-}
 function candidateSource(state){
  assertOnlineToolOwnedPath(P.directory);
  need(git(P.directory,['rev-parse','HEAD'])===P.target&&git(P.directory,['rev-parse','--abbrev-ref','HEAD'])==='HEAD'&&
@@ -98,7 +81,7 @@ function candidateSource(state){
   if(entry.isDirectory()&&!['.git','node_modules'].includes(rel))walk(folder+'/'+entry.name,rel+'/');
  }};
  walk(P.directory);need(!exists(P.directory+'/.next'),'build_output_present');
- need(dependencies(P.directory+'/node_modules')===state.applicationDependenciesSha256,'dependencies_changed');
+ need(hashTemplate270Dependencies(P.directory+'/node_modules')===state.applicationDependenciesSha256,'dependencies_changed');
  for(const [file,pin]of [['scripts/online-traffic-release.mjs',P.originalController],['scripts/application-release-publish.mjs',P.originalPublisher]])
   need(hash(sourceGit(APP,['show',P.target+':'+file]))===pin,'historical_ordering_changed');
  const log=readOwned(P.publication+'/'+P.attempt+'/stage.log').bytes.toString('utf8');
