@@ -277,9 +277,63 @@ test('real private sidecar fsync and atomic directory commit preserve interrupte
  const partial=fs.readFileSync(crashMap(P.terminal+'.preparing')+'/closed.json','utf8');assert.equal(partial,'{"partial":');assert.throws(()=>JSON.parse(partial));
  assert.equal(fs.existsSync(crashMap(P.terminal)),false);
 });
+// spawn does not confirm that fixture code ran successfully. Establish that
+// this disposable child reached it, and report early failure without exposing
+// inherited environment, argv or raw stderr. The sampler is still called once.
+function nativeReferenceChild(script,{executable=process.execPath,timeoutMs=10000}={}){
+ const child=spawn(executable,['-e',script],{env:{...process.env,TEMPLATE270_TEST_REFERENCE:P.directory},stdio:['ignore','pipe','pipe'],windowsHide:true});
+ let closed=false,spawnCode=null,exitCode=null,exitSignal=null,stderrBytes=0;
+ const stderrHash=createHash('sha256');child.stderr?.on('data',bytes=>{stderrBytes+=bytes.length;stderrHash.update(bytes);});
+ child.on('error',error=>{spawnCode=/^[A-Z][A-Z0-9_]{0,40}$/u.test(error.code??'')?error.code:'unknown';});
+ child.on('exit',(code,signal)=>{exitCode=code;exitSignal=signal;});
+ const close=new Promise(resolve=>child.once('close',()=>{closed=true;resolve();}));
+ const failure=reason=>new Error('native_test_child_'+reason+' '+JSON.stringify({spawnCode,exitCode,exitSignal,stderrBytes,stderrSha256:stderrHash.copy().digest('hex')}));
+ const ready=new Promise((resolve,reject)=>{
+  let received='',settled=false;
+  const finish=error=>{
+   if(settled)return;settled=true;clearTimeout(timer);child.stdout?.off('data',data);child.off('error',errorEvent);child.off('exit',exitEvent);
+   if(error)reject(error);else resolve();
+  };
+  const data=bytes=>{
+   received+=bytes.toString('utf8');if(!'ready\n'.startsWith(received))finish(failure('invalid_ready'));
+   else if(received==='ready\n')finish();
+  };
+  const errorEvent=()=>finish(failure('spawn_failed')),exitEvent=()=>finish(failure('exited_before_ready'));
+  const timer=setTimeout(()=>finish(failure('ready_timeout')),timeoutMs);
+  child.stdout?.on('data',data);child.once('error',errorEvent);child.once('exit',exitEvent);
+ });
+ return {child,ready,async dispose(){
+  if(!closed&&child.pid&&child.exitCode===null&&child.signalCode===null)child.kill('SIGKILL');
+  let timer;
+  try{await Promise.race([close,new Promise((_,reject)=>{timer=setTimeout(()=>reject(failure('close_timeout')),10000);})]);}
+  finally{clearTimeout(timer);}
+  assert.equal(closed,true,'owned child must be reaped');
+ }};
+}
+test('real child fixture fails explicitly if the process exits before readiness',async t=>{
+ const fixture=nativeReferenceChild('process.exit(23)');t.after(()=>fixture.dispose());
+ await assert.rejects(fixture.ready,error=>{assert.match(error.message,/native_test_child_exited_before_ready/u);assert.match(error.message,/"exitCode":23/u);return true;});
+});
+test('real child fixture reports spawn failure and observes close',async t=>{
+ const missingExecutable=path.join(os.tmpdir(),'template270-missing-executable-'+createHash('sha256').update(String(process.pid)+String(Date.now())).digest('hex'));
+ assert.equal(fs.existsSync(missingExecutable),false);
+ const fixture=nativeReferenceChild('',{executable:missingExecutable});t.after(()=>fixture.dispose());
+ await assert.rejects(fixture.ready,error=>{assert.match(error.message,/native_test_child_spawn_failed/u);assert.match(error.message,/"spawnCode":"ENOENT"/u);return true;});
+});
+test('real child fixture times out absent readiness and cleanup waits for close',async t=>{
+ const fixture=nativeReferenceChild('setInterval(()=>{},1000)',{timeoutMs:100});t.after(()=>fixture.dispose());
+ await assert.rejects(fixture.ready,/native_test_child_ready_timeout/u);
+ await fixture.dispose();assert.notEqual(fixture.child.signalCode??fixture.child.exitCode,null);
+});
 test('real Linux child references are observed without signals from the sampler',{skip:process.platform!=='linux'},async t=>{
- const child=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{env:{...process.env,TEMPLATE270_TEST_REFERENCE:P.directory},stdio:'ignore'});
- t.after(()=>child.kill('SIGKILL'));await new Promise(resolve=>child.once('spawn',resolve));
+ const script="setInterval(()=>{},1000);process.stdout.write('ready\\n')",fixture=nativeReferenceChild(script),child=fixture.child;
+ t.after(()=>fixture.dispose());await fixture.ready;
+ assert.equal(child.exitCode,null);assert.equal(child.signalCode,null);
+ const before=captureProcessFact(child.pid);assert.equal(before.parentPid,process.pid);
+ assert.deepEqual(before.commandLine,[process.execPath,'-e',script]);
+ assert.equal(fs.readFileSync('/proc/'+child.pid+'/environ').includes(Buffer.from('TEMPLATE270_TEST_REFERENCE='+P.directory+'\0')),true,'live child must retain the exact startup environment reference');
  const io={...fs,readdirSync(file,...rest){return file==='/proc'?[String(child.pid)]:fs.readdirSync(file,...rest);}};
  assert.throws(()=>sampleTemplate270Processes(io),/candidate_reference_present/);
+ const after=captureProcessFact(child.pid);assert.equal(after.startTicks,before.startTicks);assert.equal(after.parentPid,process.pid);
+ assert.equal(child.exitCode,null);assert.equal(child.signalCode,null);
 });
