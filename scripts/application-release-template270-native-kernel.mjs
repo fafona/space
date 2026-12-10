@@ -8,12 +8,16 @@ import {pathToFileURL} from 'node:url';
 import {spawnSync} from 'node:child_process';
 import {withOnlineToolPreparationLocks,readOrdinaryPreparationHistoryWindow} from './prepare-online-release-tool.mjs';
 import {withTemplate270OrdinaryHistoryWindow,readTemplate270NativeHistoryContext} from './ordinary-unpublished-template-occupied-history-gate.mjs';
+import {captureProcessFact} from './application-release-template270-native-process.mjs';
+import {assertSameNodeProcess} from './release-toolchain-process-identity.mjs';
 const DEPLOY='/www/wwwroot/merchant-space.deploy.lock',MAINTENANCE='/var/lib/faolla-maintenance/merchant-space';
-export function acceptTemplate270NativeLocks(){
+export async function acceptTemplate270NativeLocks(){
  assert.equal(process.platform,'linux');assert.equal(process.getuid(),0);assert.equal(process.execPath,'/usr/bin/node');
  assert.equal(process.env.GITHUB_ACTIONS,'true');assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted');
  assert.equal(process.env.FAOLLA_TEMPLATE270_NATIVE_CI,'1');
  for(const f of ['/root/.pm2/pm2.pid','/var/lib/faolla-online-release/active.json','/www/wwwroot/merchant-space.current',DEPLOY,MAINTENANCE+'/operation.lock'])assert.equal(fs.existsSync(f),false,f);
+ const original=await import('./check-production-runtime-supervision.mjs');
+ assertSameNodeProcess(captureProcessFact(process.pid),original.captureProcessFact(process.pid));
  const created=[],identities=new Map();let lockIdentity,tokenAfter;
  const directory=location=>{if(fs.existsSync(location))return;const parent=path.posix.dirname(location);if(parent!==location)directory(parent);fs.mkdirSync(location,{mode:0o700});created.push(location);identities.set(location,fs.lstatSync(location));};
  directory('/www/wwwroot');directory(MAINTENANCE);fs.writeFileSync(DEPLOY,'retained kernel fixture\n',{flag:'wx',mode:0o600});lockIdentity=fs.lstatSync(DEPLOY);
@@ -41,4 +45,4 @@ export function acceptTemplate270NativeLocks(){
   for(const directory of created.reverse()){const before=identities.get(directory),actual=fs.lstatSync(directory);assert.equal(actual.dev,before.dev);assert.equal(actual.ino,before.ino);fs.rmdirSync(directory);}
  }
 }
-if(process.argv[1]&&pathToFileURL(path.resolve(process.argv[1])).href===import.meta.url)console.log(JSON.stringify(acceptTemplate270NativeLocks()));
+if(process.argv[1]&&pathToFileURL(path.resolve(process.argv[1])).href===import.meta.url)console.log(JSON.stringify(await acceptTemplate270NativeLocks()));

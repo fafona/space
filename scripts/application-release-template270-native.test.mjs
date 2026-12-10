@@ -69,7 +69,14 @@ test('shared booking and native entries initialize in fresh node-e processes wit
 });
 test('builtin-only witness equals the original on a real Linux process',{skip:process.platform!=='linux'},async()=>{
  const original=await import('./check-production-runtime-supervision.mjs');
- assertSameNodeProcess(captureProcessFact(process.pid),original.captureProcessFact(process.pid));
+ const actual=captureProcessFact(process.pid),expected=original.captureProcessFact(process.pid);
+ // Unit runners can be non-root and use setup-node outside /usr/bin. Compare
+ // the observer's real facts without pretending this is a production owner.
+ const stable=fact=>{const fields=fact.processIdentity.split(':');assert.equal(fields.length,8);
+  return {...fact,processIdentity:[fields[0],fields[2],fields[5],fields[6],fields[7]]};};
+ assert.deepEqual(stable(actual),stable(expected));assert.equal(actual.uid,process.getuid());assert.equal(actual.executable,fs.realpathSync(process.execPath));
+ if(actual.uid!==0||actual.executable!=='/usr/bin/node')assert.throws(()=>assertSameNodeProcess(actual,expected),/owned_resource_changed/);
+ else assertSameNodeProcess(actual,expected);
 });
 const missing=()=>Object.assign(Error('missing'),{code:'ENOENT'});
 function procFixture(){
