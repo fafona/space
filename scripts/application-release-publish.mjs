@@ -154,17 +154,10 @@ function jobLock(root,work,{optional=false}={}){
 }
 async function child(source,args,log,timeoutMs){
  const fd=fs.openSync(log,fs.constants.O_WRONLY|fs.constants.O_CREAT|fs.constants.O_EXCL|fs.constants.O_NOFOLLOW,0o600);
- let actor;
  try{
-  actor=spawn('/usr/bin/node',[source+'/scripts/online-traffic-release.mjs',...args],{cwd:source,env:bookingHostEnvironment(),stdio:['ignore',fd,fd]});
-  const completion=new Promise((resolve,reject)=>{actor.once('error',reject);actor.once('close',(code,signal)=>resolve({code,signal}));});
-  let original;
-  try{original=captureProcessFact(actor.pid);}catch(error){await completion;if(!['ENOENT','ESRCH'].includes(error.code))throw error;throw Error('application_publication_controller_exited_before_witness');}
-  let killer;
-  const signal=value=>{try{const current=captureProcessFact(actor.pid);if(current.startTicks===original.startTicks&&current.uid===0)actor.kill(value);}catch(error){if(!['ENOENT','ESRCH'].includes(error.code))throw error;}};
-  const timer=setTimeout(()=>{signal('SIGTERM');killer=setTimeout(()=>signal('SIGKILL'),15000);},timeoutMs);
-  try{const result=await completion;need(result.code===0&&!result.signal,'controller_refused');return result;}
-  finally{clearTimeout(timer);clearTimeout(killer);}
+  const {waitForApplicationReleaseChild}=await import('./application-release-child-supervision.mjs');
+  const actor=spawn('/usr/bin/node',[source+'/scripts/online-traffic-release.mjs',...args],{cwd:source,env:bookingHostEnvironment(),stdio:['ignore',fd,fd]});
+  return await waitForApplicationReleaseChild(actor,{captureIdentity:captureProcessFact,timeoutMs});
  }finally{fs.fsyncSync(fd);fs.closeSync(fd);}
 }
 

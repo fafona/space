@@ -2,27 +2,9 @@ name: Release Toolchain Safety
 
 on:
   pull_request:
-    paths:
-      - 'release/application-release.json'
-      - 'scripts/application-release*'
-      - 'scripts/test-support/application-release-*'
-      - 'scripts/online-release*'
-      - 'scripts/online-traffic*'
-      - 'scripts/ordinary-release-slot-*.test.mjs'
-      - 'scripts/ordinary-unpublished-template-*'
-      - 'scripts/booking-atomic-worker*'
-      - 'scripts/release-toolchain*'
-      - 'scripts/test-support/release-toolchain-*'
-      - 'scripts/booking-handoff-execution*'
-      - 'scripts/booking-handoff-policy.mjs'
-      - 'scripts/booking-handoff-retention*'
-      - 'scripts/booking-handoff-active-retention*'
-      - 'scripts/test-support/booking-handoff-active-*'
-      - '.github/workflows/release-toolchain.yml'
-      - '.github/scripts/install-ci-packages.sh'
-      - '.github/scripts/template270-standalone-source-ci.mjs'
-      - '.github/scripts/template270-occupied-v2-source-ci.mjs'
-      - 'scripts/ci-package-install.test.mjs'
+    # Release admission requires this check before merging every candidate.
+    # Shared runtime, PM2 transport and dependency edits also affect rehearsals;
+    # a path allowlist cannot safely represent their transitive dependencies.
   push:
     branches: [main, master]
 

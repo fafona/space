@@ -35,21 +35,13 @@ npm test
 npm run build
 ```
 
-## 自动部署
+## 生产发布
 
-当前仓库已经有 CI 工作流 `/.github/workflows/ci.yml`，可以继续用 GitHub Actions 做生产自动部署：
+常规网站代码更新使用[常规应用无维护发布](docs/ordinary-application-release.md)。推送到 `main` 或 CI 通过只完成源码验收，不会自动切换生产流量。
 
-1. 服务器准备
-   在服务器安装 `node 20`、`npm`、`pm2`、`git`，并把仓库先 clone 到固定目录，例如 `/var/www/merchant-space`
-2. 服务器环境变量
-   在服务器项目目录准备 `.env.local`，至少包含 `NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY`、`SUPABASE_SERVICE_ROLE_KEY`
-3. GitHub Secrets
-   在仓库配置 `SSH_HOST`、`SSH_PORT`、`SSH_USER`、`SSH_PRIVATE_KEY`、`APP_DIR`
-   可选：`APP_NAME`、`APP_PORT`
-4. 自动触发
-   推送到 `main` 或 `master` 后，CI 成功会触发 `/.github/workflows/deploy.yml`
-   也可以在 GitHub Actions 页面手动触发 `Deploy Production`
-5. 服务器执行内容
-   工作流会通过 `/scripts/deploy.production.sh` 在服务器执行 `git pull`、`npm ci`、`npm run build`、`pm2 restart`
+1. 确认实际在线基线，在 `release/application-release.json` 中逐项记录基线到候选的变更，并完成审查。数据库、依赖、环境或后台任务变更需使用相应的专用通道。
+2. 验证候选精确提交的 PR 和正式 `main` 完整 CI，通过受审查的安装器安装独立源码。
+3. 在原全局锁内通过历史状态、实际在线基线和资源预检；由 `scripts/application-release-publish.mjs start <候选SHA> <在线基线SHA>` 提交服务器持久任务，依次构建、烟测、切换和收尾。
+4. 核对 `applicationCompletion`、发布完成凭证，并运行独立只读审核 `scripts/application-release-audit.mjs <候选SHA>`。任务提交回执、主页可访问或 CI 绿色均不能单独代表发布完成。
 
-如果 `faolla.com` 继续指向你当前服务器 IP，这套方式是最省改动的。若后续改用 Vercel，则要把域名 DNS 一起切过去。
+`.github/workflows/deploy.yml` 保留给普通账户切换的受限流程，仅在 `Ordinary Account Cutover Readiness` 工作流满足其准入条件后触发；它没有手动发布入口，也不是常规网站更新通道。历史预约切换和中断恢复见[发布工具链流程](docs/release-toolchain-runbook.md)，监控与备份见[生产运维手册](docs/production-operations-runbook.md)。
