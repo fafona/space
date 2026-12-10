@@ -66,14 +66,12 @@ function canonicalJson(value) {
 }
 
 function findBackupPayload(blocks) {
-  if (!Array.isArray(blocks)) return null;
-  const block = blocks.find(
-    (item) =>
-      isRecord(item) &&
-      isRecord(item.props) &&
-      item.props.isPlatformAdminDataBackup === true,
-  );
-  return isRecord(block?.props?.payload) ? block.props.payload : null;
+  if (!Array.isArray(blocks) || blocks.length !== 1) return null;
+  const [block] = blocks;
+  if (!isRecord(block) || block.type !== "common" || !isRecord(block.props) ||
+    block.props.isPlatformAdminDataBackup !== true || block.props.version !== 1 ||
+    !isArray(block.props.payload?.backups)) return null;
+  return block.props.payload;
 }
 
 function backupEntriesFromRow(row) {
@@ -84,7 +82,7 @@ function backupEntriesFromRow(row) {
     return {
       entries: entry ? [entry] : [],
       rawIds: rawIds.map(trimText).filter(Boolean),
-      historyOutOfBounds: rawIds.length > MAX_BACKUPS_PER_COPY,
+      copyShapeUnconfirmed: rawIds.length > MAX_BACKUPS_PER_COPY,
     };
   }
   const payload = findBackupPayload(row.blocks);
@@ -93,7 +91,7 @@ function backupEntriesFromRow(row) {
     entries: rawEntries.map(normalizeBackupEntry).filter(Boolean),
     // Count named IDs before validation so a duplicate with a malformed snapshot cannot hide.
     rawIds: rawEntries.map((entry) => trimText(entry?.id)).filter(Boolean),
-    historyOutOfBounds: rawEntries.length > MAX_BACKUPS_PER_COPY,
+    copyShapeUnconfirmed: !payload || rawEntries.length > MAX_BACKUPS_PER_COPY,
   };
 }
 
@@ -141,14 +139,22 @@ function validateCounts(value, fields) {
   return isRecord(value) && fields.every((key) => Number.isSafeInteger(value[key]) && value[key] >= 0);
 }
 
+function validBackupCalendarDate(value, allowTimestamp) {
+  if (typeof value !== "string") return false;
+  const datePrefix = (allowTimestamp ? /^(\d{4}-\d{2}-\d{2})(?:T.*)?$/ : /^(\d{4}-\d{2}-\d{2})$/).exec(value)?.[1];
+  if (!datePrefix) return false;
+  const requestedMidnight = new Date(`${datePrefix}T00:00:00.000Z`);
+  return Number.isFinite(requestedMidnight.valueOf()) && requestedMidnight.toISOString().slice(0, 10) === datePrefix;
+}
+
 function normalizeBackupEntry(value) {
   if (!isRecord(value)) return null;
   const id = trimText(value.id);
   const at = trimText(value.at);
   const timestamp = Date.parse(at);
-  if (!id || id !== value.id || !Number.isFinite(timestamp) ||
+  if (!id || id !== value.id || !Number.isFinite(timestamp) || !validBackupCalendarDate(at, true) ||
     !["manual", "auto"].includes(value.source) || !trimText(value.operator) || !trimText(value.summary) ||
-    !(value.scheduleDateKey === null || (typeof value.scheduleDateKey === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value.scheduleDateKey))) ||
+    !(value.scheduleDateKey === null || validBackupCalendarDate(value.scheduleDateKey, false)) ||
     !validateCounts(value.userManageCounts, USER_COUNT_FIELDS) || !validateCounts(value.supportCounts, SUPPORT_COUNT_FIELDS) ||
     !validateBackupSnapshot(value.snapshot)) {
     return null;
@@ -204,8 +210,8 @@ export function validatePlatformAdminBackupRows(rows, options = {}) {
   for (const slug of BACKUP_SLUGS) {
     const matchingRows = isArray(rows) ? rows.filter((item) => trimText(item?.slug) === slug) : [];
     if (matchingRows.length > 1) ambiguousCopyIdentity = true;
-    const { entries, rawIds, historyOutOfBounds } = backupEntriesFromRow(matchingRows[0]);
-    if (historyOutOfBounds || new Set(rawIds).size !== rawIds.length) ambiguousCopyIdentity = true;
+    const { entries, rawIds, copyShapeUnconfirmed } = backupEntriesFromRow(matchingRows[0]);
+    if (copyShapeUnconfirmed || new Set(rawIds).size !== rawIds.length) ambiguousCopyIdentity = true;
     entries.forEach((entry) => {
       const existing = entriesById.get(entry.id);
       if (!existing || entry.timestamp > existing.timestamp) {
@@ -366,6 +372,7 @@ async function requestBackupProjection(options, select, stage, filters) {
 const ROW_IDENTITY_SELECT = `slug,row_id:id,updated_at,latest_id:${LATEST_BACKUP_PATH}->id,latest_source:${LATEST_BACKUP_PATH}->source`;
 const ROW_IDENTITY_FIELDS = ["slug", "row_id", "updated_at", "latest_id", "latest_source"];
 const HISTORY_ID_FIELDS = Array.from({ length: MAX_BACKUPS_PER_COPY }, (_, index) => `history_id_${index}`);
+const BACKUP_ENVELOPE_SELECT = "block_type:blocks->0->type,backup_flag:blocks->0->props->isPlatformAdminDataBackup,backup_version:blocks->0->props->version";
 
 function rejectBackupProjection(stage) {
   const error = new Error("backup_projection_unconfirmed");
@@ -392,6 +399,7 @@ async function loadLatestBackupRows(options) {
   // Keep the existing latest-only snapshot content scope. Older positions expose IDs only.
   const metadataSelect = [
     ROW_IDENTITY_SELECT,
+    BACKUP_ENVELOPE_SELECT,
     ...BACKUP_METADATA_FIELDS.filter((key) => key !== "id" && key !== "source")
       .map((key) => `latest_${key}:${LATEST_BACKUP_PATH}->${key}`),
     ...HISTORY_ID_FIELDS.map((key, index) => `${key}:${BACKUP_HISTORY_PATH}->${index}->id`),
@@ -408,6 +416,9 @@ async function loadLatestBackupRows(options) {
   for (const [slug, row] of metadata) {
     const requiredKeys = [...HISTORY_ID_FIELDS, ...BACKUP_METADATA_FIELDS.map((key) => `latest_${key}`)];
     if (!requiredKeys.every((key) => Object.hasOwn(row, key)) || row.history_id_0 !== row.latest_id) {
+      rejectBackupProjection("metadata");
+    }
+    if (row.latest_id !== null && (row.block_type !== "common" || row.backup_flag !== true || row.backup_version !== 1)) {
       rejectBackupProjection("metadata");
     }
     const historyIds = [];
@@ -438,7 +449,9 @@ async function loadLatestBackupRows(options) {
       projection.stage,
       // JSON null is a legitimate value for these two fields. `->` preserves JSON null,
       // while a missing member returns SQL NULL and cannot count as a successful read.
-      { [snapshotPath]: "not.is.null", [`${LATEST_BACKUP_PATH}->scheduleDateKey`]: "not.is.null" },
+      // The persisted app format has exactly one backup block. Reject an extra block
+      // by presence alone, including JSON null, without projecting its contents.
+      { "blocks->1": "is.null", [snapshotPath]: "not.is.null", [`${LATEST_BACKUP_PATH}->scheduleDateKey`]: "not.is.null" },
     ), projection.stage);
     if (projectedRows.size !== activeMetadata.size) rejectBackupProjection(projection.stage);
     for (const [slug, row] of projectedRows) {

@@ -221,6 +221,21 @@ test("matching raw ID with a malformed counterpart or repeated entries refuses p
   ]) assertCopyConflict(validatePlatformAdminBackupRows(rows, { now: NOW }));
 });
 
+test("malformed backup envelopes and silently rolled calendar dates never pass redundancy", () => {
+  for (const change of [
+    (row) => row.blocks.push(structuredClone(row.blocks[0])),
+    (row) => row.blocks.push(null),
+    (row) => { row.blocks[0].props.version = 2; },
+    (row) => { delete row.blocks[0].props.isPlatformAdminDataBackup; },
+    (row) => { row.blocks[0].props.payload.backups[0].scheduleDateKey = "2026-02-31"; },
+    (row) => { row.blocks[0].props.payload.backups[0].at = "2026-02-31T12:00:00.000Z"; },
+  ]) {
+    const row = createRow(SECONDARY);
+    change(row);
+    assertCopyConflict(validatePlatformAdminBackupRows([createRow(PRIMARY), row], { now: NOW }));
+  }
+});
+
 test("stale conflicting backups still report staleness without claiming either scope", () => {
   const stale = createEntry({ at: "2026-07-20T00:00:00.000Z" });
   const report = validatePlatformAdminBackupRows([
@@ -258,7 +273,7 @@ test("production backup recovery read failure is bounded and does not expose cre
   assert.equal(serialized.includes("secret-service-key"), false);
 });
 
-function projectedBackupCheck({ primary = createEntry(), secondary = createEntry(), transform } = {}) {
+function projectedBackupCheck({ primary = createEntry(), secondary = createEntry(), secondaryHasExtraBlock = false, transform } = {}) {
   const requestUrls = [];
   let metadataReads = 0;
   const report = runProductionBackupRecoveryCheck({
@@ -273,9 +288,11 @@ function projectedBackupCheck({ primary = createEntry(), secondary = createEntry
       const snapshotKey = /->snapshot->(\w+)$/.exec(select)?.[1];
       const stage = select === "slug" ? "history_bound" : snapshotKey ?? (++metadataReads === 1 ? "metadata" : "metadata_readback");
       const rows = stage === "history_bound" ? [] : [[PRIMARY, primary], [SECONDARY, secondary]].flatMap(([slug, entry], index) => {
-        if (snapshotKey && (!entry || !Object.hasOwn(entry.snapshot, snapshotKey) || !Object.hasOwn(entry, "scheduleDateKey"))) return [];
+        if (snapshotKey && (!entry || !Object.hasOwn(entry.snapshot, snapshotKey) || !Object.hasOwn(entry, "scheduleDateKey") ||
+          (index === 1 && secondaryHasExtraBlock && parsedUrl.searchParams.get("blocks->1") === "is.null"))) return [];
         const row = { slug, row_id: `dest-${index}`, updated_at: "2026-07-27T07:00:00.000Z", latest_id: entry?.id ?? null, latest_source: entry?.source ?? null };
         if (snapshotKey) return { ...row, snapshot_value: entry.snapshot[snapshotKey] };
+        Object.assign(row, { block_type: "common", backup_flag: true, backup_version: 1 });
         for (const key of ["at", "operator", "scheduleDateKey", "summary", "userManageCounts", "supportCounts"]) {
           row[`latest_${key}`] = entry?.[key] ?? null;
         }
@@ -310,12 +327,28 @@ test("production backup recovery reads only latest content plus bounded identity
     /latest_id:blocks->0->props->payload->backups->0->id/,
   );
   assert.match(new URL(requestUrls[0]).searchParams.get("select"), /history_id_7:blocks->0->props->payload->backups->7->id/);
+  assert.match(new URL(requestUrls[0]).searchParams.get("select"), /backup_version:blocks->0->props->version/);
   assert.equal(new URL(requestUrls[1]).searchParams.get("blocks->0->props->payload->backups->8"), "not.is.null");
   assert.equal(requestUrls.filter((url) => new URL(url).searchParams.get("select").includes("->snapshot->")).length, 5);
   assert.ok(requestUrls.every((url) => !/latest_backup:|backups->[^0]->snapshot/.test(new URL(url).searchParams.get("select"))));
   const merchantSnapshot = requestUrls.map((url) => new URL(url).searchParams).find((params) => params.get("select").endsWith("->snapshot->merchantSnapshot"));
   assert.equal(merchantSnapshot.get("blocks->0->props->payload->backups->0->snapshot->merchantSnapshot"), "not.is.null");
   assert.equal(merchantSnapshot.get("blocks->0->props->payload->backups->0->scheduleDateKey"), "not.is.null");
+  assert.equal(merchantSnapshot.get("blocks->1"), "is.null");
+});
+
+test("projected reads reject unmarked versions or an extra physical block", async () => {
+  const extraBlock = await projectedBackupCheck({ secondaryHasExtraBlock: true }).report;
+  assert.equal(extraBlock.status, "critical");
+  assert.equal(extraBlock.detail, "backup_projection_unconfirmed");
+  assert.equal(extraBlock.stage, "platform_state");
+  for (const invalid of [{ backup_flag: "true" }, { backup_version: 2 }, { block_type: null }]) {
+    const report = await projectedBackupCheck({ transform: (rows, stage) => stage === "metadata" ?
+      [rows[0], { ...rows[1], ...invalid }] : rows }).report;
+    assert.equal(report.status, "critical");
+    assert.equal(report.detail, "backup_projection_unconfirmed");
+    assert.equal(report.stage, "metadata");
+  }
 });
 
 test("projected reads refuse true same-ID disagreement and a repeated ID from a historical position", async () => {
