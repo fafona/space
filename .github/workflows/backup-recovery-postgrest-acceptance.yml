@@ -1,0 +1,49 @@
+name: Backup Recovery PostgREST Isolation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/backup-recovery-postgrest-acceptance.yml'
+      - 'scripts/backup-recovery-postgrest-acceptance.mjs'
+      - 'scripts/test-fixtures/backup-recovery-postgrest.sql'
+      - 'scripts/check-production-backup-recovery.mjs'
+      - 'scripts/check-production-backup-recovery.test.mjs'
+
+permissions:
+  contents: read
+
+jobs:
+  real-postgrest-fixture:
+    name: Real PostgREST Synthetic Backup Projection
+    if: >-
+      github.repository == 'fafona/space' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'review/snapshot-backup-copy-content-20261210'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20.20.1
+      - name: Check allowed runner and exact tested commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = pull_request
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node --test scripts/check-production-backup-recovery.test.mjs
+      - name: Prepare public test images before private fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull --platform linux/amd64 supabase/postgres@sha256:af083ef64d0408c8f098ee6f5c364a59b26f36fbc0f3a334a62c5c1d57362e9b
+          docker pull --platform linux/amd64 postgrest/postgrest@sha256:bb289d00570b569525e1e22fb77c49cd17c17ca3f41da9ee2b4351a35027551b
+      - name: Exercise the exact checker against network-none PostgREST
+        env:
+          FAOLLA_BACKUP_RECOVERY_POSTGREST_ACCEPTANCE: '1'
+        run: node scripts/backup-recovery-postgrest-acceptance.mjs
