@@ -10,6 +10,15 @@
   "backgroundTasks": "retain-certified-worker",
   "changes": [
     {
+      "file": ".github/scripts/template270-occupied-v2-source-ci.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "81b3f8c1b216c29d6444a385506646ed87e15592"
+      ]
+    },
+    {
       "file": ".github/scripts/template270-standalone-source-ci.mjs",
       "role": "verification",
       "before": null,
@@ -36,7 +45,7 @@
       ],
       "after": [
         "100644",
-        "1563213d48ee85a87f5f2484fd58194a22c7df79"
+        "c3ab8b9c01fa359dac71f979c21ee9499521594f"
       ]
     },
     {
@@ -126,7 +135,7 @@
       "before": null,
       "after": [
         "100644",
-        "3c7d270e4c165c4c78be0a4d747792bc155da7a0"
+        "32d4efdf8317e13da2be8af7184a3ecacaa1d521"
       ]
     },
     {
@@ -135,7 +144,7 @@
       "before": null,
       "after": [
         "100644",
-        "7707aa7d76362b5776d26ea3e08ee9ef2c104cf5"
+        "f9ec35b06fef9056cfc6f633ee93804cca05eea5"
       ]
     },
     {
@@ -255,7 +264,7 @@
       ],
       "after": [
         "100644",
-        "d6551b115d0d55c0719bd94bc681aa9628c301db"
+        "26e4aae3d3361d0d578d1875d6196fc1dae56c92"
       ]
     },
     {
@@ -321,7 +330,7 @@
       ],
       "after": [
         "100644",
-        "07ffb9ea813b2b0f85a3fd8cff902bee51746b6b"
+        "03c259918dfc8dd7af653b11c01d3fb198c35848"
       ]
     },
     {
@@ -354,7 +363,7 @@
       "before": null,
       "after": [
         "100644",
-        "47d02e6daf389c9838778d183aa06b877186d6b1"
+        "94f4e281be67465c845a941a84b79e78c4bc4971"
       ]
     },
     {
@@ -430,6 +439,69 @@
       ]
     },
     {
+      "file": "scripts/ordinary-unpublished-template-dual-nginx-anchor.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "ee84deda9a2cdf634bb9bd1b745eb8427a2dca2f"
+      ]
+    },
+    {
+      "file": "scripts/ordinary-unpublished-template-occupied-closure-review.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "60a4a829125b9469dace6eca3f3be3863bef79ac"
+      ]
+    },
+    {
+      "file": "scripts/ordinary-unpublished-template-occupied-closure-store.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "800ba67259d4a99ec75a74aed0440a0dc34f6a6b"
+      ]
+    },
+    {
+      "file": "scripts/ordinary-unpublished-template-occupied-history-gate.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "c989ded681bb110ef7cfaadda2350517b224b315"
+      ]
+    },
+    {
+      "file": "scripts/ordinary-unpublished-template-occupied-history-gate.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "4e8c3563e38d6237fd24dc7edfbdbc211289d24a"
+      ]
+    },
+    {
+      "file": "scripts/ordinary-unpublished-template-occupied-source-admission.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "19755f2066dffbe1ca5fcb375d8eac353b182e20"
+      ]
+    },
+    {
+      "file": "scripts/ordinary-unpublished-template-occupied-source-admission.offline-check.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "eab0e8ea5db4f18a9e78ebfac07be2a20a18cb8f"
+      ]
+    },
+    {
       "file": "scripts/ordinary-unpublished-template-standalone-close-isolated.mjs",
       "role": "release-tool",
       "before": null,
@@ -492,7 +564,7 @@
       ],
       "after": [
         "100644",
-        "68cccc15a1ac37292503a274f35fe37c4d055f82"
+        "423f1d4a29b703a0c777d8f454629d1399491e13"
       ]
     },
     {
@@ -504,7 +576,7 @@
       ],
       "after": [
         "100644",
-        "ef9f52dd1facc6dfa95260022b5aaf72925daa62"
+        "8ed5fdbc3e79713d2b65b1417f4d8417c90c75c9"
       ]
     },
     {
@@ -513,7 +585,7 @@
       "before": null,
       "after": [
         "100644",
-        "fc0b21f8bb83e7758d302410c2957c903be20f0e"
+        "5c650f15823e4cbf1c9fe2aebe5660badcd12a3c"
       ]
     },
     {
@@ -522,7 +594,7 @@
       "before": null,
       "after": [
         "100644",
-        "d3481a960f641badd7cbb8d5fc0516ed0578e95f"
+        "bf6ecc4e334b6ae2dd9c28e78521ebee9926141d"
       ]
     },
     {
@@ -552,7 +624,7 @@
       ],
       "after": [
         "100644",
-        "1e46d71f313b41d26314029dbdea4aaf93119ec9"
+        "38b73f1ff98353f6f05ba662cc0a15e27e05ff0f"
       ]
     },
     {
@@ -586,12 +658,48 @@
       ]
     },
     {
+      "file": "scripts/release-toolchain-template270-occupied-v2-observation.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "c0700d5aed9dcb9f0b08e9d28818c5f1a444faef"
+      ]
+    },
+    {
+      "file": "scripts/release-toolchain-template270-occupied-v2-observation.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "6888f4388ea9e3d8993f3c5efde4fef8e29fef79"
+      ]
+    },
+    {
+      "file": "scripts/release-toolchain-template270-occupied-v2-registration-policy.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "fef31dd9622ddb0e14740c01e8dfa9fac7180bf6"
+      ]
+    },
+    {
+      "file": "scripts/release-toolchain-template270-occupied-v2.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "af002689d6915bee618b1848e3dc177d637754a1"
+      ]
+    },
+    {
       "file": "scripts/release-toolchain-template270-workflow.test.mjs",
       "role": "verification",
       "before": null,
       "after": [
         "100644",
-        "cc7674867be711712b81cc77490be38f750f4a1b"
+        "61b0e9776c7dfe0fa50c1d72a13b2453928fb083"
       ]
     },
     {
@@ -612,7 +720,25 @@
       "before": null,
       "after": [
         "100644",
-        "847ac1f4827281f334d50fd476c2ad87fbe7487c"
+        "5381320e9740a21e1a9c0a355c3f939b3cba8939"
+      ]
+    },
+    {
+      "file": "scripts/test-support/template270-v2-locked-history-native.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "a6fb247f4f30e65e6f742cad36d6d81520482c47"
+      ]
+    },
+    {
+      "file": "scripts/test-support/template270-v2-locked-history-native.scenario.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "01ac8ad4eb7e6effa26d672f5dfe1826b5484a2c"
       ]
     },
     {
