@@ -1,8 +1,8 @@
 {
-  "schemaVersion": 5,
+  "schemaVersion": 6,
   "kind": "reviewed-application-code-only-v1",
   "baseline": "80165b14dc495b055293322a74232e05740b1b61",
-  "purpose": "Exclude the display-only email verification flag from platform admin snapshots",
+  "purpose": "Release the reviewed platform-admin snapshot serialization fix with durable artifact readback and independently verified closure of the historical prebuild failure",
   "database": "unchanged",
   "dependencies": "unchanged",
   "environment": "inherit-protected",
@@ -33,7 +33,16 @@
       "before": null,
       "after": [
         "100644",
-        "26af5b0f00371029ea319ad71926b33403126f87"
+        "03ae30ada3a77c591500d246481652f830b933d2"
+      ]
+    },
+    {
+      "file": ".github/workflows/release-evidence-rerun-isolated.yml",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "453e79f6fbe57e0f2e7e5b19615a126e12dad65c"
       ]
     },
     {
@@ -45,7 +54,19 @@
       ],
       "after": [
         "100644",
-        "c3ab8b9c01fa359dac71f979c21ee9499521594f"
+        "93b6059f1bc1f9eeede47f33782c5a06d01a57f2"
+      ]
+    },
+    {
+      "file": "README.md",
+      "role": "documentation",
+      "before": [
+        "100644",
+        "3596276b43b021750bf86533a82fba1535a5ae90"
+      ],
+      "after": [
+        "100644",
+        "872073496f405355da7165a6a097ff3a17c9187f"
       ]
     },
     {
@@ -57,7 +78,19 @@
       ],
       "after": [
         "100644",
-        "756448c7095bb7b542b87a318682e40e968027be"
+        "555aa481ffae9dbdfb5d162596be16aeaaa00296"
+      ]
+    },
+    {
+      "file": "docs/production-operations-runbook.md",
+      "role": "verification",
+      "before": [
+        "100644",
+        "a1f5bcf003091cac840dcafe7b2ef22b36f3f499"
+      ],
+      "after": [
+        "100644",
+        "b052e2743e9d8c3c4233e89645c30670c890132d"
       ]
     },
     {
@@ -78,7 +111,7 @@
       "before": null,
       "after": [
         "100644",
-        "56c365aff588f7ad208de2869acc53f1c7e937e8"
+        "30fbf3a4bf76a2537d7e123531c73f98b4b0199e"
       ]
     },
     {
@@ -106,6 +139,36 @@
       ]
     },
     {
+      "file": "scripts/application-release-child-supervision.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "6e1549a931cb6c690390e5394f7d722b4c4e7379"
+      ]
+    },
+    {
+      "file": "scripts/application-release-child-supervision.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "4de8c2a27cdeda2c15c794a37ea4a8e7492a6381"
+      ]
+    },
+    {
+      "file": "scripts/application-release-compatibility.mjs",
+      "role": "release-tool",
+      "before": [
+        "100644",
+        "43291d86b52455b7935036f76cc46715a8fac347"
+      ],
+      "after": [
+        "100644",
+        "d0ca31fdac9ab6bafd33b108c0a8f7df380682ae"
+      ]
+    },
+    {
       "file": "scripts/application-release-finalization-diagnostics.mjs",
       "role": "release-tool",
       "before": [
@@ -130,12 +193,24 @@
       ]
     },
     {
+      "file": "scripts/application-release-guest-chat.test.mjs",
+      "role": "verification",
+      "before": [
+        "100644",
+        "82b088b281d6e21684c4edd809403555f4c4c5d2"
+      ],
+      "after": [
+        "100644",
+        "81e8efafeb59194fd8d5db40570bf22bf816303d"
+      ]
+    },
+    {
       "file": "scripts/application-release-history-preflight.mjs",
       "role": "release-tool",
       "before": null,
       "after": [
         "100644",
-        "32d4efdf8317e13da2be8af7184a3ecacaa1d521"
+        "b505bea69ee345586abcec4331cdcdbaa352323d"
       ]
     },
     {
@@ -144,7 +219,7 @@
       "before": null,
       "after": [
         "100644",
-        "f9ec35b06fef9056cfc6f633ee93804cca05eea5"
+        "cc97a678677dda8d9efb27eb518a741d2aaee1e4"
       ]
     },
     {
@@ -174,7 +249,7 @@
       ],
       "after": [
         "100644",
-        "959e6a7226bab1c138f51eff470ec665f22f54af"
+        "dde082871d2efd0c1e1a0b6a4b69ec0392ef9ac9"
       ]
     },
     {
@@ -186,7 +261,25 @@
       ],
       "after": [
         "100644",
-        "604649ec56ceee71aa036ad627b7886e73d81329"
+        "057d59021a3449bd26756b99cfb7d1fded58f65a"
+      ]
+    },
+    {
+      "file": "scripts/application-release-readme.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "0f4943c2a2221f183782b80e23b3e7a7349af7a0"
+      ]
+    },
+    {
+      "file": "scripts/application-release-readme.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "62bc687cc8213840762f9f182ef0c5481a74c6a6"
       ]
     },
     {
@@ -216,7 +309,61 @@
       ],
       "after": [
         "100644",
-        "2b1305c044c2fa0c01d4b2107781eaab59bf9f64"
+        "a92c7d62bdf27faaf3cebe1997a6a9376d8181cb"
+      ]
+    },
+    {
+      "file": "scripts/application-release-template270-native-files.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "c287425f73cb1559ebca9f135cd19b7a5e2cf018"
+      ]
+    },
+    {
+      "file": "scripts/application-release-template270-native-kernel.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "d5edf1bb1aa08f62f53cd3f1dcad13067532c678"
+      ]
+    },
+    {
+      "file": "scripts/application-release-template270-native-policy.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "63cd621e54cd63d051c0d3273f89ea74cc3a3f71"
+      ]
+    },
+    {
+      "file": "scripts/application-release-template270-native-proc.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "19a393fc337ee1ad9d307febc302b228d2febe8d"
+      ]
+    },
+    {
+      "file": "scripts/application-release-template270-native.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "dba031249832f515cc0201c47668fe30b5dee52c"
+      ]
+    },
+    {
+      "file": "scripts/application-release-template270-native.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "29e2059fccac31302099bd3e3456d4a059a09fd0"
       ]
     },
     {
@@ -342,7 +489,7 @@
       ],
       "after": [
         "100644",
-        "6bc93465a04ec91634e75421b02490578d3b6393"
+        "eb3a60bf662fca05b40d43b04a6a256082ef2e29"
       ]
     },
     {
@@ -471,7 +618,7 @@
       "before": null,
       "after": [
         "100644",
-        "c989ded681bb110ef7cfaadda2350517b224b315"
+        "dc27d304196e32b95b31b4b8ccddf52be8b22d5e"
       ]
     },
     {
@@ -480,7 +627,7 @@
       "before": null,
       "after": [
         "100644",
-        "4e8c3563e38d6237fd24dc7edfbdbc211289d24a"
+        "e8e306b0860d08c2d70c1872a771391d004a489f"
       ]
     },
     {
@@ -580,6 +727,24 @@
       ]
     },
     {
+      "file": "scripts/release-toolchain-artifact-readback.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "d5d8241ffd5d9b5a8d895ad5adacced7dbdbd33d"
+      ]
+    },
+    {
+      "file": "scripts/release-toolchain-artifact-readback.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "23ec4591d74259513a0810c845737573f13fa528"
+      ]
+    },
+    {
       "file": "scripts/release-toolchain-ordinary-slot-native.mjs",
       "role": "release-tool",
       "before": null,
@@ -594,7 +759,7 @@
       "before": null,
       "after": [
         "100644",
-        "bf6ecc4e334b6ae2dd9c28e78521ebee9926141d"
+        "a746d67740d64e483d93d21b9b1d9e66a3871618"
       ]
     },
     {
@@ -613,6 +778,24 @@
       "after": [
         "100644",
         "0d83c6fc0534396ea4016ebb52dec41c5471269a"
+      ]
+    },
+    {
+      "file": "scripts/release-toolchain-rehearsal-evidence-export.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "77e4262b21d25f95dc9062227723939fe5848c35"
+      ]
+    },
+    {
+      "file": "scripts/release-toolchain-rehearsal-evidence-export.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "153691e8759fa418759d637d606f5de890bc2215"
       ]
     },
     {
@@ -690,7 +873,7 @@
       "before": null,
       "after": [
         "100644",
-        "af002689d6915bee618b1848e3dc177d637754a1"
+        "f73bca855524996d9aeb5eb48bb9bf7dc19ba781"
       ]
     },
     {
@@ -699,7 +882,31 @@
       "before": null,
       "after": [
         "100644",
-        "61b0e9776c7dfe0fa50c1d72a13b2453928fb083"
+        "d933e0cc9613c8d96963b02b4337a712da6597cd"
+      ]
+    },
+    {
+      "file": "scripts/release-toolchain-worker-release-ci.mjs",
+      "role": "release-tool",
+      "before": [
+        "100644",
+        "50e28a2644299060fbf3a87fef75707f3fa4fb1f"
+      ],
+      "after": [
+        "100644",
+        "5fbc9d505252384b1f26cff5ca02a81335047497"
+      ]
+    },
+    {
+      "file": "scripts/release-toolchain-worker-release-ci.test.mjs",
+      "role": "verification",
+      "before": [
+        "100644",
+        "1943e8e6ad05c0ff6c8e5b01768343dcca524b33"
+      ],
+      "after": [
+        "100644",
+        "9d843002cde21ad3589bd347cd92dde73ee8aff8"
       ]
     },
     {
@@ -712,6 +919,18 @@
       "after": [
         "100644",
         "b4303e204b0ebc281914dedf793fcb176c47ff6d"
+      ]
+    },
+    {
+      "file": "scripts/release-toolchain-workflow.test.mjs",
+      "role": "verification",
+      "before": [
+        "100644",
+        "e1bd4f1301bbed56d4298ea39cdb6272a88609d6"
+      ],
+      "after": [
+        "100644",
+        "4a9c515c5c6a1114e0dabc01c14eca3b11bd94fa"
       ]
     },
     {
@@ -788,5 +1007,11 @@
     "file": "scripts/supabase-migrations/202611160215_merchant_guest_chat.sql",
     "sha256": "d239f596180a9992fadc440a3bd381748f33448d7ef40b8c7625b173a120f56c",
     "databaseExecution": "forbidden"
+  },
+  "readmeBaseSchemaVersion": 5,
+  "readmeFile": {
+    "kind": "root-readme-documentation-only-v1",
+    "file": "README.md",
+    "role": "documentation"
   }
 }
