@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {buildTemplate270OccupiedV2Registration} from '../.github/scripts/template270-occupied-v2-source-ci.mjs';
+import {deflateRawSync} from 'node:zlib';
+import {buildTemplate270OccupiedV2Registration,TEMPLATE270_V2_REGISTRATION_CONTEXT}
+ from './release-toolchain-template270-occupied-v2-registration-policy.mjs';
 import {template270Canonical,template270Hash} from './ordinary-unpublished-template-closure-policy.mjs';
+import {RELEASE_REPOSITORY,RELEASE_SAFETY_JOB} from './release-toolchain-source.mjs';
 import {
  assertTemplate270OccupiedV2ArtifactObservation as validate,
  assertTemplate270OccupiedV2ObservationBytes as parseObservation,
+ readTemplate270OccupiedV2ArchiveEntry as readEntry,
  TEMPLATE270_OCCUPIED_V2_OBSERVATION_STEPS as steps,
 } from './release-toolchain-template270-occupied-v2-observation.mjs';
 
@@ -14,23 +19,31 @@ const time=s=>new Date(base+s*1000).toISOString();
 const repo='fafona/space',runId=47626269437,runAttempt=3,repositoryId=2748212,workflowId=1544616,jobId=742971404;
 const runUrl=`https://api.github.com/repos/${repo}/actions/runs/${runId}`,attempt=`${runUrl}/attempts/${runAttempt}`;
 
-// Small, actual ZIP archives (store mode, one entry). No fixture invokes
-// provider APIs or external tools. The observer doesn't parse ZIP contents.
-function zip(filename,bytes){
+// Small, actual one-entry ZIP archives. No fixture invokes provider APIs.
+function zip(filename,bytes,{deflate=false,suffix=Buffer.alloc(0)}={}){
  const name=Buffer.from(filename),head=Buffer.alloc(30),central=Buffer.alloc(46),end=Buffer.alloc(22);
+ const encoded=deflate?Buffer.concat([deflateRawSync(bytes),suffix]):bytes;
+ const descriptor=deflate?Buffer.alloc(16):Buffer.alloc(0);
  let crc=-1;
  for(const byte of bytes){
   crc^=byte;
   for(let i=0;i<8;i++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);
  }
  crc=(~crc)>>>0;
- head.writeUInt32LE(0x04034b50,0);head.writeUInt16LE(20,4);head.writeUInt16LE(33,12);head.writeUInt32LE(crc,14);
- head.writeUInt32LE(bytes.length,18);head.writeUInt32LE(bytes.length,22);head.writeUInt16LE(name.length,26);
+ head.writeUInt32LE(0x04034b50,0);head.writeUInt16LE(20,4);head.writeUInt16LE(33,12);head.writeUInt16LE(name.length,26);
  central.writeUInt32LE(0x02014b50,0);central.writeUInt16LE(20,4);central.writeUInt16LE(20,6);central.writeUInt16LE(33,14);
- central.writeUInt32LE(crc,16);central.writeUInt32LE(bytes.length,20);central.writeUInt32LE(bytes.length,24);central.writeUInt16LE(name.length,28);
+ if(deflate){
+  head.writeUInt16LE(8,6);head.writeUInt16LE(8,8);central.writeUInt16LE(8,8);central.writeUInt16LE(8,10);
+  central.writeUInt32LE(0x81800020,38);
+  descriptor.writeUInt32LE(0x08074b50,0);descriptor.writeUInt32LE(crc,4);
+  descriptor.writeUInt32LE(encoded.length,8);descriptor.writeUInt32LE(bytes.length,12);
+ }else{
+  head.writeUInt32LE(crc,14);head.writeUInt32LE(encoded.length,18);head.writeUInt32LE(bytes.length,22);
+ }
+ central.writeUInt32LE(crc,16);central.writeUInt32LE(encoded.length,20);central.writeUInt32LE(bytes.length,24);central.writeUInt16LE(name.length,28);
  end.writeUInt32LE(0x06054b50,0);end.writeUInt16LE(1,8);end.writeUInt16LE(1,10);end.writeUInt32LE(central.length+name.length,12);
- end.writeUInt32LE(head.length+name.length+bytes.length,16);
- return Buffer.concat([head,name,bytes,central,name,end]);
+ end.writeUInt32LE(head.length+name.length+encoded.length+descriptor.length,16);
+ return Buffer.concat([head,name,encoded,descriptor,central,name,end]);
 }
 
 function fixture(){
@@ -76,10 +89,68 @@ test('binds exact protected push claims, attempt 3, five real names, two upload 
   registrationArchiveSha256:input.registrationArchiveSha256,registrationSha256:template270Hash(input.registrationBytes),
   observationSha256:input.observationSha256,sourceCreatedAtMs:base+16000,sourceExpiresAtMs:base+(604800+16)*1000,
   registrationCreatedAtMs:base+32000,registrationExpiresAtMs:base+(604800+32)*1000,protectedPushClaimsMatched:true,
-  registrationCanonicalBytesVerified:true,archiveBytesVerified:true,sourceBundleEntryMatchedToArchive:false,
-  registrationEntryMatchedToArchive:false,innerArchiveContentsVerified:false,protectedWorkflowSourceVerified:false,
+  registrationCanonicalBytesVerified:true,archiveBytesVerified:true,sourceBundleEntryMatchedToArchive:true,
+  registrationEntryMatchedToArchive:true,innerArchiveEntryBytesVerified:true,sourceBundleSchemaAndInventoryVerified:false,
+  protectedWorkflowSourceVerified:false,
   officialEvidenceAuthenticated:false,productionEligible:false,closureAuthorized:false,
  });
+});
+
+test('the offline verifier dependency closure contains no CI producer, filesystem, network or process runner',()=>{
+ const expectedImports={
+  'release-toolchain-template270-occupied-v2-observation.mjs':['node:util','node:zlib','./release-toolchain-template270-occupied-v2-registration-policy.mjs','./ordinary-unpublished-template-closure-policy.mjs'],
+  'release-toolchain-template270-occupied-v2-registration-policy.mjs':['node:util','./ordinary-unpublished-template-closure-policy.mjs'],
+  'ordinary-unpublished-template-closure-policy.mjs':['node:crypto','node:util'],
+ };
+ for(const [file,imports] of Object.entries(expectedImports)){
+  const source=readFileSync(new URL('./'+file,import.meta.url),'utf8');
+  assert.deepEqual([...source.matchAll(/\bfrom\s+'([^']+)'/gu)].map(match=>match[1]),imports);
+  assert.doesNotMatch(source,/\b(?:fetch|require|import)\s*\(|process\.env/u);
+ }
+ assert.equal(TEMPLATE270_V2_REGISTRATION_CONTEXT.repository,RELEASE_REPOSITORY);
+ assert.equal(TEMPLATE270_V2_REGISTRATION_CONTEXT.jobName,RELEASE_SAFETY_JOB);
+});
+
+test('reads the GitHub deflate-plus-descriptor form without accepting another entry or excess output',()=>{
+ const body=canonical({source:'fixed entry'}),valid=zip('bundle.json',body,{deflate:true});
+ assert.deepEqual(readEntry(valid,'bundle.json'),body);
+ const end=valid.length-22,central=valid.readUInt32LE(end+16);
+ for(const mutate of [
+  a=>a.writeUInt16LE(2,end+10), // multiple entries
+  a=>a.writeUInt16LE(9,central+8), // encryption bit
+  a=>a.writeUInt32LE(0xa1ff0000,central+38), // symlink mode
+  a=>a.writeUInt32LE(1,central+42), // arbitrary local offset
+  a=>{a[30]^=1;}, // local and central names differ
+  a=>{a[central-12]^=1;}, // descriptor and central CRC differ
+  a=>{a.writeUInt32LE(1,central+24);a.writeUInt32LE(1,central-4);}, // inflate exceeds the declared body
+  a=>{a.writeUInt32LE(0x200001,central+24);a.writeUInt32LE(0x200001,central-4);},
+ ]){
+  const bad=Buffer.from(valid);mutate(bad);
+  assert.throws(()=>readEntry(bad,'bundle.json'),/template270_v2_observation_archive_entry$/u);
+ }
+ assert.throws(()=>readEntry(zip('../out.json',body),'bundle.json'),/template270_v2_observation_archive_entry$/u);
+ assert.throws(()=>readEntry(zip('bundle.json',body,{deflate:true,suffix:Buffer.from([0])}),'bundle.json'),/template270_v2_observation_archive_entry$/u);
+ assert.throws(()=>readEntry(Buffer.concat([valid,Buffer.from([0])]),'bundle.json'),/template270_v2_observation_archive_entry$/u);
+});
+
+test('rejects unrelated JSON inside digest-matching ZIPs even with otherwise valid registration and metadata',()=>{
+ function replaceRegistration(f,bytes){
+  const archive=zip('registration.json',bytes);
+  f.input.registrationArchiveSha256=template270Hash(archive);f.input.registrationArchiveBytes=archive;
+  f.observation.registrationArtifact.digest='sha256:'+f.input.registrationArchiveSha256;
+  f.observation.registrationArtifact.size_in_bytes=archive.length;
+ }
+ const wrongRegistration=fixture();
+ replaceRegistration(wrongRegistration,canonical({unrelated:true}));
+ assert.throws(()=>validate(bind(wrongRegistration)),/template270_v2_observation_archive_entry_binding$/u);
+
+ const wrongBundle=fixture(),archive=zip('bundle.json',canonical({unrelated:true}));
+ wrongBundle.input.bundleArchiveBytes=archive;wrongBundle.input.expected.archiveSha256=template270Hash(archive);
+ wrongBundle.observation.bundleArtifact.digest='sha256:'+wrongBundle.input.expected.archiveSha256;
+ wrongBundle.observation.bundleArtifact.size_in_bytes=archive.length;
+ wrongBundle.input.registrationBytes=canonical(buildTemplate270OccupiedV2Registration(wrongBundle.input.expected));
+ replaceRegistration(wrongBundle,wrongBundle.input.registrationBytes);
+ assert.throws(()=>validate(bind(wrongBundle)),/template270_v2_observation_archive_entry_binding$/u);
 });
 
 test('same-second upload boundaries and different RFC3339 zone encodings remain valid',()=>{

@@ -6,10 +6,13 @@ import {pathToFileURL} from 'node:url';
 import {spawnSync} from 'node:child_process';
 import {TEMPLATE270_TARGET,template270Canonical,template270Hash} from '../../scripts/ordinary-unpublished-template-closure-policy.mjs';
 import {makeTemplate270V2LocalSourceBundle,TEMPLATE270_V2_REVIEW_FILES} from '../../scripts/ordinary-unpublished-template-occupied-source-admission.mjs';
+import {buildTemplate270OccupiedV2Registration,template270OccupiedV2ArtifactNames,TEMPLATE270_V2_REGISTRATION_CONTEXT}
+ from '../../scripts/release-toolchain-template270-occupied-v2-registration-policy.mjs';
+export {assertTemplate270OccupiedV2Registration,buildTemplate270OccupiedV2Registration,template270OccupiedV2ArtifactNames}
+ from '../../scripts/release-toolchain-template270-occupied-v2-registration-policy.mjs';
 
-const REPO='fafona/space',REF='refs/heads/main',WORKFLOW='.github/workflows/release-toolchain.yml',JOB='toolchain';
-const SOURCE='template270-occupied-v2-review-source', REGISTRATION='template270-occupied-v2-review-registration';
-const SCOPE='template270-occupied-v2-isolated-ci-source-review', KIND='template270-occupied-v2-component-bytes-review-only';
+const {repository:REPO,ref:REF,workflow:WORKFLOW,job:JOB}=TEMPLATE270_V2_REGISTRATION_CONTEXT;
+const KIND='template270-occupied-v2-component-bytes-review-only';
 const MAX_FILE=2*1024*1024,flags=fs.constants;
 const need=(ok,code)=>{if(!ok)throw Error('template270_v2_source_ci_'+code);};
 const hex=(s,n)=>typeof s==='string'&&s.length===n&&!/[^a-f0-9]/u.test(s);
@@ -18,15 +21,8 @@ const decimal=s=>{
  need(typeof s==='string'&&/^[1-9][0-9]{0,15}(?![\s\S])/u.test(s)&&positive(Number(s)),'numeric_identity_invalid');
  return Number(s);
 };
-const keys=(value,expected)=>!!value&&Object.getPrototypeOf(value)===Object.prototype&&same(Object.keys(value).sort(),[...expected].sort());
 const canonical=x=>Buffer.from(template270Canonical(x)+'\n');
 const sameFile=(a,b)=>a.dev===b.dev&&a.ino===b.ino&&a.uid===b.uid&&a.mode===b.mode&&a.nlink===b.nlink;
-
-export function template270OccupiedV2ArtifactNames(runId,runAttempt){
- need(arguments.length===2&&positive(runId)&&positive(runAttempt),'run_invalid');
- const suffix=`-r${runId}-a${runAttempt}`;
- return Object.freeze({artifactName:SOURCE+suffix,registrationName:REGISTRATION+suffix});
-}
 
 // Testable runner-context validation, not authentication of caller-supplied data.
 export function assertTemplate270OccupiedV2RunnerIdentity(env){
@@ -37,26 +33,6 @@ export function assertTemplate270OccupiedV2RunnerIdentity(env){
  'protected_main_required');
  return Object.freeze({repositoryId:decimal(env.GITHUB_REPOSITORY_ID),runId:decimal(env.GITHUB_RUN_ID),
   runAttempt:decimal(env.GITHUB_RUN_ATTEMPT),commit:env.GITHUB_SHA});
-}
-
-const planKeys=['commit','tree','repositoryId','runId','runAttempt','bundleSha256'];
-const immutableClaims=Object.freeze({sourceOnly:true,isolatedOnly:true,productionEligible:false,closureAuthorized:false});
-export function buildTemplate270OccupiedV2Registration(input){
- need(arguments.length===1&&keys(input,[...planKeys,'artifactId','archiveSha256']),'registration_shape');
- const {commit,tree,repositoryId,runId,runAttempt,bundleSha256,artifactId,archiveSha256}=input;
- need(hex(commit,40)&&commit!==TEMPLATE270_TARGET&&hex(tree,40)&&tree!==commit&&positive(repositoryId)&&positive(artifactId)&&
-  hex(bundleSha256,64)&&hex(archiveSha256,64)&&bundleSha256!==archiveSha256,'registration_identity');
- return Object.freeze({kind:REGISTRATION,schemaVersion:2,scope:SCOPE,historicalTarget:TEMPLATE270_TARGET,repository:REPO,
-  repositoryId,event:'push',ref:REF,protectedRef:true,workflowPath:WORKFLOW,job:JOB,commit,tree,runId,runAttempt,bundleSha256,
-  artifactId,archiveSha256,...template270OccupiedV2ArtifactNames(runId,runAttempt),
-  archiveDigestSource:'actions/upload-artifact',archiveBytesVerified:false,innerBundleReadBack:true,...immutableClaims});
-}
-
-export function assertTemplate270OccupiedV2Registration(bytes,expected){
- need(arguments.length===2&&Buffer.isBuffer(bytes)&&bytes.length>0&&bytes.length<=16384,'registration_bytes');
- const wanted=buildTemplate270OccupiedV2Registration(expected);
- need(canonical(wanted).equals(bytes),'registration_unbound');
- return wanted;
 }
 
 function safePath(file,{directory=false,privateMode=false}={}){

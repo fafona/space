@@ -1,7 +1,8 @@
 import {isDeepStrictEqual as same} from 'node:util';
-import {assertTemplate270OccupiedV2Registration} from '../.github/scripts/template270-occupied-v2-source-ci.mjs';
+import {inflateRawSync} from 'node:zlib';
+import {assertTemplate270OccupiedV2Registration,TEMPLATE270_V2_REGISTRATION_CONTEXT}
+ from './release-toolchain-template270-occupied-v2-registration-policy.mjs';
 import {template270Canonical,template270Hash} from './ordinary-unpublished-template-closure-policy.mjs';
-import {RELEASE_REPOSITORY,RELEASE_SAFETY_JOB} from './release-toolchain-source.mjs';
 
 export const TEMPLATE270_OCCUPIED_V2_OBSERVATION_STEPS=Object.freeze([
  'Prepare Template270 V2 Review Source',
@@ -11,7 +12,7 @@ export const TEMPLATE270_OCCUPIED_V2_OBSERVATION_STEPS=Object.freeze([
  'Upload Template270 V2 Review Source Registration',
 ]);
 
-const WORKFLOW='.github/workflows/release-toolchain.yml';
+const {repository:RELEASE_REPOSITORY,jobName:RELEASE_SAFETY_JOB,workflow:WORKFLOW}=TEMPLATE270_V2_REGISTRATION_CONTEXT;
 const WORKFLOW_NAME='Release Toolchain Safety';
 const LIMIT=Object.freeze({observation:256*1024,source:4*1024*1024,registration:64*1024,depth:24,nodes:20000,steps:512});
 const FIELDS=['runAttemptEndpoint','jobsEndpoint','run','job','bundleArtifact','registrationArtifact'];
@@ -26,6 +27,57 @@ const optional=(o,name,value)=>!Object.hasOwn(o,name)||o[name]===value;
 const success=o=>plain(o)&&o.status==='completed'&&o.conclusion==='success';
 const bytesBound=(bytes,max)=>Buffer.isBuffer(bytes)&&bytes.length>0&&bytes.length<=max&&
  !(bytes.buffer instanceof SharedArrayBuffer);
+
+const archiveEntryLimits=Object.freeze({'bundle.json':2*1024*1024,'registration.json':16384});
+const crc32Table=Object.freeze(Array.from({length:256},(_,value)=>{
+ for(let i=0;i<8;i++)value=(value>>>1)^((value&1)?0xedb88320:0);
+ return value>>>0;
+}));
+function crc32(bytes){
+ let crc=0xffffffff;
+ for(const byte of bytes)crc=(crc>>>8)^crc32Table[(crc^byte)&255];
+ return (crc^0xffffffff)>>>0;
+}
+
+// Only the two exact GitHub one-file artifact profiles. No extraction to disk,
+// alternate names, extra records, ZIP64, encryption, or unchecked decompression.
+export function readTemplate270OccupiedV2ArchiveEntry(archive,name){
+ need(arguments.length===2&&typeof name==='string'&&Object.hasOwn(archiveEntryLimits,name)&&
+  bytesBound(archive,name==='bundle.json'?LIMIT.source:LIMIT.registration)&&archive.length>=98,'archive_entry');
+ const filename=Buffer.from(name),n=filename.length,limit=archiveEntryLimits[name];
+ const u16=i=>archive.readUInt16LE(i),u32=i=>archive.readUInt32LE(i);
+ const end=archive.length-22;
+ need(u32(end)===0x06054b50&&u16(end+4)===0&&u16(end+6)===0&&u16(end+8)===1&&u16(end+10)===1&&
+  u32(end+12)===46+n&&u16(end+20)===0,'archive_entry');
+ const center=u32(end+16);
+ need(center>=30+n&&center===end-46-n&&u32(center)===0x02014b50&&u16(center+6)===20&&
+  u16(center+28)===n&&u16(center+30)===0&&u16(center+32)===0&&u16(center+34)===0&&u32(center+42)===0&&
+  archive.subarray(center+46,end).equals(filename),'archive_entry');
+ const flags=u16(center+8),method=u16(center+10),attributes=u32(center+38),mode=attributes>>>16;
+ need((flags&~0x0808)===0&&[0,8].includes(method)&&(attributes&0x18)===0&&
+  (mode===0||(mode&0xf000)===0x8000),'archive_entry');
+ const crc=u32(center+16),compressed=u32(center+20),size=u32(center+24);
+ need(size>0&&size<=limit&&compressed>0&&u32(0)===0x04034b50&&u16(4)===u16(center+6)&&
+  u16(6)===flags&&u16(8)===method&&u32(10)===u32(center+12)&&u16(26)===n&&u16(28)===0&&
+  archive.subarray(30,30+n).equals(filename),'archive_entry');
+ const dataEnd=30+n+compressed;
+ if(flags&8){
+  need(u32(14)===0&&u32(18)===0&&u32(22)===0&&dataEnd===center-16&&
+   u32(dataEnd)===0x08074b50&&u32(dataEnd+4)===crc&&u32(dataEnd+8)===compressed&&
+   u32(dataEnd+12)===size,'archive_entry');
+ }else need(dataEnd===center&&u32(14)===crc&&u32(18)===compressed&&u32(22)===size,'archive_entry');
+ const data=archive.subarray(30+n,dataEnd);
+ let bytes;
+ if(method===0){need(data.length===size,'archive_entry');bytes=data;}
+ else{
+  let inflated;
+  try{inflated=inflateRawSync(data,{info:true,maxOutputLength:size});}catch{need(false,'archive_entry');}
+  need(inflated.engine.bytesWritten===compressed,'archive_entry');
+  bytes=inflated.buffer;
+ }
+ need(bytes.length===size&&crc32(bytes)===crc,'archive_entry');
+ return Buffer.from(bytes);
+}
 
 // Read-only reconciliation of an externally pinned *normalized* exact-attempt
 // observation. There is intentionally no I/O, URL resolution, or GitHub trust
@@ -82,8 +134,8 @@ function validateArtifact(artifact,{id,name,sha,bytes,sizeLimit,runId,runAttempt
 
 // All expected identity and digest pins must come from the independent reviewer,
 // not from the artifact under review. No caller-supplied "approved" boolean is
-// recognized. Registration bytes are compared independently; this does not
-// assert either archive's inner contents or any production permission.
+// recognized. The archive entries must be the exact registered bytes, but
+// this still does not determine the reviewer's external trust or permission.
 export function assertTemplate270OccupiedV2ArtifactObservation(input){
  need(arguments.length===1&&exact(input,INPUT),'input');
  const {registrationBytes,expected,observationBytes,observationSha256,workflowId,jobId,
@@ -127,11 +179,14 @@ export function assertTemplate270OccupiedV2ArtifactObservation(input){
  const record=validateArtifact(registrationArtifact,{...common,id:registrationArtifactId,name:registrationName,
   sha:registrationArchiveSha256,bytes:registrationArchiveBytes,sizeLimit:LIMIT.registration,step:steps[4]});
  need(source.created<=record.created,'artifact_sequence');
+ need(template270Hash(readTemplate270OccupiedV2ArchiveEntry(bundleArchiveBytes,'bundle.json'))===registration.bundleSha256&&
+  readTemplate270OccupiedV2ArchiveEntry(registrationArchiveBytes,'registration.json').equals(registrationBytes),'archive_entry_binding');
  return Object.freeze({commit,tree,workflowId,jobId,runId,runAttempt,artifactId,registrationArtifactId,archiveSha256,
   registrationArchiveSha256,registrationSha256:template270Hash(registrationBytes),observationSha256,
   sourceCreatedAtMs:source.created,sourceExpiresAtMs:source.expires,
   registrationCreatedAtMs:record.created,registrationExpiresAtMs:record.expires,
   protectedPushClaimsMatched:true,registrationCanonicalBytesVerified:true,archiveBytesVerified:true,
-  sourceBundleEntryMatchedToArchive:false,registrationEntryMatchedToArchive:false,innerArchiveContentsVerified:false,
+  sourceBundleEntryMatchedToArchive:true,registrationEntryMatchedToArchive:true,innerArchiveEntryBytesVerified:true,
+  sourceBundleSchemaAndInventoryVerified:false,
   protectedWorkflowSourceVerified:false,officialEvidenceAuthenticated:false,productionEligible:false,closureAuthorized:false});
 }
