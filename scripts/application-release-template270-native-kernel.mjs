@@ -10,6 +10,7 @@ import {withOnlineToolPreparationLocks,readOrdinaryPreparationHistoryWindow} fro
 import {withTemplate270OrdinaryHistoryWindow,readTemplate270NativeHistoryContext} from './ordinary-unpublished-template-occupied-history-gate.mjs';
 import {captureProcessFact} from './application-release-template270-native-process.mjs';
 import {assertSameNodeProcess} from './release-toolchain-process-identity.mjs';
+import {acceptTemplate270NativePublisherJob} from './application-release-template270-native-job-kernel.mjs';
 const DEPLOY='/www/wwwroot/merchant-space.deploy.lock',MAINTENANCE='/var/lib/faolla-maintenance/merchant-space';
 export async function acceptTemplate270NativeLocks(){
  assert.equal(process.platform,'linux');assert.equal(process.getuid(),0);assert.equal(process.execPath,'/usr/bin/node');
@@ -39,10 +40,11 @@ export async function acceptTemplate270NativeLocks(){
   assert.equal(spawnSync('/usr/bin/flock',['--nonblock',DEPLOY,'/usr/bin/true']).status,0);
   assert.equal(fs.readFileSync(DEPLOY,'utf8'),'retained kernel fixture\n');
   assert.equal(fs.lstatSync(DEPLOY).ino,lockIdentity.ino);
-  return {kind:'template270-native-original-kernel-lock-accepted',formalHostTouched:false,publicationAuthority:false};
  }finally{
   const actual=fs.lstatSync(DEPLOY);assert.equal(actual.dev,lockIdentity.dev);assert.equal(actual.ino,lockIdentity.ino);fs.unlinkSync(DEPLOY);
   for(const directory of created.reverse()){const before=identities.get(directory),actual=fs.lstatSync(directory);assert.equal(actual.dev,before.dev);assert.equal(actual.ino,before.ino);fs.rmdirSync(directory);}
  }
+ const publisherJob=await acceptTemplate270NativePublisherJob();
+ return {kind:'template270-native-original-kernel-lock-accepted',formalHostTouched:false,publicationAuthority:false,publisherJob};
 }
 if(process.argv[1]&&pathToFileURL(path.resolve(process.argv[1])).href===import.meta.url)console.log(JSON.stringify(await acceptTemplate270NativeLocks()));
