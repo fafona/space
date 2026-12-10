@@ -2,7 +2,7 @@
 // Review-only: does not rerun workflows, create an artifact or authorize a release.
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import * as fs from 'node:fs';
+import fs from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {isDeepStrictEqual} from 'node:util';
@@ -60,12 +60,26 @@ function writeNewFile(file,bytes){
  need(fs.readFileSync(file).equals(bytes),'readback');
 }
 
+function syncDirectory(directory){
+ let fd;
+ try{
+  fd=fs.openSync(directory,fs.constants.O_RDONLY|fs.constants.O_DIRECTORY|fs.constants.O_NOFOLLOW);
+  need(fs.fstatSync(fd).isDirectory(),'directory_type');
+  fs.fsyncSync(fd);
+ }catch{need(false,'directory_sync');}
+ finally{if(fd!==undefined)fs.closeSync(fd);}
+}
+
 export function exportRehearsalEvidence({runId,attempt,revision,root},{get,getZip}){
  need(integer(runId)&&integer(attempt)&&sha(revision)&&typeof root==='string'&&path.isAbsolute(root),'input');
  // The operator chooses an existing local directory, never a link or a UNC share.
  need(!/^\\\\/.test(root)&&fs.lstatSync(root).isDirectory(),'destination');
  const destination=fs.realpathSync(root);
  need(!/^\\\\/.test(destination),'destination');
+ // File fsync alone does not preserve a newly created directory entry after
+ // a crash. Refuse an unsupported filesystem before fetching or writing data.
+ syncDirectory(destination);
+ syncDirectory(path.dirname(destination));
  const first=fromGitHub({runId,attempt,revision},get);
  const directory=path.join(destination,`faolla-release-r${runId}-a${attempt}-artifact-${first.artifactId}`);
  need(!fs.existsSync(directory),'target_exists');
@@ -77,17 +91,22 @@ export function exportRehearsalEvidence({runId,attempt,revision,root},{get,getZi
  // Only publish the local completion marker after the original ZIP is on disk
  // and its exact bytes read back. A partial directory is retained on failure.
  fs.mkdirSync(directory,{mode:0o700});
+ syncDirectory(destination);
  const zip=path.join(directory,'original.zip'),marker=path.join(directory,'verified.json');
  writeNewFile(zip,bytes);
+ syncDirectory(directory);
  need(isDeepStrictEqual(first,fromGitHub({runId,attempt,revision},get)),'source_changed');
  const report={kind:'faolla-synthetic-rehearsal-evidence-export-v1',repository:repo,...first,
   currentAttemptVerifiedAfterArchiveReadback:true,originalArchiveVerified:true,innerArchiveContentsVerified:false,
   productionEligibilityVerified:false,publicationAuthority:false};
  const staging=path.join(directory,'verified.pending');
  writeNewFile(staging,Buffer.from(JSON.stringify(report,null,2)+'\n'));
+ syncDirectory(directory);
  // Publish only the already durable marker, atomically and without replacing a path.
  fs.linkSync(staging,marker);
+ syncDirectory(directory);
  fs.unlinkSync(staging);
+ syncDirectory(directory);
  return Object.freeze({...report,directory});
 }
 
