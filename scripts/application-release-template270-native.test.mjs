@@ -27,7 +27,7 @@ test('narrow terminal classification preserves each original artifact and refuse
  const good=observation();assert.equal(assertTemplate270NativeObservation(good),true);assert.equal(assertTemplate270NativeReceipt(receipt(good),good),true);
  for(const mutate of [v=>v.target=revision,v=>v.scope='universal-non-use',v=>v.buildAbsent=false,v=>v.prebuildFailure=false,v=>v.managedReferencesAbsent=false,
   v=>v.window.active=P.target,v=>v.window.phase='rolled-back',v=>v.owner.target=revision,v=>v.owner.buildId='different',v=>v.bootId='',v=>v.sockets=[],
-  v=>v.sockets[0].pid=200,v=>v.sockets[0].birth='43',v=>v.sockets.push({...v.sockets[0]}),v=>delete v.artifacts[Object.keys(FILES)[0]],v=>v.artifacts.extra={sha256:h,identity:'1:2:3:4:5:6:7:8'}]){
+  v=>v.sockets[0].pid=200,v=>v.sockets[0].birth='43',v=>{v.owner.birth='0';v.sockets[0].birth='0';},v=>v.sockets.push({...v.sockets[0]}),v=>delete v.artifacts[Object.keys(FILES)[0]],v=>v.artifacts.extra={sha256:h,identity:'1:2:3:4:5:6:7:8'}]){
   const bad=structuredClone(good);mutate(bad);assert.throws(()=>assertTemplate270NativeObservation(bad));
  }
  for(const file of Object.keys(FILES)){
@@ -161,10 +161,48 @@ test('fresh kernel socket tables bind exact birth, namespace and still-open sock
   assert.throws(()=>sampleTemplate270Processes(f.io),/socket_fd_changed|socket_owner_replaced/);
  }
 });
+test('zero start ticks retain early userspace and kernel threads and sample their namespace',()=>{
+ const f=procFixture();f.rows.set(1,{...f.rows.get(200),birth:'0'});
+ f.rows.set(2,{...f.rows.get(200),birth:'0',cwd:'/',exe:undefined,cmdline:'',maps:'',environ:''});
+ const observed=new Set();f.setHook((action,file)=>observed.add(action+':'+file));
+ const result=sampleTemplate270Processes(f.io);
+ assert.deepEqual(result.processes.map(p=>[p.pid,p.birth]),[[1,'0'],[2,'0'],[100,'42'],[200,'43']]);
+ assert.equal(result.processes[1].cwd,'/');assert.equal(result.processes[1].exe,null);
+ assert.deepEqual(result.sockets,[{family:'tcp',netns:'123',inode:'777',pid:100,birth:'42',port:3108}]);
+ for(const pid of [1,2])for(const entry of ['read:cmdline','read:maps','read:environ','link:cwd','link:exe','list:fd','link:ns/net']){
+  const [action,leaf]=entry.split(':');assert.ok(observed.has(action+':/proc/'+pid+'/'+leaf),pid+' '+leaf);
+ }
+ for(const family of ['tcp','tcp6'])assert.ok(observed.has('read:/proc/1/net/'+family));
+});
+
+test('zero start ticks never exempt kernel-shaped references or unreadable namespaces',()=>{
+ for(const leaf of ['cwd','environ','fd','namespace','denied']){
+  const f=procFixture(),row=f.rows.get(200);Object.assign(row,{birth:'0',cwd:'/',exe:undefined,cmdline:'',maps:'',environ:''});
+  if(leaf==='fd')row.fds[4]=P.directory+'/file';
+  else if(leaf==='namespace')row.netns='0';
+  else if(leaf==='denied')f.setHook((action,file)=>{if(action==='link'&&file==='/proc/200/ns/net')throw Object.assign(Error('denied'),{code:'EACCES'});});
+  else row[leaf]=P.directory+'/file';
+  assert.throws(()=>sampleTemplate270Processes(f.io),/candidate_reference_present|network_namespace|denied/,leaf);
+ }
+});
+
+test('start ticks reject malformed unsigned values and detect changes from zero',()=>{
+ for(const value of ['-1','+0','00','01','','0x0','1.0']){
+  const f=procFixture();f.rows.get(200).birth=value;assert.throws(()=>sampleTemplate270Processes(f.io),/process_stat/,value);
+ }
+ for(const kind of ['process','owner','namespace']){
+  const f=procFixture(),pid=kind==='owner'?100:kind==='process'?200:1;
+  if(pid===1)f.rows.set(1,{...f.rows.get(200)});f.rows.get(pid).birth='0';
+  const trigger='/proc/'+pid+(kind==='process'?'/environ':'/net/tcp');
+  f.setHook((action,file)=>{if(action==='read'&&file===trigger)f.rows.get(pid).birth='1';});
+  assert.throws(()=>sampleTemplate270Processes(f.io),new RegExp(kind==='process'?'process_replaced':kind==='owner'?'socket_owner_replaced':'namespace_changed','u'),kind);
+ }
+});
+
 test('all executable/process reference surfaces are checked, including environment and mapped/open files',()=>{
- for(const leaf of ['cwd','exe','cmdline','maps','environ','fd']){
-  const f=procFixture();if(leaf==='fd')f.rows.get(200).fds[4]=P.directory+'/file';else f.rows.get(200)[leaf]=P.directory+'/file';
-  assert.throws(()=>sampleTemplate270Processes(f.io),/candidate_reference_present/,leaf);
+ for(const birth of ['43','0'])for(const leaf of ['cwd','exe','cmdline','maps','environ','fd']){
+  const f=procFixture();f.rows.get(200).birth=birth;if(leaf==='fd')f.rows.get(200).fds[4]=P.directory+'/file';else f.rows.get(200)[leaf]=P.directory+'/file';
+  assert.throws(()=>sampleTemplate270Processes(f.io),/candidate_reference_present/,birth+' '+leaf);
  }
  for(const target of [P.target,P.name,P.target.slice(0,12),P.directory])assert.throws(()=>assertNoTemplate270Reference(Buffer.from('prefix'+target)),/candidate_reference_present/);
 });

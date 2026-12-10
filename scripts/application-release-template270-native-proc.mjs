@@ -27,7 +27,8 @@ export function assertTemplate270ProcessEnvironment(bytes,process,validate){
 }
 function birth(io,base){
  const raw=io.readFileSync(base+'/stat','utf8'),end=raw.lastIndexOf(')'),fields=raw.slice(end+2).trim().split(/\s+/u);
- need(end>0&&fields.length>=20&&/^[1-9][0-9]*$/u.test(fields[19]),'process_stat');
+ // Field 22 is unsigned clock ticks since boot; early tasks can start at zero.
+ need(end>0&&fields.length>=20&&/^(?:0|[1-9][0-9]*)$/u.test(fields[19]),'process_stat');
  return {birth:fields[19],state:fields[0]};
 }
 const gone=e=>['ENOENT','ESRCH'].includes(e?.code);
