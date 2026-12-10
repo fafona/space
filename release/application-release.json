@@ -327,7 +327,16 @@
       "before": null,
       "after": [
         "100644",
-        "99f01ab2ef7cd0ea818bceb06e3f6ad62cb13d37"
+        "908cd51488a531b4ede38e10aa0788532cf96a56"
+      ]
+    },
+    {
+      "file": "scripts/application-release-template270-native-job-kernel.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "5897c645080fd98516aaffa24a895147fea7be7b"
       ]
     },
     {
@@ -336,7 +345,7 @@
       "before": null,
       "after": [
         "100644",
-        "87038b6f3d15e671e254b18ef8b14d087624eb4b"
+        "11774c005ea3b5bb793d5f2aa11afed3196efd6d"
       ]
     },
     {
@@ -399,7 +408,7 @@
       "before": null,
       "after": [
         "100644",
-        "942bf79504094f56ccaaa973f298f285a2119fbb"
+        "8f12b377cefbb32b3f80d4be86cfd09986782db8"
       ]
     },
     {
