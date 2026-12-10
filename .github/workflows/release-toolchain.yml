@@ -43,6 +43,15 @@ jobs:
         run: node --test scripts/release-toolchain-*.test.mjs scripts/ci-package-install.test.mjs scripts/booking-ci-continuation-tool.test.mjs scripts/booking-ready-*.test.mjs scripts/booking-handoff-activation.test.mjs scripts/booking-handoff-rule-repair.test.mjs scripts/booking-publication-database.test.mjs scripts/booking-handoff-execution.test.mjs scripts/booking-handoff-host.test.mjs scripts/booking-handoff-native-acceptance.test.mjs scripts/booking-handoff-retention.test.mjs scripts/booking-handoff-active-retention.test.mjs scripts/booking-atomic-worker.test.mjs scripts/application-release-*.test.mjs
       - name: Reserved Ordinary Application Slot Policy
         run: node --test scripts/ordinary-release-slot-*.test.mjs scripts/online-release-retention-policy.test.mjs scripts/online-release-retention-writer.test.mjs scripts/prepare-online-release-tool.test.mjs
+      - name: Template270 Native Kernel Locks And Durable Sidecar
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(/usr/bin/node --version)" = v20.20.1
+          node --test scripts/application-release-template270-native.test.mjs
+          sudo env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
+            FAOLLA_TEMPLATE270_NATIVE_CI=1 /usr/bin/node \
+            "$GITHUB_WORKSPACE/scripts/application-release-template270-native-kernel.mjs"
       - name: Install Disposable Runner Nginx
         run: bash .github/scripts/install-ci-packages.sh nginx
       - name: Build Complete Tool Bundle From Exact Commit

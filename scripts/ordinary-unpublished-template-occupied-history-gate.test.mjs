@@ -30,7 +30,7 @@ test('the formal and review readers both reject a copied or isolated record with
  const formalText=readFileSync(new URL('./ordinary-unpublished-template-occupied-history-gate.mjs',import.meta.url),'utf8');
  const formalOnly=formalText.slice(formalText.indexOf('export function readTemplate270LockedClosureReceipt'),
   formalText.indexOf('export function verifyTemplate270V2HistoryProofForReview'));
- assert.match(formalOnly,/const result=readTemplate270ClosureReceipt\(\)/);
+ assert.match(formalOnly,/template270NativeReceiptPresent\(\)\?readTemplate270NativeClosure\(token,stateText\):readTemplate270ClosureReceipt\(\)/);
  assert.doesNotMatch(formalOnly,/verifyTemplate270V2HistoryProof|process\.env|productionEligible/);
 });
 test('only exact V2 tool paths are omitted from the application source identity',()=>{

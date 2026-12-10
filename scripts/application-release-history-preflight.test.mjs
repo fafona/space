@@ -55,9 +55,9 @@ test('new ordinary publication runs history admission with its original lock aft
 });
 
 test('preflight reports exactly the two known numeric Template270 refusal codes without exposing unknown output', () => {
-  for (const code of ['template270_closure_production_binding_missing','template270_closure_production_reader_not_qualified','online_tool_release_pending'])
+  for (const code of ['template270_closure_production_binding_missing','template270_closure_production_reader_not_qualified','online_tool_release_pending','template270_native_socket_fd_changed','template270_native_original_artifact_changed'])
     assert.equal(applicationHistoryPreflightRefusalCode(code),code);
-  for (const code of ['template270_closure_secret_123','template270_closure_production_binding_missing\n','private/path','online_tool_release_pending\n',null,{}])
+  for (const code of ['template270_closure_secret_123','template270_closure_production_binding_missing\n','template270_native_secret_123','template270_native_/private/path','template270_native_secret=value','template270_native_changed\n','template270_native_'+ 'a'.repeat(101),'private/path','online_tool_release_pending\n',null,{}])
     assert.equal(applicationHistoryPreflightRefusalCode(code),'application_history_unconfirmed');
 });
 
