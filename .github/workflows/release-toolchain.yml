@@ -259,9 +259,10 @@ jobs:
           fi
       - name: Preserve Synthetic Reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: release-toolchain-ingress-evidence
+          name: ${{ github.run_attempt == '1' && 'release-toolchain-ingress-evidence' || format('release-toolchain-ingress-evidence-r{0}-a{1}', github.run_id, github.run_attempt) }}
+          overwrite: false
           path: |
             /tmp/faolla-release-toolchain-lab-*/**/*.json
             ${{ runner.temp }}/release-toolchain-native-evidence.tar

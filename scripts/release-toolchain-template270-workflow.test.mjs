@@ -17,7 +17,11 @@ test('only the existing protected-main push job produces and registers a source-
  assert.equal([...workflow.matchAll(/^  ([a-z][a-z0-9_]*):\n    name:/gm)].map(m=>m[1]).join(','),'toolchain');
  assert.match(unchanged,/\n    name: Packaged Tools And Real Ingress Boundary\n/);
  assert.match(unchanged,/permissions:\n  contents: read\n\njobs:/);
- assert.match(unchanged,/name: Preserve Synthetic Reports\n        if: always\(\)[\s\S]+name: release-toolchain-ingress-evidence/);
+ const synthetic=unchanged.slice(unchanged.indexOf('      - name: Preserve Synthetic Reports\n'));
+ assert.match(synthetic,/name: Preserve Synthetic Reports\n        if: always\(\)/);
+ assert.ok(synthetic.includes("name: ${{ github.run_attempt == '1' && 'release-toolchain-ingress-evidence' || format('release-toolchain-ingress-evidence-r{0}-a{1}', github.run_id, github.run_attempt) }}"));
+ assert.match(synthetic,/overwrite: false/);
+ assert.doesNotMatch(synthetic,/overwrite: true|continue-on-error/);
  assert.match(tail,/\$\{\{ success\(\) && github\.event_name == 'push' && github\.repository == 'fafona\/space' &&\n +github\.ref == 'refs\/heads\/main' && github\.ref_protected \}\}/);
  assert.equal([...tail.matchAll(/^        if: \$\{\{ success\(\) && steps\.template270_pack\.outcome == 'success' \}\}$/gm)].length,3);
  assert.match(tail,/name: Read Back Template270 Standalone Source\n        if: >-\n          \$\{\{ success\(\) && steps\.template270_pack\.outcome == 'success' &&\n +steps\.template270_upload\.outputs\.artifact-id != '' && steps\.template270_upload\.outputs\.artifact-digest != '' \}\}/);

@@ -11,7 +11,7 @@
 
 ## CI 制品与登记
 
-- 逻辑包名 `template270-standalone-source-v1`。GitHub 保存名为 `template270-standalone-source-v1-r<run-id>-a<attempt>`，登记另存为 `template270-standalone-source-registration-v1-r<run-id>-a<attempt>`。旧尝试可追溯，不被重跑覆盖；同一次尝试若重名会失败，不替换已有记录。原演练报告上传不变；若 GitHub 重跑保留同名旧演练报告，已有上传步骤仍可能拒绝，新的打包步骤不会绕过这项失败。
+- 逻辑包名 `template270-standalone-source-v1`。GitHub 保存名为 `template270-standalone-source-v1-r<run-id>-a<attempt>`，登记另存为 `template270-standalone-source-registration-v1-r<run-id>-a<attempt>`。旧尝试可追溯，不被重跑覆盖；同一次尝试若重名会失败，不替换已有记录。演练报告首次运行保留旧名 `release-toolchain-ingress-evidence`；重跑用 `release-toolchain-ingress-evidence-r<run-id>-a<attempt>` 另存，预约工作进程的校验只读取已审查运行和尝试对应的制品，不能用首次报告代替重跑证据。此调整不改变原验收、签发或发布门禁。
 - 源码包的 ZIP 只包含 `bundle.json`。GitHub 返回 ZIP 的 SHA-256 和制品 ID；任务按该 ID 从本次工作流下载，检查解出的唯一文件与原始 Git 文件生成的规范化字节完全相同，记录该原始 JSON 的 SHA-256（不是 ZIP 的值）。登记 ZIP 只包含 `registration.json`，绑定仓库、提交、树、run ID、attempt、源码包制品 ID 和两种摘要。若上传后复核、登记或后续任务失败，已上传的裸包不具备正式来源证据。
 - 独立审查应在运行结束后，从 GitHub 只读取得确切尝试、该尝试的工具链任务及登记步骤、两个制品的身份和归档摘要；核对运行完成且成功、下载的原始 ZIP 摘要匹配，解包时只接受一个预期的普通文件并复核其 SHA-256。制品元数据不能单独证明重跑次数，必须核对同一尝试的任务证据。登记自身、去敏观察记录和两份制品的摘要都属于待批准证据；没有带外独立批准，不能把它们绑定到正式入口。工作流不会设置生产 pin、发布权限或收尾授权。
 
