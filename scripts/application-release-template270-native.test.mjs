@@ -4,13 +4,15 @@ import * as fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
-import {spawn} from 'node:child_process';
+import {spawn,spawnSync} from 'node:child_process';
 import {TEMPLATE270_NATIVE as P,TEMPLATE270_NATIVE_FILES as FILES,nativeDigest,assertTemplate270NativeObservation,assertTemplate270NativeReceipt,template270NativeStable} from './application-release-template270-native-policy.mjs';
 import {assertNoTemplate270Reference,sampleTemplate270Processes,assertTemplate270ProcessEnvironment} from './application-release-template270-native-proc.mjs';
 import {hashTemplate270File,template270ReceiptStorage} from './application-release-template270-native-files.mjs';
 import {readTemplate270NativeClosure} from './application-release-template270-native.mjs';
 import {TEMPLATE270_PRODUCTION_BINDING} from './ordinary-unpublished-template-closure-policy.mjs';
 import {toolOnlySourcePath} from './release-toolchain-source.mjs';
+import {captureProcessFact} from './application-release-template270-native-process.mjs';
+import {assertSameNodeProcess} from './release-toolchain-process-identity.mjs';
 const h='a'.repeat(64),revision='a'.repeat(40);
 function observation(){return {kind:P.kind,target:P.target,baseline:P.baseline,bootId:'12345678-1234-1234-1234-123456789abc',
  artifacts:Object.fromEntries(Object.entries(FILES).map(([file,sha256])=>[file,{sha256,identity:'1:2:33152:0:1:4:5:6'}])),
@@ -42,7 +44,32 @@ test('receipt permits a freshly independently validated retained window, never c
 test('native read cannot accept caller-supplied lock or facts, and leaves V1 unqualified',()=>{
  assert.equal(TEMPLATE270_PRODUCTION_BINDING,null);
  assert.throws(()=>readTemplate270NativeClosure({},new Proxy({}, {get(){assert.fail('untrusted state read');}})),/history_lock_required/);
- for(const suffix of ['', '-policy','-proc','-files'])assert.equal(toolOnlySourcePath('scripts/application-release-template270-native'+suffix+'.mjs'),true);
+ for(const suffix of ['', '-policy','-proc','-files','-pm2','-process'])assert.equal(toolOnlySourcePath('scripts/application-release-template270-native'+suffix+'.mjs'),true);
+});
+test('native read-only adapters preserve the exact existing collector and process witness implementations',()=>{
+ const read=name=>fs.readFileSync(new URL('./'+name,import.meta.url),'utf8');
+ const pm2=read('release-toolchain-pm2-observation.mjs'),native=read('application-release-template270-native-pm2.mjs');
+ assert.equal(native.slice(native.indexOf('const same='),native.indexOf('export const collectFormalBookingPm2Registry')),
+  pm2.slice(pm2.indexOf('const same='),pm2.indexOf('const rawEnvironment=')));
+ const formal=/export const collectFormalBookingPm2Registry=[^\n]+/u;assert.equal(native.match(formal)?.[0],pm2.match(formal)?.[0]);
+ assert.doesNotMatch(native,/booking-handoff-legacy|bookingLegacyRpcExpected|collectActiveBookingLegacyHost|collectOwnedCiPm2Registry/u);
+ const old=read('check-production-runtime-supervision.mjs'),process=read('application-release-template270-native-process.mjs');
+ assert.equal(process.slice(process.indexOf('function statIdentity('),process.indexOf('function parseProcStat(')).trim(),
+  old.slice(old.indexOf('function statIdentity('),old.indexOf('function linkIdentity(')).trim());
+ assert.equal(process.slice(process.indexOf('function parseProcStat(')).trim(),old.slice(old.indexOf('function parseProcStat('),old.indexOf('function captureProcessChain(')).trim());
+ assert.doesNotMatch(process,/process\.argv|await main|spawn|from ['"]\./u);
+});
+test('shared booking and native entries initialize in fresh node-e processes without CLI side effects or cycles',()=>{
+ for(const name of ['booking-publication-database','booking-formal-backup','booking-handoff-pending','application-release-template270-native',
+  'application-release-template270-native-pm2','application-release-template270-native-process']){
+  const uri=new URL('./'+name+'.mjs',import.meta.url).href;
+  const result=spawnSync(process.execPath,['--input-type=module','--eval','await import('+JSON.stringify(uri)+')'],{encoding:'utf8',timeout:15000,maxBuffer:262144,windowsHide:true});
+  assert.equal(result.error,undefined,name);assert.equal(result.status,0,name+': '+result.stderr);assert.equal(result.stdout,'',name);assert.equal(result.stderr,'',name);
+ }
+});
+test('builtin-only witness equals the original on a real Linux process',{skip:process.platform!=='linux'},async()=>{
+ const original=await import('./check-production-runtime-supervision.mjs');
+ assertSameNodeProcess(captureProcessFact(process.pid),original.captureProcessFact(process.pid));
 });
 const missing=()=>Object.assign(Error('missing'),{code:'ENOENT'});
 function procFixture(){

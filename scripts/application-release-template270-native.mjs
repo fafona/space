@@ -14,14 +14,14 @@ import {readTemplate270NativeHistoryContext,withTemplate270OrdinaryHistoryWindow
 import {assertOnlineToolOwnedPath,withOnlineToolPreparationLocks,createOnlineReleaseToolPlan,verifyOrdinaryHistoryBootstrap} from './prepare-online-release-tool.mjs';
 import {inspectPinnedExecutionSource,parseSourceTree,sourceGit,collectRemoteReleaseReview,assertReviewFresh} from './release-toolchain-source.mjs';
 import {captureApplicationHistoryObservation} from './application-release-history-observation.mjs';
-import {collectFormalBookingPm2Registry} from './release-toolchain-pm2-observation.mjs';
+import {collectFormalBookingPm2Registry} from './application-release-template270-native-pm2.mjs';
 import {normalizeResurrectedRetirementProcess as normalizeProcess} from './release-toolchain-process-observation.mjs';
 import {inspectOnlineRetentionWindow,retentionHash} from './online-release-retention-policy.mjs';
 import {assertOnlineRetentionPersistedProcesses} from './online-release-retention-writer.mjs';
 import {latestBookingVerifierCertificate,REBOOT_WORKER_NAME} from './release-toolchain-host-reboot-contract.mjs';
 import {assertBookingAtomicWorkerGate,assertBookingAtomicWorkerEnvironment} from './booking-atomic-worker.mjs';
 import {assertBookingWorkerExecutionRevision} from './release-toolchain-worker-release-contract.mjs';
-import {captureProcessFact} from './check-production-runtime-supervision.mjs';
+import {captureProcessFact} from './application-release-template270-native-process.mjs';
 import {assertSameNodeProcess} from './release-toolchain-process-identity.mjs';
 import {bookingHostRun} from './booking-handoff-host-io.mjs';
 import {WEB_RELEASE_PROXY,WEB_RELEASE_FILES} from './web-presentation-release-policy.mjs';
@@ -216,7 +216,7 @@ function verifyIssuerProtected(receipt,current){
  // JSON producer. Later ordinary source may differ and is independently checked.
  const issuer=receipt.observation.sourceRevision;
  need(inspectPinnedExecutionSource({revision:issuer,directory:'/var/lib/faolla-online-code/'+issuer}).inventorySha256===receipt.observation.sourceInventorySha256,'issuer_source');
- for(const name of ['policy','proc','files',null]){
+ for(const name of ['policy','proc','files','pm2','process',null]){
   const file='scripts/application-release-template270-native'+(name?'-'+name:'')+'.mjs';
   need(sourceGit(APP,['show',issuer+':'+file]).equals(readOwned(SOURCE+'/'+file,false).bytes),'issuer_semantics');
  }
