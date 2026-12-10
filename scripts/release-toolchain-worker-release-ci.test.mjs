@@ -21,7 +21,7 @@ function artifact(run,id,name){return {id,name,expired:false,size_in_bytes:100,d
  workflow_run:{id:run.runId,head_sha:revision}};}
 const list=(...artifacts)=>({total_count:artifacts.length,artifacts});
 
-test('preserves the first artifact and selects on the exact GitHub run and attempt',()=>{
+test('selects the retained first artifact or a rerun artifact by exact GitHub run and attempt',()=>{
  const initial={headSha:revision,workflow,runId:81,attempt:1},retry={...initial,attempt:2},again={...initial,attempt:3};
  const a=artifact(initial,1,oldReport),b=artifact(initial,2,oldReport+'-r81-a2'),c=artifact(initial,3,oldReport+'-r81-a3');
  const listing=list(a,b,c);
