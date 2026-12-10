@@ -47,7 +47,7 @@ function parse(bytes,max){
 
 function localSourceGit(directory,args){
  const disabled=process.platform==='win32'?'NUL':'/dev/null';
- const env={Path:process.env.Path,SystemRoot:process.env.SystemRoot,LANG:'C',LC_ALL:'C',
+ const env={PATH:process.env.PATH,SystemRoot:process.env.SystemRoot,LANG:'C',LC_ALL:'C',
   GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:disabled,GIT_NO_REPLACE_OBJECTS:'1',
   GIT_NO_LAZY_FETCH:'1',GIT_ALLOW_PROTOCOL:'',GIT_OPTIONAL_LOCKS:'0',GIT_TERMINAL_PROMPT:'0'};
  const p=spawnSync('git',['--no-replace-objects','-c','core.hooksPath='+disabled,
