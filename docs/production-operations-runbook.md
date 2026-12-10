@@ -264,16 +264,37 @@ destination can consume the remaining production disk.
 
 ## Deployment process safety
 
-Production deployment is serialized with an exclusive host lock. Dependency
+For current website code updates, follow the
+[ordinary application release guide](ordinary-application-release.md).
+Review the exact baseline-to-candidate manifest, verify both PR and formal-main
+CI, install the reviewed source, and pass the locked history, baseline, and
+resource checks before staging or switching traffic. The server-side
+publication task performs the build, smoke checks, switch, and finalization.
+Completion requires `applicationCompletion`, the publication receipt, and an
+independent `application-release-audit.mjs` check. A successful CI run or task
+submission alone does not publish the website.
+
+After interruption, inspect the existing task and its evidence and follow the
+guide's owned recovery path. Do not retry the whole publication merely because
+the SSH connection ended or a timeout elapsed.
+
+### Legacy account-cutover deployment
+
+The following limits apply to `scripts/deploy.production.sh`, used by the
+restricted `Deploy Production` workflow after `Ordinary Account Cutover
+Readiness`. They do not describe the ordinary application release task.
+
+This deployment is serialized with an exclusive host lock. Dependency
 installation and application build are each bounded to 30 minutes and receive
 a forced termination after the grace period. Incomplete `.building`
 directories older than 45 minutes are removed on the next deployment only when
 no process has a working directory inside them. The GitHub deploy job is also
-bounded to 70 minutes.
+bounded to 120 minutes.
 
 Do not bypass the deployment script or remove either the current release or
-the newest rollback release manually. If a deployment connection is
-interrupted, allow the host-side timeout to finish before retrying.
+the newest rollback release manually. After an interruption, independently
+check the operation state and use the applicable reviewed recovery procedure
+before considering another deployment.
 
 The deployment also configures bounded log retention:
 
