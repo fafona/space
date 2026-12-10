@@ -9,6 +9,7 @@ on:
     branches: [main, master]
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
@@ -42,6 +43,15 @@ jobs:
         run: node --test scripts/release-toolchain-*.test.mjs scripts/ci-package-install.test.mjs scripts/booking-ci-continuation-tool.test.mjs scripts/booking-ready-*.test.mjs scripts/booking-handoff-activation.test.mjs scripts/booking-handoff-rule-repair.test.mjs scripts/booking-publication-database.test.mjs scripts/booking-handoff-execution.test.mjs scripts/booking-handoff-host.test.mjs scripts/booking-handoff-native-acceptance.test.mjs scripts/booking-handoff-retention.test.mjs scripts/booking-handoff-active-retention.test.mjs scripts/booking-atomic-worker.test.mjs scripts/application-release-*.test.mjs
       - name: Reserved Ordinary Application Slot Policy
         run: node --test scripts/ordinary-release-slot-*.test.mjs scripts/online-release-retention-policy.test.mjs scripts/online-release-retention-writer.test.mjs scripts/prepare-online-release-tool.test.mjs
+      - name: Template270 Native Kernel Locks And Durable Sidecar
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(/usr/bin/node --version)" = v20.20.1
+          node --test scripts/application-release-template270-native.test.mjs
+          sudo env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
+            FAOLLA_TEMPLATE270_NATIVE_CI=1 /usr/bin/node \
+            "$GITHUB_WORKSPACE/scripts/application-release-template270-native-kernel.mjs"
       - name: Install Disposable Runner Nginx
         run: bash .github/scripts/install-ci-packages.sh nginx
       - name: Build Complete Tool Bundle From Exact Commit
@@ -241,9 +251,10 @@ jobs:
           fi
       - name: Preserve Synthetic Reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: release-toolchain-ingress-evidence
+          name: ${{ github.run_attempt == '1' && 'release-toolchain-ingress-evidence' || format('release-toolchain-ingress-evidence-r{0}-a{1}', github.run_id, github.run_attempt) }}
+          overwrite: false
           path: |
             /tmp/faolla-release-toolchain-lab-*/**/*.json
             ${{ runner.temp }}/release-toolchain-native-evidence.tar
@@ -276,12 +287,24 @@ jobs:
           if-no-files-found: error
           overwrite: false
           retention-days: 7
+      - name: Wait For Template270 Standalone Source Visibility
+        if: ${{ success() && steps.template270_pack.outcome == 'success' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ARTIFACT_KIND: template270-standalone-source
+          SAVED_ARTIFACT_ID: ${{ steps.template270_upload.outputs.artifact-id }}
+          SAVED_ARTIFACT_DIGEST: ${{ steps.template270_upload.outputs.artifact-digest }}
+          ARTIFACT_HEAD_SHA: ${{ github.sha }}
+        run: node scripts/release-toolchain-artifact-readback.mjs
       - name: Read Back Template270 Standalone Source
         if: >-
           ${{ success() && steps.template270_pack.outcome == 'success' &&
               steps.template270_upload.outputs.artifact-id != '' && steps.template270_upload.outputs.artifact-digest != '' }}
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ github.run_id }}
           artifact-ids: ${{ steps.template270_upload.outputs.artifact-id }}
           path: ${{ steps.template270_pack.outputs.download_directory }}
           merge-multiple: true
@@ -319,6 +342,15 @@ jobs:
           if-no-files-found: error
           overwrite: false
           retention-days: 7
+      - name: Wait For Template270 V2 Review Source Visibility
+        if: ${{ success() && steps.template270_v2_pack.outcome == 'success' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ARTIFACT_KIND: template270-occupied-v2-source
+          SAVED_ARTIFACT_ID: ${{ steps.template270_v2_upload.outputs.artifact-id }}
+          SAVED_ARTIFACT_DIGEST: ${{ steps.template270_v2_upload.outputs.artifact-digest }}
+          ARTIFACT_HEAD_SHA: ${{ github.sha }}
+        run: node scripts/release-toolchain-artifact-readback.mjs
       - name: Read Back Template270 V2 Review Source
         id: template270_v2_readback
         if: >-
@@ -326,6 +358,9 @@ jobs:
               steps.template270_v2_upload.outputs.artifact-id != '' && steps.template270_v2_upload.outputs.artifact-digest != '' }}
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ github.run_id }}
           artifact-ids: ${{ steps.template270_v2_upload.outputs.artifact-id }}
           path: ${{ steps.template270_v2_pack.outputs.download_directory }}
           merge-multiple: true

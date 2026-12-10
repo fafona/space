@@ -4,6 +4,7 @@ import {TEMPLATE270_TARGET,TEMPLATE270_STATE_SHA256,template270Hash} from './ord
 import {OCCUPIED_OWNER,assertTemplate270OccupiedReview} from './ordinary-unpublished-template-occupied-closure-review.mjs';
 import {readOrdinaryPreparationHistoryWindow} from './prepare-online-release-tool.mjs';
 import {readOrdinaryStageHistoryWindow} from './online-release-retention-writer.mjs';
+import {template270NativeReceiptPresent,readTemplate270NativeClosure} from './application-release-template270-native.mjs';
 
 const hex=(text,n)=>typeof text==='string'&&text.length===n&&!/[^a-f0-9]/u.test(text);
 const need=(ok,code)=>{if(!ok)throw Error('template270_closure_'+code);};
@@ -38,12 +39,19 @@ function locked(token,stateText){
  return context;
 }
 
-// This is the formal-call seam, currently V1 only. No path, test flag, local
-// proof, alternate reader, or externally supplied root can activate V2 here.
-// V1 still enforces the empty-port rule; its independent trust state is unchanged.
+// Resolves only the original lock managers' live private capability. This is
+// not a constructor and cannot turn a caller's projection into authority.
+export function readTemplate270NativeHistoryContext(token,stateText){
+ const context=locked(token,stateText);
+ return Object.freeze({...context});
+}
+
+// V1/V2 trust state stays unchanged. A separate exact managed prebuild-failure
+// receipt is admitted only after a fresh internally collected locked observation.
+// Malformed/incomplete native evidence never falls back to another reader.
 export function readTemplate270LockedClosureReceipt(token,stateText){
  const context=locked(token,stateText);
- const result=readTemplate270ClosureReceipt();
+ const result=template270NativeReceiptPresent()?readTemplate270NativeClosure(token,stateText):readTemplate270ClosureReceipt();
  context.recheck();
  return result;
 }

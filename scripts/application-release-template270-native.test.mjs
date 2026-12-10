@@ -1,0 +1,285 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {createHash} from 'node:crypto';
+import {spawn,spawnSync} from 'node:child_process';
+import {TEMPLATE270_NATIVE as P,TEMPLATE270_NATIVE_FILES as FILES,nativeDigest,assertTemplate270NativeObservation,assertTemplate270NativeReceipt,template270NativeStable} from './application-release-template270-native-policy.mjs';
+import {assertNoTemplate270Reference,sampleTemplate270Processes,assertTemplate270ProcessEnvironment} from './application-release-template270-native-proc.mjs';
+import {hashTemplate270File,hashTemplate270Dependencies,template270ReceiptStorage} from './application-release-template270-native-files.mjs';
+import {readTemplate270NativeClosure} from './application-release-template270-native.mjs';
+import {TEMPLATE270_PRODUCTION_BINDING} from './ordinary-unpublished-template-closure-policy.mjs';
+import {toolOnlySourcePath} from './release-toolchain-source.mjs';
+import {captureProcessFact} from './application-release-template270-native-process.mjs';
+import {assertSameNodeProcess} from './release-toolchain-process-identity.mjs';
+import {TEMPLATE270_PUBLISHER_PROPERTIES,template270PublisherJob,template270SystemdCgroup,assertTemplate270PublisherJob} from './application-release-template270-native-job.mjs';
+const h='a'.repeat(64),revision='a'.repeat(40);
+function observation(){return {kind:P.kind,target:P.target,baseline:P.baseline,bootId:'12345678-1234-1234-1234-123456789abc',
+ artifacts:Object.fromEntries(Object.entries(FILES).map(([file,sha256])=>[file,{sha256,identity:'1:2:33152:0:1:4:5:6'}])),
+ sourceRevision:revision,sourceInventorySha256:h,lockWindowSha256:h,sourceHead:P.target,prebuildFailure:true,buildAbsent:true,managedReferencesAbsent:true,scope:'exact-managed-preparation-only',
+ window:{active:'b'.repeat(40),rollback:'c'.repeat(40),head:h,activeState:h,rollbackState:h,processes:h,saved:h,worker:h,phase:'stable',maintenanceEnded:true},
+ owner:{target:P.owner,directory:P.ownerDirectory,name:P.ownerName,buildId:P.ownerBuild,stateSha256:P.ownerStateSha256,pid:100,birth:'42',identity:h,environment:h},
+ sockets:[{family:'tcp',netns:'123',inode:'777',pid:100,birth:'42',port:3108}],declarations:h,processesScanned:3};}
+function receipt(current){return {kind:P.kind,schemaVersion:1,target:P.target,claim:'abandoned-before-build-after-focused-test-failure',originalStatePreserved:true,publicationAuthorized:false,processControlPerformed:false,
+ observedAt:'2026-01-01T00:00:00.000Z',observation:structuredClone(current),observationSha256:nativeDigest(current)};}
+test('narrow terminal classification preserves each original artifact and refuses broader claims',()=>{
+ const good=observation();assert.equal(assertTemplate270NativeObservation(good),true);assert.equal(assertTemplate270NativeReceipt(receipt(good),good),true);
+ for(const mutate of [v=>v.target=revision,v=>v.scope='universal-non-use',v=>v.buildAbsent=false,v=>v.prebuildFailure=false,v=>v.managedReferencesAbsent=false,
+  v=>v.window.active=P.target,v=>v.window.phase='rolled-back',v=>v.owner.target=revision,v=>v.owner.buildId='different',v=>v.bootId='',v=>v.sockets=[],
+  v=>v.sockets[0].pid=200,v=>v.sockets[0].birth='43',v=>v.sockets.push({...v.sockets[0]}),v=>delete v.artifacts[Object.keys(FILES)[0]],v=>v.artifacts.extra={sha256:h,identity:'1:2:3:4:5:6:7:8'}]){
+  const bad=structuredClone(good);mutate(bad);assert.throws(()=>assertTemplate270NativeObservation(bad));
+ }
+ for(const file of Object.keys(FILES)){
+  const current=structuredClone(good);current.artifacts[file].identity='1:3:33152:0:1:4:5:6';assert.throws(()=>assertTemplate270NativeReceipt(receipt(good),current),/originals_changed/);
+  current.artifacts[file].sha256=h;assert.throws(()=>assertTemplate270NativeReceipt(receipt(good),current),/artifact_changed/);
+ }
+ for(const patch of [{publicationAuthorized:true},{processControlPerformed:true},{originalStatePreserved:false},{observedAt:'bad'},{observationSha256:'0'.repeat(64)}])assert.throws(()=>assertTemplate270NativeReceipt({...receipt(good),...patch},good));
+});
+test('receipt permits a freshly independently validated retained window, never changing originals',()=>{
+ const old=observation(),current=structuredClone(old);current.window.active='d'.repeat(40);current.window.head='e'.repeat(64);current.sourceRevision='f'.repeat(40);
+ assert.equal(assertTemplate270NativeReceipt(receipt(old),current),true);
+ const next=structuredClone(old);next.processesScanned++;next.lockWindowSha256='f'.repeat(64);assert.deepEqual(template270NativeStable(next),template270NativeStable(old));
+ next.owner.birth='43';next.sockets[0].birth='43';assert.notDeepEqual(template270NativeStable(next),template270NativeStable(old));
+});
+test('native read cannot accept caller-supplied lock or facts, and leaves V1 unqualified',()=>{
+ assert.equal(TEMPLATE270_PRODUCTION_BINDING,null);
+ assert.throws(()=>readTemplate270NativeClosure({},new Proxy({}, {get(){assert.fail('untrusted state read');}})),/history_lock_required/);
+ for(const suffix of ['', '-policy','-proc','-files','-pm2','-process','-job'])assert.equal(toolOnlySourcePath('scripts/application-release-template270-native'+suffix+'.mjs'),true);
+});
+function publisherFixture(){
+ const target='a'.repeat(40),baseline='b'.repeat(40),source='/var/lib/faolla-online-code/'+target,unit='faolla-application-publish-'+target+'.service',entry=source+'/scripts/application-release-publish.mjs';
+ const show=(action,pid)=>'{ path=/usr/bin/node ; argv[]=/usr/bin/node '+entry+' '+action+' '+target+' '+baseline+' ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid='+pid+' ; code=(null) ; status=0/0 }';
+ const fields=Object.fromEntries(TEMPLATE270_PUBLISHER_PROPERTIES.map(k=>[k,'']));Object.assign(fields,{Id:unit,LoadState:'loaded',Type:'oneshot',ActiveState:'activating',SubState:'start',Transient:'yes',
+  MainPID:'100',ControlPID:'0',ControlGroup:'/system.slice/'+unit,WorkingDirectory:source,Restart:'no',KillMode:'control-group',ExecStart:show('run',100),ExecStopPost:show('recover',0)});
+ const fact={uid:0,executable:'/usr/bin/node',cwd:source,startTicks:'42'};
+ return {context:{lane:'stage-application',target},baseline,source,jobs:'12 '+unit+' start running\n',fields,
+  caller:{...fact,pid:101,parentPid:100,commandLine:['/usr/bin/node',source+'/scripts/online-traffic-release.mjs','stage-application',target,baseline]},
+  parent:{...fact,pid:100,parentPid:1,commandLine:['/usr/bin/node',entry,'run',target,baseline]},
+  callerCgroup:'1:name=systemd:/system.slice/'+unit+'\n2:cpu,cpuacct:/other-controller-path\n',parentCgroup:'1:name=systemd:/system.slice/'+unit+'\n2:cpu,cpuacct:/different-controller-path\n'};
+}
+const jobInput=f=>({...f,unitText:Object.entries(f.fields).map(([k,v])=>k+'='+v).join('\n')+'\n'});
+test('only the exact running stage publisher job is admitted through its real ancestry, unit and systemd cgroup',()=>{
+ const f=publisherFixture();assert.equal(assertTemplate270PublisherJob(jobInput(f)).id,'12');
+ const v2=structuredClone(f);v2.callerCgroup=v2.parentCgroup='0::'+f.fields.ControlGroup+'\n';assert.equal(assertTemplate270PublisherJob(jobInput(v2)).unit,f.fields.Id);
+ assert.equal(template270PublisherJob('',{lane:'tool-preparation',target:f.context.target}),null);
+ for(const mutate of [v=>v.context.lane='tool-preparation',v=>v.jobs=v.jobs.replace('running','waiting'),v=>v.jobs=v.jobs.replace('start','stop'),v=>v.jobs+=v.jobs,
+  v=>v.jobs=v.jobs.replace(v.context.target,'c'.repeat(40)),v=>v.parent.pid=999,v=>v.parent.parentPid=2,v=>v.caller.parentPid=999,v=>v.caller.uid=1001,
+  v=>v.caller.commandLine[2]='finish-stage',v=>v.parent.commandLine[2]='recover',v=>v.parent.cwd='/tmp',v=>v.parent.executable='/other/node',v=>v.parent.startTicks='0',
+  v=>v.callerCgroup='1:name=systemd:/other\n',v=>v.parentCgroup+='0::'+v.fields.ControlGroup+'\n',
+  v=>v.fields.Type='simple',v=>v.fields.Transient='no',v=>v.fields.ActiveState='active',v=>v.fields.SubState='running',v=>v.fields.MainPID='999',v=>v.fields.ControlPID='100',
+  v=>v.fields.ExecStartPre='/bin/true',v=>v.fields.EnvironmentFiles='/tmp/env',v=>v.fields.User='root',v=>v.fields.ExecStart+=' '+v.fields.ExecStart,
+  v=>v.fields.ExecStart=v.fields.ExecStart.replace('ignore_errors=no','ignore_errors=yes'),v=>v.fields.ExecStart=v.fields.ExecStart.replace(' run ',' recover '),
+  v=>v.fields.ExecStopPost=v.fields.ExecStopPost.replace(' recover ',' run '),v=>delete v.fields.ExecStopPost]){
+  const bad=structuredClone(f);mutate(bad);assert.throws(()=>assertTemplate270PublisherJob(jobInput(bad)));
+ }
+ for(const text of ['','1:cpu:/system.slice/anything\n','1:name=systemd:/one\n2:name=systemd:/one\n','0::/one\n0::/one\n'])assert.throws(()=>template270SystemdCgroup(text));
+});
+test('systemd show may omit only the five empty structured arrays, preserving every required field and command',()=>{
+ const empty=['EnvironmentFiles','ExecStartPre','ExecStartPost','ExecStop','ExecReload'];
+ const omitted=publisherFixture();for(const key of empty)delete omitted.fields[key];
+ assert.equal(assertTemplate270PublisherJob(jobInput(omitted)).id,'12');
+ for(const key of TEMPLATE270_PUBLISHER_PROPERTIES){
+  const f=publisherFixture();delete f.fields[key];
+  if(empty.includes(key))assert.equal(assertTemplate270PublisherJob(jobInput(f)).id,'12',key);
+  else assert.throws(()=>assertTemplate270PublisherJob(jobInput(f)),{message:'template270_native_publisher_unit_fields'},key);
+ }
+ for(const key of empty){
+  const f=structuredClone(omitted);f.fields[key]='/private/unexpected';
+  assert.throws(()=>assertTemplate270PublisherJob(jobInput(f)),{message:'template270_native_publisher_unit'},key);
+ }
+ const unknown=structuredClone(omitted);unknown.fields.Unexpected='';
+ assert.throws(()=>assertTemplate270PublisherJob(jobInput(unknown)),{message:'template270_native_publisher_unit_fields'});
+ const duplicate=jobInput(omitted);duplicate.unitText+='Id='+omitted.fields.Id+'\n';
+ assert.throws(()=>assertTemplate270PublisherJob(duplicate),{message:'template270_native_publisher_unit'});
+ const reserved=jobInput(omitted);reserved.unitText+='__proto__=unexpected\n';
+ assert.throws(()=>assertTemplate270PublisherJob(reserved),{message:'template270_native_publisher_unit_fields'});
+});
+test('publisher identity failures use distinct fixed codes without reflecting observed values',()=>{
+ for(const [code,mutate]of [
+  ['publisher_job_context',v=>v.source='/private/context'],
+  ['publisher_caller_command',v=>v.caller.commandLine.push('SECRET=private')],
+  ['publisher_parent_command',v=>v.parent.commandLine.push('SECRET=private')],
+  ['publisher_unit_fields',v=>v.fields.Secret='private'],
+  ['publisher_command_fields',v=>v.fields.ExecStart=v.fields.ExecStart.replace('ignore_errors=no','secret=private')],
+  ['publisher_command_fields',v=>v.fields.ExecStart=v.fields.ExecStart.replace(' ; pid=',' ; __proto__=private ; pid=')],
+ ]){
+  const f=publisherFixture();mutate(f);assert.throws(()=>assertTemplate270PublisherJob(jobInput(f)),{message:'template270_native_'+code});
+ }
+});
+test('native read-only adapters preserve the exact existing collector and process witness implementations',()=>{
+ const read=name=>fs.readFileSync(new URL('./'+name,import.meta.url),'utf8');
+ const pm2=read('release-toolchain-pm2-observation.mjs'),native=read('application-release-template270-native-pm2.mjs');
+ assert.equal(native.slice(native.indexOf('const same='),native.indexOf('export const collectFormalBookingPm2Registry')),
+  pm2.slice(pm2.indexOf('const same='),pm2.indexOf('const rawEnvironment=')));
+ const formal=/export const collectFormalBookingPm2Registry=[^\n]+/u;assert.equal(native.match(formal)?.[0],pm2.match(formal)?.[0]);
+ assert.doesNotMatch(native,/booking-handoff-legacy|bookingLegacyRpcExpected|collectActiveBookingLegacyHost|collectOwnedCiPm2Registry/u);
+ const old=read('check-production-runtime-supervision.mjs'),process=read('application-release-template270-native-process.mjs');
+ assert.equal(process.slice(process.indexOf('function statIdentity('),process.indexOf('function parseProcStat(')).trim(),
+  old.slice(old.indexOf('function statIdentity('),old.indexOf('function linkIdentity(')).trim());
+ assert.equal(process.slice(process.indexOf('function parseProcStat(')).trim(),old.slice(old.indexOf('function parseProcStat('),old.indexOf('function captureProcessChain(')).trim());
+ assert.doesNotMatch(process,/process\.argv|await main|spawn|from ['"]\./u);
+});
+test('shared booking and native entries initialize in fresh node-e processes without CLI side effects or cycles',()=>{
+ for(const name of ['booking-publication-database','booking-formal-backup','booking-handoff-pending','application-release-template270-native',
+  'application-release-template270-native-pm2','application-release-template270-native-process']){
+  const uri=new URL('./'+name+'.mjs',import.meta.url).href;
+  const result=spawnSync(process.execPath,['--input-type=module','--eval','await import('+JSON.stringify(uri)+')'],{encoding:'utf8',timeout:15000,maxBuffer:262144,windowsHide:true});
+  assert.equal(result.error,undefined,name);assert.equal(result.status,0,name+': '+result.stderr);assert.equal(result.stdout,'',name);assert.equal(result.stderr,'',name);
+ }
+});
+test('builtin-only witness equals the original on a real Linux process',{skip:process.platform!=='linux'},async()=>{
+ const original=await import('./check-production-runtime-supervision.mjs');
+ const actual=captureProcessFact(process.pid),expected=original.captureProcessFact(process.pid);
+ // Unit runners can be non-root and use setup-node outside /usr/bin. Compare
+ // the observer's real facts without pretending this is a production owner.
+ const stable=fact=>{const fields=fact.processIdentity.split(':');assert.equal(fields.length,8);
+  return {...fact,processIdentity:[fields[0],fields[2],fields[5],fields[6],fields[7]]};};
+ assert.deepEqual(stable(actual),stable(expected));assert.equal(actual.uid,process.getuid());assert.equal(actual.executable,fs.realpathSync(process.execPath));
+ if(actual.uid!==0||actual.executable!=='/usr/bin/node')assert.throws(()=>assertSameNodeProcess(actual,expected),/owned_resource_changed/);
+ else assertSameNodeProcess(actual,expected);
+});
+const missing=()=>Object.assign(Error('missing'),{code:'ENOENT'});
+function procFixture(){
+ const rows=new Map([[100,{birth:'42',state:'S',cwd:P.ownerDirectory,exe:'/usr/bin/node',cmdline:'node\0server\0',maps:'map /usr/bin/node\n',environ:'SAFE=1\0',fds:{3:'socket:[777]'},netns:'123'}],
+ [200,{birth:'43',state:'S',cwd:'/other',exe:'/usr/bin/node',cmdline:'node\0worker\0',maps:'map /usr/bin/node\n',environ:'SAFE=1\0',fds:{},netns:'123'}]]);
+ let hook=()=>{};const locate=file=>{const m=/^\/proc\/(\d+)(?:\/(.*))?$/u.exec(file);if(!m||!rows.has(Number(m[1])))throw missing();return [rows.get(Number(m[1])),m[2],Number(m[1])];};
+ const io={readdirSync(file){hook('list',file);if(file==='/proc')return [...rows.keys()].map(String);const [row,leaf]=locate(file);if(leaf==='fd')return Object.keys(row.fds);throw missing();},
+  lstatSync(file){hook('stat',file);const [row,leaf]=locate(file);if(leaf?.startsWith('fd/')&&!Object.hasOwn(row.fds,leaf.slice(3)))throw missing();return {};},
+  readlinkSync(file){hook('link',file);const [row,leaf]=locate(file);const result=leaf==='ns/net'?'net:['+row.netns+']':leaf?.startsWith('fd/')?row.fds[leaf.slice(3)]:row[leaf];if(result===undefined)throw missing();return result;},
+  readFileSync(file,encoding){hook('read',file);const [row,leaf,pid]=locate(file);let result;
+   if(leaf==='stat')result=pid+' (node) '+[row.state,...Array(18).fill('0'),row.birth].join(' ')+'\n';
+   else if(leaf==='net/tcp')result='header\n 0: 0100007F:0C24 00000000:0000 0A 0:0 00:0 0 0 0 777\n';
+   else if(leaf==='net/tcp6')result='header\n';else result=row[leaf];if(result===undefined)throw missing();return encoding?result:Buffer.from(result);
+  }};
+ return {io,rows,setHook(f){hook=f;}};
+}
+test('fresh kernel socket tables bind exact birth, namespace and still-open socket FD',()=>{
+ const f=procFixture();assert.deepEqual(sampleTemplate270Processes(f.io).sockets,[{family:'tcp',netns:'123',inode:'777',pid:100,birth:'42',port:3108}]);
+ for(const mutation of [f=>{f.rows.get(100).fds[3]='socket:[888]';f.rows.get(200).fds[4]='socket:[777]';},f=>f.rows.get(100).birth='44',f=>f.rows.get(100).netns='456']){
+  const f=procFixture();f.setHook((action,file)=>{if(action==='read'&&file==='/proc/100/net/tcp'){mutation(f);f.setHook(()=>{});}});
+  assert.throws(()=>sampleTemplate270Processes(f.io),/socket_fd_changed|socket_owner_replaced/);
+ }
+});
+test('all executable/process reference surfaces are checked, including environment and mapped/open files',()=>{
+ for(const leaf of ['cwd','exe','cmdline','maps','environ','fd']){
+  const f=procFixture();if(leaf==='fd')f.rows.get(200).fds[4]=P.directory+'/file';else f.rows.get(200)[leaf]=P.directory+'/file';
+  assert.throws(()=>sampleTemplate270Processes(f.io),/candidate_reference_present/,leaf);
+ }
+ for(const target of [P.target,P.name,P.target.slice(0,12),P.directory])assert.throws(()=>assertNoTemplate270Reference(Buffer.from('prefix'+target)),/candidate_reference_present/);
+});
+test('kernel startup metadata binds the real process to its certified source and refuses duplicate or changed fields',()=>{
+ const process={name:P.ownerName,pmId:58,cwd:P.ownerDirectory,executable:P.ownerDirectory+'/node_modules/next/dist/bin/next',execMode:'fork_mode',interpreter:'/usr/bin/node',args:['start','-p','3108'],nodeArgs:[]};
+ const values={name:process.name,pm_id:'58',pm_cwd:process.cwd,pm_exec_path:process.executable,exec_mode:'fork_mode',exec_interpreter:'/usr/bin/node',args:'start,-p,3108',node_args:'',SECRET:'unlogged'};
+ const encode=v=>Buffer.from(Object.entries(v).map(([k,v])=>k+'='+v+'\0').join(''));const bytes=encode(values);
+ assert.equal(assertTemplate270ProcessEnvironment(bytes,process),createHash('sha256').update(bytes).digest('hex'));
+ for(const key of ['name','pm_id','pm_cwd','pm_exec_path','exec_mode','exec_interpreter','args','node_args']){
+  assert.throws(()=>assertTemplate270ProcessEnvironment(encode({...values,[key]:'changed'}),process),/process_startup_binding/);
+  assert.throws(()=>assertTemplate270ProcessEnvironment(Buffer.concat([bytes,Buffer.from(key+'=duplicate\0')]),process),/duplicate_process_environment/);
+ }
+ assert.throws(()=>assertTemplate270ProcessEnvironment(Buffer.from('pm_id=58'),process),/process_environment/);
+});
+test('permission failures and PID reuse do not become absence; a fully dead stable zombie may be omitted',()=>{
+ const denied=procFixture();denied.setHook((action,file)=>{if(file==='/proc/200/environ')throw Object.assign(Error('denied'),{code:'EACCES'});});assert.throws(()=>sampleTemplate270Processes(denied.io),/denied/);
+ const reuse=procFixture();reuse.setHook((action,file)=>{if(file==='/proc/200/environ')reuse.rows.get(200).birth='99';});assert.throws(()=>sampleTemplate270Processes(reuse.io),/process_replaced/);
+ const zombie=procFixture();Object.assign(zombie.rows.get(200),{state:'Z',cmdline:'',maps:'',environ:'',cwd:undefined,exe:undefined});assert.equal(sampleTemplate270Processes(zombie.io).processes.length,1);
+ const live=procFixture();live.rows.get(200).cwd=undefined;assert.throws(()=>sampleTemplate270Processes(live.io));
+});
+test('streamed source hashing accepts real >32 MiB artifacts and detects concurrent replacement',t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'template270-hash-')),file=path.join(root,'library.node');
+ t.after(()=>{assert.ok(path.basename(root).startsWith('template270-hash-'));fs.rmSync(root,{recursive:true});});
+ const bytes=Buffer.alloc(33*1024**2,27);fs.writeFileSync(file,bytes);const checkPath=()=>{};
+ assert.equal(hashTemplate270File(file,{checkPath}).digest,createHash('sha256').update(bytes).digest('hex'));
+ assert.equal(hashTemplate270File(file,{checkPath,gitBlob:true}).digest,createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex'));
+ let mutated=false;const io={...fs,readSync(...args){const result=fs.readSync(...args);if(!mutated){mutated=true;fs.appendFileSync(file,'extra');}return result;}};
+ assert.throws(()=>hashTemplate270File(file,{checkPath,io}),/source_file_grew|source_file_changed/);
+});
+function dependencyFixture(t){
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'template270-dependencies-')),directory=root+'/node_modules';
+ t.after(()=>{assert.ok(path.basename(root).startsWith('template270-dependencies-'));fs.rmSync(root,{recursive:true});});
+ for(const name of ['@esbuild/linux-x64/bin','esbuild/bin','.bin'])fs.mkdirSync(directory+'/'+name,{recursive:true,mode:0o700});
+ const first=directory+'/@esbuild/linux-x64/bin/esbuild',second=directory+'/esbuild/bin/esbuild';
+ fs.writeFileSync(first,'exact synthetic executable\n',{mode:0o700});fs.linkSync(first,second);fs.symlinkSync('../esbuild/bin/esbuild',directory+'/.bin/esbuild');
+ const checkPath=(file,kind='directory')=>{assert.ok(file===directory||file.startsWith(directory+'/'));const st=fs.lstatSync(file);
+  assert.equal(st.isSymbolicLink(),false);assert.equal(kind==='file'?st.isFile():st.isDirectory(),true);assert.equal(st.uid,process.getuid());assert.equal(st.mode&0o022,0);};
+ return {root,directory,first,second,checkPath};
+}
+function originalDependencyDigest(directory){
+ const hash=createHash('sha256');const walk=(folder,prefix='')=>{for(const name of fs.readdirSync(folder).sort()){
+  const file=folder+'/'+name,key=prefix?prefix+'/'+name:name,st=fs.lstatSync(file);
+  if(st.isSymbolicLink())hash.update(JSON.stringify([key,'link',fs.readlinkSync(file)]));
+  else if(st.isDirectory()){hash.update(JSON.stringify([key,'directory',st.mode&0o777]));walk(file,key);}
+  else hash.update(JSON.stringify([key,'file',st.mode&0o777,createHash('sha256').update(fs.readFileSync(file)).digest('hex')]));
+ }};walk(directory);return hash.digest('hex');
+}
+test('real internal dependency hardlinks retain the original per-path digest; source files still require one link',{skip:process.platform!=='linux'},t=>{
+ const f=dependencyFixture(t);assert.equal(fs.lstatSync(f.first).nlink,2);assert.equal(fs.lstatSync(f.first).ino,fs.lstatSync(f.second).ino);
+ assert.equal(hashTemplate270Dependencies(f.directory,{checkPath:f.checkPath}),originalDependencyDigest(f.directory));
+ assert.throws(()=>hashTemplate270File(f.first,{checkPath:f.checkPath}),/source_file_size/);
+ assert.throws(()=>hashTemplate270File(f.first,{checkPath:f.checkPath,gitBlob:true}),/source_file_size/);
+ fs.linkSync(f.first,f.root+'/outside');assert.equal(fs.lstatSync(f.first).nlink,3);
+ assert.throws(()=>hashTemplate270Dependencies(f.directory,{checkPath:f.checkPath}),/dependency_external_hardlink/);
+});
+test('dependency content, inode cohort and late external-link drift refuse a real filesystem sample',{skip:process.platform!=='linux'},t=>{
+ for(const kind of ['content','replacement','late-external']){
+  const f=dependencyFixture(t);let changed=false,rootReads=0;const io={...fs};
+  if(kind==='late-external')io.lstatSync=(file,...args)=>{
+   if(file===f.directory&&++rootReads===3){changed=true;fs.linkSync(f.first,f.root+'/outside');}
+   return fs.lstatSync(file,...args);
+  };
+  else io.readSync=(...args)=>{const count=fs.readSync(...args);if(!changed){changed=true;
+   if(kind==='content')fs.appendFileSync(f.first,'changed');
+   else{fs.unlinkSync(f.second);fs.writeFileSync(f.second,'exact synthetic executable\n',{mode:0o700});}
+  }return count;};
+  assert.throws(()=>hashTemplate270Dependencies(f.directory,{checkPath:f.checkPath,io}),/source_file_grew|source_file_changed|dependency_changed|dependency_hardlink_changed/,kind);
+  assert.equal(changed,true,kind);
+ }
+});
+test('real private sidecar fsync and atomic directory commit preserve interrupted evidence and never overwrite',{skip:process.platform!=='linux'},t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'template270-store-'));fs.chmodSync(root,0o700);
+ t.after(()=>{assert.ok(path.basename(root).startsWith('template270-store-'));fs.rmSync(root,{recursive:true});});
+ const parent=path.posix.dirname(P.terminal),map=file=>{
+  if(file===path.posix.dirname(parent))return root;
+  assert.ok(file===parent||file.startsWith(parent+'/'));return path.join(root,'receipts',file.slice(parent.length));
+ };
+ const io={...fs};for(const method of ['lstatSync','mkdirSync','readdirSync'])io[method]=(file,...args)=>fs[method](map(file),...args);
+ io.openSync=(file,...args)=>fs.openSync(map(file),...args);io.readFileSync=(file,...args)=>fs.readFileSync(typeof file==='number'?file:map(file),...args);
+ io.renameSync=(a,b)=>fs.renameSync(map(a),map(b));
+ const checkPath=(file,kind='directory')=>{const s=fs.lstatSync(map(file));assert.equal(s.isSymbolicLink(),false);assert.equal(kind==='file'?s.isFile():s.isDirectory(),true);};
+ const events=[];io.fsyncSync=fd=>{events.push('fsync');fs.fsyncSync(fd);};
+ const storage=template270ReceiptStorage({io,checkPath}),text='{"fixture":"non-authorizing"}\n';storage.prepare(text);
+ assert.ok(events.length>=4);assert.equal(fs.existsSync(map(P.terminal)),false);
+ const prepared=map(P.terminal+'.preparing'),file=prepared+'/closed.json',original=fs.lstatSync(file);
+ assert.equal(fs.readFileSync(file,'utf8'),text);assert.equal(fs.lstatSync(file).mode&0o777,0o600);
+ assert.throws(()=>storage.prepare(text),/closure_exists/,'crashed preparation cannot be overwritten');
+ // Fail the parent directory flush after rename. The new directory is visible
+ // but must still pass an independent successful durability check to be used.
+ let renamed=false;const lateIo={...io,renameSync(a,b){io.renameSync(a,b);renamed=true;},fsyncSync(fd){if(renamed)throw Error('commit_parent_flush_failed');io.fsyncSync(fd);}};
+ assert.throws(()=>template270ReceiptStorage({io:lateIo,checkPath}).commit(),/commit_parent_flush_failed/);
+ assert.equal(fs.existsSync(prepared),false);assert.equal(fs.readFileSync(map(P.terminal)+'/closed.json','utf8'),text);
+ assert.equal(fs.lstatSync(map(P.terminal)+'/closed.json').ino,original.ino);
+ assert.equal(storage.verifyDurable(text),true);
+ const flushFails={...io,fsyncSync(){throw Object.assign(Error('late_flush_failed'),{code:'EIO'});}};
+ assert.throws(()=>template270ReceiptStorage({io:flushFails,checkPath}).verifyDurable(text),/late_flush_failed/);
+ assert.equal(fs.readFileSync(map(P.terminal)+'/closed.json','utf8'),text,'failed flush retains visible evidence');
+ assert.equal(storage.verifyDurable(text),true,'independent successful flush can re-establish durability');
+ assert.throws(()=>storage.verifyDurable('replacement'),/durability_bytes_changed/);
+ assert.throws(()=>storage.prepare('replacement'),/closure_exists/);
+ // A separate fresh store retains partial bytes if writing was interrupted;
+ // the production parser cannot turn this into a receipt or a fallback.
+ const crashRoot=root+'/crash';fs.mkdirSync(crashRoot,{mode:0o700});
+ const crashIo={...io,writeFileSync(fd){fs.writeSync(fd,'{"partial":');throw Error('simulated_power_loss');}};
+ const crashMap=file=>map(file).replace(root+'/receipts',crashRoot+'/receipts');
+ for(const method of ['lstatSync','mkdirSync','readdirSync'])crashIo[method]=(file,...args)=>fs[method](file===path.posix.dirname(parent)?crashRoot:crashMap(file),...args);
+ crashIo.openSync=(file,...args)=>fs.openSync(file===path.posix.dirname(parent)?crashRoot:crashMap(file),...args);
+ const crashCheck=(file,kind='directory')=>{const s=fs.lstatSync(file===path.posix.dirname(parent)?crashRoot:crashMap(file));assert.equal(kind==='file'?s.isFile():s.isDirectory(),true);};
+ assert.throws(()=>template270ReceiptStorage({io:crashIo,checkPath:crashCheck}).prepare(text),/simulated_power_loss/);
+ const partial=fs.readFileSync(crashMap(P.terminal+'.preparing')+'/closed.json','utf8');assert.equal(partial,'{"partial":');assert.throws(()=>JSON.parse(partial));
+ assert.equal(fs.existsSync(crashMap(P.terminal)),false);
+});
+test('real Linux child references are observed without signals from the sampler',{skip:process.platform!=='linux'},async t=>{
+ const child=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{env:{...process.env,TEMPLATE270_TEST_REFERENCE:P.directory},stdio:'ignore'});
+ t.after(()=>child.kill('SIGKILL'));await new Promise(resolve=>child.once('spawn',resolve));
+ const io={...fs,readdirSync(file,...rest){return file==='/proc'?[String(child.pid)]:fs.readdirSync(file,...rest);}};
+ assert.throws(()=>sampleTemplate270Processes(io),/candidate_reference_present/);
+});

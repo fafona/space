@@ -1,0 +1,78 @@
+name: Release Evidence Rerun Isolation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/release-evidence-rerun-isolated.yml'
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  real-artifact-rerun:
+    if: >-
+      github.repository == 'fafona/space' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'review/release-rerun-evidence-20261210'
+    name: Synthetic Artifact Preservation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20.20.1
+      - name: Confirm the same upload contract and write a synthetic fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = pull_request
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]*$ ]]
+          [[ "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
+          node --test scripts/release-toolchain-template270-workflow.test.mjs scripts/release-toolchain-worker-release-ci.test.mjs scripts/release-toolchain-rehearsal-evidence-export.test.mjs scripts/release-toolchain-artifact-readback.test.mjs
+          printf 'synthetic-only run=%s attempt=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$RUNNER_TEMP/synthetic-rerun-proof.txt"
+      - name: Upload the synthetic artifact with the real release naming rule
+        id: artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ github.run_attempt == '1' && 'release-toolchain-ingress-evidence' || format('release-toolchain-ingress-evidence-r{0}-a{1}', github.run_id, github.run_attempt) }}
+          path: ${{ runner.temp }}/synthetic-rerun-proof.txt
+          if-no-files-found: error
+          overwrite: false
+          retention-days: 7
+      - name: Wait for the exact artifact metadata to become visible
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SAVED_ARTIFACT_ID: ${{ steps.artifact.outputs.artifact-id }}
+          SAVED_ARTIFACT_DIGEST: ${{ steps.artifact.outputs.artifact-digest }}
+          ARTIFACT_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/release-toolchain-artifact-readback.mjs
+      - name: Read back this attempt by exact artifact ID
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          # Bind the public REST reader to this exact run. The runtime backend
+          # can list a newly uploaded ID while its download lookup cannot see it.
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ github.run_id }}
+          artifact-ids: ${{ steps.artifact.outputs.artifact-id }}
+          path: ${{ runner.temp }}/synthetic-rerun-readback
+          merge-multiple: true
+      - name: Confirm the saved bytes belong to this attempt
+        shell: bash
+        env:
+          SAVED_ARTIFACT_ID: ${{ steps.artifact.outputs.artifact-id }}
+          SAVED_ARTIFACT_DIGEST: ${{ steps.artifact.outputs.artifact-digest }}
+        run: |
+          set -euo pipefail
+          [[ "$SAVED_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
+          [[ "$SAVED_ARTIFACT_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+          cmp "$RUNNER_TEMP/synthetic-rerun-proof.txt" "$RUNNER_TEMP/synthetic-rerun-readback/synthetic-rerun-proof.txt"
+          printf 'synthetic_rehearsal_rerun run=%s attempt=%s artifact=%s digest=%s tested_sha=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$SAVED_ARTIFACT_ID" "$SAVED_ARTIFACT_DIGEST" "$GITHUB_SHA"

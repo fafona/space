@@ -1,14 +1,1022 @@
 {
-  "schemaVersion": 5,
+  "schemaVersion": 6,
   "kind": "reviewed-application-code-only-v1",
   "baseline": "80165b14dc495b055293322a74232e05740b1b61",
-  "purpose": "Exclude the display-only email verification flag from platform admin snapshots",
+  "purpose": "Release the reviewed platform-admin snapshot serialization fix with durable artifact readback and independently verified closure of the historical prebuild failure",
   "database": "unchanged",
   "dependencies": "unchanged",
   "environment": "inherit-protected",
   "mail": "unchanged-off",
   "backgroundTasks": "retain-certified-worker",
   "changes": [
+    {
+      "file": ".github/scripts/template270-occupied-v2-source-ci.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "81b3f8c1b216c29d6444a385506646ed87e15592"
+      ]
+    },
+    {
+      "file": ".github/scripts/template270-standalone-source-ci.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "f9edf72b13c07c2d677317055f95612ca9777f91"
+      ]
+    },
+    {
+      "file": ".github/workflows/ordinary-release-slot-isolated.yml",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "03ae30ada3a77c591500d246481652f830b933d2"
+      ]
+    },
+    {
+      "file": ".github/workflows/release-evidence-rerun-isolated.yml",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "453e79f6fbe57e0f2e7e5b19615a126e12dad65c"
+      ]
+    },
+    {
+      "file": ".github/workflows/release-toolchain.yml",
+      "role": "verification",
+      "before": [
+        "100644",
+        "a7bd125bee221a3678eab92d0bc69677a4c295b5"
+      ],
+      "after": [
+        "100644",
+        "93b6059f1bc1f9eeede47f33782c5a06d01a57f2"
+      ]
+    },
+    {
+      "file": "README.md",
+      "role": "documentation",
+      "before": [
+        "100644",
+        "3596276b43b021750bf86533a82fba1535a5ae90"
+      ],
+      "after": [
+        "100644",
+        "872073496f405355da7165a6a097ff3a17c9187f"
+      ]
+    },
+    {
+      "file": "docs/ordinary-application-release.md",
+      "role": "verification",
+      "before": [
+        "100644",
+        "867337b39c65cbccdfd370e713e23e4238003497"
+      ],
+      "after": [
+        "100644",
+        "27f92d1528a3dbc0616a0ba71dbf8e55d5866929"
+      ]
+    },
+    {
+      "file": "docs/production-operations-runbook.md",
+      "role": "verification",
+      "before": [
+        "100644",
+        "a1f5bcf003091cac840dcafe7b2ef22b36f3f499"
+      ],
+      "after": [
+        "100644",
+        "b052e2743e9d8c3c4233e89645c30670c890132d"
+      ]
+    },
+    {
+      "file": "docs/storage-lifecycle.md",
+      "role": "verification",
+      "before": [
+        "100644",
+        "718c39e188f4b3bf01e1cc57375c9f14a3fc3115"
+      ],
+      "after": [
+        "100644",
+        "045a699d8babc9d9233c3da64903d34eb32bf2a6"
+      ]
+    },
+    {
+      "file": "docs/template270-standalone-closure-trust.md",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "30fbf3a4bf76a2537d7e123531c73f98b4b0199e"
+      ]
+    },
+    {
+      "file": "scripts/application-release-audit.mjs",
+      "role": "release-tool",
+      "before": [
+        "100644",
+        "aa2718b2a3a4f48bf9519626b6419240e1960b30"
+      ],
+      "after": [
+        "100644",
+        "29302befcd094dd952d95778e98ad928ebba3ab6"
+      ]
+    },
+    {
+      "file": "scripts/application-release-authority.mjs",
+      "role": "release-tool",
+      "before": [
+        "100644",
+        "d09baa48fbc728a0bbda9047810b43eeb44b3023"
+      ],
+      "after": [
+        "100644",
+        "11359f82c19ec63514fa4543cb7f21fc6451c5ad"
+      ]
+    },
+    {
+      "file": "scripts/application-release-child-supervision.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "6e1549a931cb6c690390e5394f7d722b4c4e7379"
+      ]
+    },
+    {
+      "file": "scripts/application-release-child-supervision.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "4de8c2a27cdeda2c15c794a37ea4a8e7492a6381"
+      ]
+    },
+    {
+      "file": "scripts/application-release-compatibility.mjs",
+      "role": "release-tool",
+      "before": [
+        "100644",
+        "43291d86b52455b7935036f76cc46715a8fac347"
+      ],
+      "after": [
+        "100644",
+        "d0ca31fdac9ab6bafd33b108c0a8f7df380682ae"
+      ]
+    },
+    {
+      "file": "scripts/application-release-finalization-diagnostics.mjs",
+      "role": "release-tool",
+      "before": [
+        "100644",
+        "f095d9121a668180079f216affe22fbdf7f00d71"
+      ],
+      "after": [
+        "100644",
+        "a32d692a4bd1ffec4884f5a45e94816ca938d8e7"
+      ]
+    },
+    {
+      "file": "scripts/application-release-finalization-diagnostics.test.mjs",
+      "role": "verification",
+      "before": [
+        "100644",
+        "b8056f477e42dd6b4425ea64a85f0dd510b8dcea"
+      ],
+      "after": [
+        "100644",
+        "42e1182267f79247b7ea11573a7de28ffa40b8d9"
+      ]
+    },
+    {
+      "file": "scripts/application-release-guest-chat.test.mjs",
+      "role": "verification",
+      "before": [
+        "100644",
+        "82b088b281d6e21684c4edd809403555f4c4c5d2"
+      ],
+      "after": [
+        "100644",
+        "81e8efafeb59194fd8d5db40570bf22bf816303d"
+      ]
+    },
+    {
+      "file": "scripts/application-release-history-preflight.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "b505bea69ee345586abcec4331cdcdbaa352323d"
+      ]
+    },
+    {
+      "file": "scripts/application-release-history-preflight.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "cc97a678677dda8d9efb27eb518a741d2aaee1e4"
+      ]
+    },
+    {
+      "file": "scripts/application-release-prelaunch-report.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "d109077c3cd72710f64d9bb8d44db6e7d3b037f5"
+      ]
+    },
+    {
+      "file": "scripts/application-release-prelaunch-report.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "6f80f872b28ab04615441494a15d94d34a306317"
+      ]
+    },
+    {
+      "file": "scripts/application-release-publish.mjs",
+      "role": "release-tool",
+      "before": [
+        "100644",
+        "c936858fd7c59bce38f8ecc304a9eebcd5d9b4b4"
+      ],
+      "after": [
+        "100644",
+        "dde082871d2efd0c1e1a0b6a4b69ec0392ef9ac9"
+      ]
+    },
+    {
+      "file": "scripts/application-release-publish.test.mjs",
+      "role": "verification",
+      "before": [
+        "100644",
+        "3ef54a2d7ed44a1c9acef8e47ac8e3622eade780"
+      ],
+      "after": [
+        "100644",
+        "057d59021a3449bd26756b99cfb7d1fded58f65a"
+      ]
+    },
+    {
+      "file": "scripts/application-release-readme.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "0f4943c2a2221f183782b80e23b3e7a7349af7a0"
+      ]
+    },
+    {
+      "file": "scripts/application-release-readme.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "62bc687cc8213840762f9f182ef0c5481a74c6a6"
+      ]
+    },
+    {
+      "file": "scripts/application-release-slot-worker.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "86a0261b4ab8394cf170eaf2c962b3184f7faa63"
+      ]
+    },
+    {
+      "file": "scripts/application-release-slot-worker.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "c326b8fd9ebd2c98608469239cf4158e1132d460"
+      ]
+    },
+    {
+      "file": "scripts/application-release-startup-policy.test.mjs",
+      "role": "verification",
+      "before": [
+        "100644",
+        "d269d7611dcc3b6f5b930a8d23d1453dc095c55a"
+      ],
+      "after": [
+        "100644",
+        "a92c7d62bdf27faaf3cebe1997a6a9376d8181cb"
+      ]
+    },
+    {
+      "file": "scripts/application-release-template270-native-files.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "85c0ee29614407f0c1f91d70e466344ad3f88945"
+      ]
+    },
+    {
+      "file": "scripts/application-release-template270-native-job-kernel.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "908cd51488a531b4ede38e10aa0788532cf96a56"
+      ]
+    },
+    {
+      "file": "scripts/application-release-template270-native-job-kernel.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "5897c645080fd98516aaffa24a895147fea7be7b"
+      ]
+    },
+    {
+      "file": "scripts/application-release-template270-native-job.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "11774c005ea3b5bb793d5f2aa11afed3196efd6d"
+      ]
+    },
+    {
+      "file": "scripts/application-release-template270-native-kernel.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "12ba8e659ab9dff71645bedeca7e4df594f9737c"
+      ]
+    },
+    {
+      "file": "scripts/application-release-template270-native-pm2.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "3e2246a747de5df224afc7c3fac3ec084f0b4d05"
+      ]
+    },
+    {
+      "file": "scripts/application-release-template270-native-policy.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "63cd621e54cd63d051c0d3273f89ea74cc3a3f71"
+      ]
+    },
+    {
+      "file": "scripts/application-release-template270-native-proc.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "19a393fc337ee1ad9d307febc302b228d2febe8d"
+      ]
+    },
+    {
+      "file": "scripts/application-release-template270-native-process.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "244bbb8731c5bed04ee1f321def1b57eca2a7f54"
+      ]
+    },
+    {
+      "file": "scripts/application-release-template270-native.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "f44f40c94fff586cdb06e77273ed8b4e35fc3ec1"
+      ]
+    },
+    {
+      "file": "scripts/application-release-template270-native.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "8f12b377cefbb32b3f80d4be86cfd09986782db8"
+      ]
+    },
+    {
+      "file": "scripts/attendance-staged-tool-repair.test.mjs",
+      "role": "verification",
+      "before": [
+        "100644",
+        "c86a376a75fee3716abf09f8e7d7d339dbbcdfa0"
+      ],
+      "after": [
+        "100644",
+        "5000fc0bd9b38b771c1ad0c7a75cc34254bfb70c"
+      ]
+    },
+    {
+      "file": "scripts/booking-dependency-pending.test.mjs",
+      "role": "verification",
+      "before": [
+        "100644",
+        "56dff58cc80f9b79aadfd5bf0542b0d0f0a8edd5"
+      ],
+      "after": [
+        "100644",
+        "97592d6fc13518e8bab429041aea4a6b58262c5c"
+      ]
+    },
+    {
+      "file": "scripts/booking-handoff-build.test.mjs",
+      "role": "verification",
+      "before": [
+        "100644",
+        "5abd9641923702e3def6a063abed590ce24a17be"
+      ],
+      "after": [
+        "100644",
+        "c8dc754136af4804ccd19d926051e9768707fb06"
+      ]
+    },
+    {
+      "file": "scripts/booking-handoff-pending.mjs",
+      "role": "release-tool",
+      "before": [
+        "100644",
+        "a9e37bca6cedf8ef2fe886693e706a3c57202c61"
+      ],
+      "after": [
+        "100644",
+        "26e4aae3d3361d0d578d1875d6196fc1dae56c92"
+      ]
+    },
+    {
+      "file": "scripts/booking-handoff-tool-preparation.test.mjs",
+      "role": "verification",
+      "before": [
+        "100644",
+        "5c2325060e7656ab9eebfcf76573b9e5cfd0fbdf"
+      ],
+      "after": [
+        "100644",
+        "2fb82e40edd47b6788c61662575ff3beba64aee3"
+      ]
+    },
+    {
+      "file": "scripts/deploy-production-contract.test.mjs",
+      "role": "verification",
+      "before": [
+        "100644",
+        "7d78fb6f023acd122c9a36a51c4c775dcc21d579"
+      ],
+      "after": [
+        "100644",
+        "5389fadaa0d18f3a49924d7bf5407ae84cd4f192"
+      ]
+    },
+    {
+      "file": "scripts/online-release-ordinary-slot-policy.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "0ffd4e6519dff78dbbcf1db978b06b00c997dbd7"
+      ]
+    },
+    {
+      "file": "scripts/online-release-reserved-slot-publication-policy.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "46085ba4d8b0d0d766917af51ab3b1171a63f736"
+      ]
+    },
+    {
+      "file": "scripts/online-release-retention-policy.mjs",
+      "role": "release-tool",
+      "before": [
+        "100644",
+        "dd656510a40ebb14d274fe67c4ad2ae8ad216abc"
+      ],
+      "after": [
+        "100644",
+        "3543b5e08b54d131e4da4a125f292bf354de76ce"
+      ]
+    },
+    {
+      "file": "scripts/online-release-retention-policy.test.mjs",
+      "role": "verification",
+      "before": [
+        "100644",
+        "014fbaca83272139d144d5baaf7a1b14f3cbe81b"
+      ],
+      "after": [
+        "100644",
+        "d2597252c45450a1b3407b9d9ffd872f73efe35d"
+      ]
+    },
+    {
+      "file": "scripts/online-release-retention-writer.mjs",
+      "role": "release-tool",
+      "before": [
+        "100644",
+        "42bb55f3841c4fd304d21b6a0fb6cf55c9ac112d"
+      ],
+      "after": [
+        "100644",
+        "03c259918dfc8dd7af653b11c01d3fb198c35848"
+      ]
+    },
+    {
+      "file": "scripts/online-traffic-release.mjs",
+      "role": "release-tool",
+      "before": [
+        "100644",
+        "cb90fc94a9e460325f0015a0fef9b17e631784ab"
+      ],
+      "after": [
+        "100644",
+        "eb3a60bf662fca05b40d43b04a6a256082ef2e29"
+      ]
+    },
+    {
+      "file": "scripts/online-unpublished-candidate.test.mjs",
+      "role": "verification",
+      "before": [
+        "100644",
+        "744f49d4e41049de2263ab88b160b6c7fcb6831b"
+      ],
+      "after": [
+        "100644",
+        "1c7f1b10bee133cc937c239ed5f5e360dfd15eec"
+      ]
+    },
+    {
+      "file": "scripts/ordinary-release-booking-rollback-proof.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "94f4e281be67465c845a941a84b79e78c4bc4971"
+      ]
+    },
+    {
+      "file": "scripts/ordinary-release-slot-publication.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "5fa61c8f15c52f122fb4eea05f4f73f143884501"
+      ]
+    },
+    {
+      "file": "scripts/ordinary-release-slot-retention.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "67d96609614fed327cf0848bbe1eb8e00d4e2266"
+      ]
+    },
+    {
+      "file": "scripts/ordinary-unpublished-template-closure-bootstrap.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "fb75565e787a7d3f39783ef0e804b6bf94084b06"
+      ]
+    },
+    {
+      "file": "scripts/ordinary-unpublished-template-closure-fs.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "7a47ca55c3527dafc94d17a6e1c67ecbfffd9846"
+      ]
+    },
+    {
+      "file": "scripts/ordinary-unpublished-template-closure-policy.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "62a6d5923aeb1a98734999bb16441af63edb6dbf"
+      ]
+    },
+    {
+      "file": "scripts/ordinary-unpublished-template-closure-reader.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "773d2e7777169ed899ba125885e3588db4a132ff"
+      ]
+    },
+    {
+      "file": "scripts/ordinary-unpublished-template-closure.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "3074f7edeff814da31e055ad466a2e9068f272ac"
+      ]
+    },
+    {
+      "file": "scripts/ordinary-unpublished-template-closure.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "3647dc1e5dcc73f8671335e5bbad5513ed1c0faf"
+      ]
+    },
+    {
+      "file": "scripts/ordinary-unpublished-template-dual-nginx-anchor.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "ee84deda9a2cdf634bb9bd1b745eb8427a2dca2f"
+      ]
+    },
+    {
+      "file": "scripts/ordinary-unpublished-template-occupied-closure-review.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "60a4a829125b9469dace6eca3f3be3863bef79ac"
+      ]
+    },
+    {
+      "file": "scripts/ordinary-unpublished-template-occupied-closure-store.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "800ba67259d4a99ec75a74aed0440a0dc34f6a6b"
+      ]
+    },
+    {
+      "file": "scripts/ordinary-unpublished-template-occupied-history-gate.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "dc27d304196e32b95b31b4b8ccddf52be8b22d5e"
+      ]
+    },
+    {
+      "file": "scripts/ordinary-unpublished-template-occupied-history-gate.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "e8e306b0860d08c2d70c1872a771391d004a489f"
+      ]
+    },
+    {
+      "file": "scripts/ordinary-unpublished-template-occupied-source-admission.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "19755f2066dffbe1ca5fcb375d8eac353b182e20"
+      ]
+    },
+    {
+      "file": "scripts/ordinary-unpublished-template-occupied-source-admission.offline-check.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "eab0e8ea5db4f18a9e78ebfac07be2a20a18cb8f"
+      ]
+    },
+    {
+      "file": "scripts/ordinary-unpublished-template-standalone-close-isolated.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "bc9e63fdcdb46ad7a78289c8e68ea06f4bd2e97a"
+      ]
+    },
+    {
+      "file": "scripts/ordinary-unpublished-template-standalone-launcher.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "cf4f98056cd0537e4875bb87f3cbd5893a0741d5"
+      ]
+    },
+    {
+      "file": "scripts/ordinary-unpublished-template-standalone-package.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "70949971d6452c6d0c1030ffdabd7f054998684c"
+      ]
+    },
+    {
+      "file": "scripts/ordinary-unpublished-template-standalone-package.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "5344f08df9e2992567c1ad31b6eb6562d029edf8"
+      ]
+    },
+    {
+      "file": "scripts/ordinary-unpublished-template-standalone-trust.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "98176cd5ac1cbcab5b4d03dba3cfc470f706ab42"
+      ]
+    },
+    {
+      "file": "scripts/ordinary-unpublished-template-standalone-trust.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "e135cc6f45cc00a9aa9ac7241753467f46726566"
+      ]
+    },
+    {
+      "file": "scripts/prepare-online-release-tool.mjs",
+      "role": "release-tool",
+      "before": [
+        "100644",
+        "29c99497ac5588ec1d2dba45159b6c2fbb6653f4"
+      ],
+      "after": [
+        "100644",
+        "423f1d4a29b703a0c777d8f454629d1399491e13"
+      ]
+    },
+    {
+      "file": "scripts/prepare-online-release-tool.test.mjs",
+      "role": "verification",
+      "before": [
+        "100644",
+        "82c5cd841ae4fffeb0a0e410a3d03fe505b0b4d3"
+      ],
+      "after": [
+        "100644",
+        "8ed5fdbc3e79713d2b65b1417f4d8417c90c75c9"
+      ]
+    },
+    {
+      "file": "scripts/release-toolchain-artifact-readback.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "d5d8241ffd5d9b5a8d895ad5adacced7dbdbd33d"
+      ]
+    },
+    {
+      "file": "scripts/release-toolchain-artifact-readback.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "23ec4591d74259513a0810c845737573f13fa528"
+      ]
+    },
+    {
+      "file": "scripts/release-toolchain-ordinary-slot-native.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "5c650f15823e4cbf1c9fe2aebe5660badcd12a3c"
+      ]
+    },
+    {
+      "file": "scripts/release-toolchain-ordinary-slot-native.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "a746d67740d64e483d93d21b9b1d9e66a3871618"
+      ]
+    },
+    {
+      "file": "scripts/release-toolchain-ordinary-slot-retention-native.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "86650a4ae2e568ac92be7bd558ac0977b00d9af5"
+      ]
+    },
+    {
+      "file": "scripts/release-toolchain-ordinary-slot-worker-acceptance.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "0d83c6fc0534396ea4016ebb52dec41c5471269a"
+      ]
+    },
+    {
+      "file": "scripts/release-toolchain-rehearsal-evidence-export.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "77e4262b21d25f95dc9062227723939fe5848c35"
+      ]
+    },
+    {
+      "file": "scripts/release-toolchain-rehearsal-evidence-export.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "153691e8759fa418759d637d606f5de890bc2215"
+      ]
+    },
+    {
+      "file": "scripts/release-toolchain-source.mjs",
+      "role": "release-tool",
+      "before": [
+        "100644",
+        "4d467f098c8074ed4229c3762803847d42b6374e"
+      ],
+      "after": [
+        "100644",
+        "38b73f1ff98353f6f05ba662cc0a15e27e05ff0f"
+      ]
+    },
+    {
+      "file": "scripts/release-toolchain-storage.test.mjs",
+      "role": "verification",
+      "before": [
+        "100644",
+        "fc381a2649f439f0a0e21c1ffbbbb83fb3429a56"
+      ],
+      "after": [
+        "100644",
+        "cbb1dde97e7552e4eb7ad75b414e836475cd04c2"
+      ]
+    },
+    {
+      "file": "scripts/release-toolchain-template270-artifact-registration.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "a0e19afbc76d060d6fcccdb8119db12b3c5a6b98"
+      ]
+    },
+    {
+      "file": "scripts/release-toolchain-template270-artifact-registration.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "5960fae6a9d90fa5b3228991e679d27c23ab2547"
+      ]
+    },
+    {
+      "file": "scripts/release-toolchain-template270-occupied-v2-observation.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "c0700d5aed9dcb9f0b08e9d28818c5f1a444faef"
+      ]
+    },
+    {
+      "file": "scripts/release-toolchain-template270-occupied-v2-observation.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "6888f4388ea9e3d8993f3c5efde4fef8e29fef79"
+      ]
+    },
+    {
+      "file": "scripts/release-toolchain-template270-occupied-v2-registration-policy.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "fef31dd9622ddb0e14740c01e8dfa9fac7180bf6"
+      ]
+    },
+    {
+      "file": "scripts/release-toolchain-template270-occupied-v2.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "f73bca855524996d9aeb5eb48bb9bf7dc19ba781"
+      ]
+    },
+    {
+      "file": "scripts/release-toolchain-template270-workflow.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "d933e0cc9613c8d96963b02b4337a712da6597cd"
+      ]
+    },
+    {
+      "file": "scripts/release-toolchain-worker-release-ci.mjs",
+      "role": "release-tool",
+      "before": [
+        "100644",
+        "50e28a2644299060fbf3a87fef75707f3fa4fb1f"
+      ],
+      "after": [
+        "100644",
+        "5fbc9d505252384b1f26cff5ca02a81335047497"
+      ]
+    },
+    {
+      "file": "scripts/release-toolchain-worker-release-ci.test.mjs",
+      "role": "verification",
+      "before": [
+        "100644",
+        "1943e8e6ad05c0ff6c8e5b01768343dcca524b33"
+      ],
+      "after": [
+        "100644",
+        "9d843002cde21ad3589bd347cd92dde73ee8aff8"
+      ]
+    },
+    {
+      "file": "scripts/release-toolchain-worker-release-host.mjs",
+      "role": "release-tool",
+      "before": [
+        "100644",
+        "f926829714e008690ae96ddce8b27bdf8c7c5335"
+      ],
+      "after": [
+        "100644",
+        "b4303e204b0ebc281914dedf793fcb176c47ff6d"
+      ]
+    },
+    {
+      "file": "scripts/release-toolchain-workflow.test.mjs",
+      "role": "verification",
+      "before": [
+        "100644",
+        "e1bd4f1301bbed56d4298ea39cdb6272a88609d6"
+      ],
+      "after": [
+        "100644",
+        "4a9c515c5c6a1114e0dabc01c14eca3b11bd94fa"
+      ]
+    },
+    {
+      "file": "scripts/test-support/ordinary-booking-history-projection.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "5381320e9740a21e1a9c0a355c3f939b3cba8939"
+      ]
+    },
+    {
+      "file": "scripts/test-support/template270-v2-locked-history-native.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "a6fb247f4f30e65e6f742cad36d6d81520482c47"
+      ]
+    },
+    {
+      "file": "scripts/test-support/template270-v2-locked-history-native.scenario.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "01ac8ad4eb7e6effa26d672f5dfe1826b5484a2c"
+      ]
+    },
     {
       "file": "src/lib/platformAdminBackupStrictWriteSecurity.test.ts",
       "role": "verification",
@@ -56,5 +1064,11 @@
     "file": "scripts/supabase-migrations/202611160215_merchant_guest_chat.sql",
     "sha256": "d239f596180a9992fadc440a3bd381748f33448d7ef40b8c7625b173a120f56c",
     "databaseExecution": "forbidden"
+  },
+  "readmeBaseSchemaVersion": 5,
+  "readmeFile": {
+    "kind": "root-readme-documentation-only-v1",
+    "file": "README.md",
+    "role": "documentation"
   }
 }

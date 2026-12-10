@@ -53,7 +53,7 @@ async function main(args) {
 // Template270 codes rather than opening arbitrary digit-bearing error output.
 export function applicationHistoryPreflightRefusalCode(code) {
   return typeof code === 'string' && (code === 'template270_closure_production_binding_missing' ||
-    code === 'template270_closure_production_reader_not_qualified' || /^[a-z_]{1,160}(?![\s\S])/u.test(code))
+    code === 'template270_closure_production_reader_not_qualified' || /^template270_native_[a-z_]{1,100}(?![\s\S])/u.test(code) || /^[a-z_]{1,160}(?![\s\S])/u.test(code))
     ? code : 'application_history_unconfirmed';
 }
 

@@ -3,6 +3,25 @@ import {canonicalJson,sha256,requireToolchain as need} from './release-toolchain
 import {ownedReleasePath} from './release-toolchain-source.mjs';
 import {captureTrustedPython,verifyTrustedPython} from './production-maintenance-trusted-python.mjs';
 const SOURCES=['release-toolchain-worker-entry.mjs','booking-atomic-worker.mjs','release-toolchain-worker-release-contract.mjs','release-toolchain-worker-application-acceptance.mjs'];
+const MAX_ARCHIVE_BYTES=128*1024**2;
+
+export function selectWorkerEntryCiArtifact(listing,{revision,run}){
+ need(typeof revision==='string'&&revision.length===40&&!/[^a-f0-9]/u.test(revision)&&
+  run?.workflow==='.github/workflows/release-toolchain.yml'&&run.headSha===revision&&
+  Number.isSafeInteger(run.runId)&&run.runId>0&&Number.isSafeInteger(run.attempt)&&run.attempt>0,'evidence_invalid');
+ const name=run.attempt===1?'release-toolchain-ingress-evidence':`release-toolchain-ingress-evidence-r${run.runId}-a${run.attempt}`;
+ need(Array.isArray(listing?.artifacts)&&listing.total_count===listing.artifacts.length,'evidence_invalid');
+ const matches=listing.artifacts.filter(item=>item?.name===name);
+ need(matches.length===1,'evidence_invalid');
+ const artifact=matches[0];
+ // First-attempt legacy evidence remains readable. Never fall back to it (or
+ // to a different attempt) once the independently selected attempt is higher.
+ need(artifact.expired===false&&artifact.workflow_run?.head_sha===revision&&artifact.workflow_run.id===run.runId&&
+  Number.isSafeInteger(artifact.id)&&artifact.id>0&&Number.isSafeInteger(artifact.size_in_bytes)&&
+  artifact.size_in_bytes>0&&artifact.size_in_bytes<=MAX_ARCHIVE_BYTES&&
+  typeof artifact.digest==='string'&&/^sha256:[a-f0-9]{64}(?![\s\S])/u.test(artifact.digest),'evidence_invalid');
+ return Object.freeze({id:artifact.id,archiveSha256:artifact.digest.slice(7),size:artifact.size_in_bytes});
+}
 export function assertWorkerEntryAcceptance(report,{revision,sourceHashes}){
  need(report?.kind==='real-pm2-esm-booking-worker-entry-acceptance'&&report.toolRevision===revision&&report.realPm2Version==='6.0.14'&&report.entryMode==='pm2'&&Number.isSafeInteger(report.openedGateCompletedCycles)&&report.openedGateCompletedCycles>=2,'evidence_invalid');
  for(const key of ['actualPm2Wrapper','argvUnchanged','closedGatePaused','closedAgainNoDispatch','syntheticTickOnly','missingDatabaseCredentialRefused','databaseClientConfigured','unrelatedSettingsNotImported'])need(report[key]===true,'evidence_invalid');
@@ -21,8 +40,8 @@ export function assertWorkerEntryAcceptance(report,{revision,sourceHashes}){
 export async function verifyWorkerEntryCiArtifact({revision,review,file,source}){
  const run=review.runs.find(r=>r.workflow==='.github/workflows/release-toolchain.yml');need(run,'evidence_invalid');
  const response=await fetch('https://api.github.com/repos/fafona/space/actions/runs/'+run.runId+'/artifacts?per_page=100',{redirect:'error',headers:{Accept:'application/vnd.github+json','User-Agent':'Faolla-Worker-Release'},signal:AbortSignal.timeout(10000)});need(response.status===200,'evidence_invalid');
- const listing=await response.json();need(listing.total_count===listing.artifacts?.length,'evidence_invalid');const items=listing.artifacts.filter(v=>v.name==='release-toolchain-ingress-evidence'&&v.expired===false&&v.workflow_run?.head_sha===revision);need(items.length===1&&/^sha256:[a-f0-9]{64}$/.test(items[0].digest??''),'evidence_invalid');
- const st=ownedReleasePath(file,{privateMode:true});need(st.size>0&&st.size<=128*1024**2&&st.size===items[0].size_in_bytes,'evidence_invalid');const bytes=fs.readFileSync(file);need(sha256(bytes)===items[0].digest.slice(7),'evidence_invalid');
+ const selected=selectWorkerEntryCiArtifact(await response.json(),{revision,run});
+ const st=ownedReleasePath(file,{privateMode:true});need(st.size>0&&st.size<=MAX_ARCHIVE_BYTES&&st.size===selected.size,'evidence_invalid');const bytes=fs.readFileSync(file);need(sha256(bytes)===selected.archiveSha256,'evidence_invalid');
  const python=String.raw`import io,json,tarfile,zipfile,sys
 with zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read(134217729))) as z:
  names=[v for v in z.infolist() if v.filename.rsplit('/',1)[-1]=='release-toolchain-equivalence-evidence.tar']
@@ -42,5 +61,5 @@ with zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read(134217729))) as z:
 `;
  const runtime=captureTrustedPython();verifyTrustedPython(runtime);const result=spawnSync(runtime.target.path,['-I','-S','-B','-c',python],{input:bytes,encoding:'utf8',timeout:15000,maxBuffer:262144,env:{PATH:'/usr/bin:/bin',LANG:'C',LC_ALL:'C'}});verifyTrustedPython(runtime);need(result.status===0&&!result.signal&&!result.error&&result.stderr==='','evidence_invalid');const report=JSON.parse(result.stdout),sourceHashes=Object.fromEntries(SOURCES.map(name=>[name,sha256(fs.readFileSync(source+'/scripts/'+name))]));
  assertWorkerEntryAcceptance(report.entry,{revision,sourceHashes});need(report.cleanup.allOwnedProcessesStopped===true&&report.cleanup.formalHostTouched===false&&report.cleanup.passed===true,'evidence_invalid');
- const after=ownedReleasePath(file,{privateMode:true});need(['dev','ino','size','mtimeMs','ctimeMs'].every(k=>st[k]===after[k]),'owned_resource_changed');return{kind:'official-artifact-real-pm2-entry-verified',revision,runId:run.runId,artifactId:items[0].id,archiveSha256:sha256(bytes),entrySha256:sha256(JSON.stringify(report.entry)),report};
+ const after=ownedReleasePath(file,{privateMode:true});need(['dev','ino','size','mtimeMs','ctimeMs'].every(k=>st[k]===after[k]),'owned_resource_changed');return{kind:'official-artifact-real-pm2-entry-verified',revision,runId:run.runId,artifactId:selected.id,archiveSha256:sha256(bytes),entrySha256:sha256(JSON.stringify(report.entry)),report};
 }
