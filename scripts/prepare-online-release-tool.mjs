@@ -1,7 +1,7 @@
 import {GOOGLE_UNBUILT_CLOSURE,GOOGLE_UNBUILT_ABSENT_PATHS,GOOGLE_UNBUILT_PRESERVED_FILES,assertGoogleUnbuiltClosureReceipt} from './google-transition-unbuilt-close-policy.mjs';
 import * as fs from 'node:fs';
 import path from 'node:path';
-import {createHash} from 'node:crypto';
+import {createHash, randomBytes} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {ATTENDANCE_STAGED_REPAIR, assertAttendanceStagedRepairReceipt} from './attendance-staged-tool-repair-policy.mjs';
@@ -19,6 +19,7 @@ const LOGIN_UNBUILT_REPAIR_POLICY = 'scripts/merchant-login-unbuilt-repair-polic
 const GOOGLE_UNBUILT_CLOSE_POLICY = 'scripts/google-transition-unbuilt-close-policy.mjs';
 const ORDINARY_HISTORY = 'scripts/booking-handoff-pending.mjs';
 const SHA = /^[a-f0-9]{40}$/;
+const ordinaryPreparationHistoryWindows = new WeakMap();
 export const TOOL_SPARSE_PATTERNS = '/*\n!/public/downloads/\n';
 export const TOOL_REQUIRED_FILES = Object.freeze([
   SELF, STAGED_REPAIR_POLICY, CONTACT_STAGED_REPAIR_POLICY, LOGIN_UNBUILT_REPAIR_POLICY, GOOGLE_UNBUILT_CLOSE_POLICY, 'scripts/online-traffic-release.mjs', 'scripts/online-traffic-release-policy.mjs',
@@ -27,6 +28,7 @@ export const TOOL_REQUIRED_FILES = Object.freeze([
   'scripts/online-release-ordinary-slot-policy.mjs', 'scripts/online-release-reserved-slot-publication-policy.mjs', 'scripts/application-release-slot-worker.mjs',
   ORDINARY_HISTORY, 'scripts/ordinary-unpublished-template-closure-reader.mjs', 'scripts/ordinary-unpublished-template-closure-policy.mjs',
   'scripts/ordinary-unpublished-template-closure-fs.mjs', 'scripts/ordinary-unpublished-template-closure-bootstrap.mjs',
+  'scripts/ordinary-unpublished-template-occupied-history-gate.mjs', 'scripts/ordinary-unpublished-template-occupied-closure-review.mjs',
   'scripts/application-release-history-preflight.mjs',
   'scripts/web-presentation-release-policy.mjs', 'scripts/contact-card-release-policy.mjs',
   'scripts/online-static-recovery.mjs', 'scripts/apply-production-database-migrations.mjs',
@@ -536,8 +538,9 @@ export function withOnlineToolPreparationLocks({deployLock, maintenance}, work, 
   checkPath(path.dirname(deployLock)); checkPath(maintenance);
   if (existingDeployLock || exists(deployLock)) checkPath(deployLock, 'file');
   const fd = fs.openSync(deployLock, fs.constants.O_RDWR | (existingDeployLock ? 0 : fs.constants.O_CREAT) | (fs.constants.O_NOFOLLOW ?? 0), 0o600);
-  const operation = path.join(maintenance, 'operation.lock'); let held = false, identity;
+  const operation = path.join(maintenance, 'operation.lock'); let held = false, identity, historyChecker;
   function release() {
+    if (historyChecker) ordinaryPreparationHistoryWindows.delete(historyChecker);
     try {
       if (held) {
         checkPath(operation); const actual = fs.lstatSync(operation);
@@ -565,6 +568,23 @@ export function withOnlineToolPreparationLocks({deployLock, maintenance}, work, 
           operationNow.dev !== identity.dev || operationNow.ino !== identity.ino || (operationNow.mode & 0o777) !== 0o700 ||
           fs.readdirSync(operation).length) fail('operation_lock_changed');
     }
+    // Test ports and other lock families cannot mint ordinary history scope.
+    // This witness owns no FD of its own and is removed before either lock is released.
+    if (existingDeployLock === true && deployLock === `${APP}.deploy.lock` && maintenance === MAINTENANCE &&
+        checkPath === assertOnlineToolOwnedPath && spawn === spawnSync) {
+      const readIdentity = () => {
+        assertHeld();
+        return [fs.fstatSync(fd,{bigint:true}),fs.lstatSync(deployLock,{bigint:true}),fs.lstatSync(operation,{bigint:true})]
+          .map(st => [st.dev,st.ino,st.mode,st.uid,st.ctimeNs].map(String).join(':')).join('|');
+      };
+      const initial=readIdentity(), nonce=randomBytes(32).toString('hex');
+      const witness=Object.freeze({lane:'tool-preparation',lockWindowSha256:sha256(`tool-preparation|${nonce}|${initial}`)});
+      historyChecker=assertHeld;
+      ordinaryPreparationHistoryWindows.set(assertHeld,()=>{
+        if (readIdentity() !== initial) fail('ordinary_history_lock_drift');
+        return witness;
+      });
+    }
     const result = work(assertHeld);
     if (result && typeof result.then === 'function') {
       const completion = Promise.resolve(result).finally(release);
@@ -572,6 +592,12 @@ export function withOnlineToolPreparationLocks({deployLock, maintenance}, work, 
     }
     return result;
   } finally {if (!deferred) release();}
+}
+
+export function readOrdinaryPreparationHistoryWindow(checker) {
+  const read=ordinaryPreparationHistoryWindows.get(checker);
+  if (!read) fail('ordinary_history_lock_required');
+  return read();
 }
 
 export function verifyOnlineToolBootstrap(plan, self = fileURLToPath(import.meta.url), ports = {}) {
@@ -644,9 +670,9 @@ export function prepareOnlineReleaseToolMain(args = process.argv.slice(2)) {
   verifyOnlineToolBootstrap(plan);
   return withOnlineToolPreparationLocks({deployLock: `${APP}.deploy.lock`, maintenance: MAINTENANCE}, async assertHeld => {
     verifyOrdinaryHistoryBootstrap(plan);
-    const {assertOrdinaryBookingCompatibleHistory} = await import('./booking-handoff-pending.mjs');
+    const {assertOrdinaryBookingCompatibleHistoryUnderPreparation} = await import('./booking-handoff-pending.mjs');
     assertHeld();
-    assertOrdinaryBookingCompatibleHistory();
+    assertOrdinaryBookingCompatibleHistoryUnderPreparation(assertHeld, plan.target);
     assertHeld();
     if (!exists(TOOL_ROOT)) {assertOnlineToolOwnedPath(path.dirname(TOOL_ROOT)); fs.mkdirSync(TOOL_ROOT, {mode: 0o700});}
     const previousUmask = process.umask(0o077);

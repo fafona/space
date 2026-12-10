@@ -36,6 +36,7 @@ const identity = st => Object.fromEntries(['dev', 'ino', 'mode', 'uid', 'nlink',
 const dirIdentity = st => Object.fromEntries(['dev', 'ino', 'mode', 'uid'].map(k => [k, st[k]]));
 const stableObservation = value => {const result = {...value}; delete result.established; return result;};
 const heldLocks = new WeakMap();
+const ordinaryStageHistoryWindows = new WeakMap();
 const ownedReconciliationScopes = new WeakMap();
 function ownedPath(name, kind = 'directory', io = fs) {
   if (typeof name !== 'string' || !path.posix.isAbsolute(name) || path.posix.normalize(name) !== name || /[\\\0\r\n]/.test(name)) fail('path_invalid');
@@ -551,6 +552,12 @@ function assertExistingOperationScopeHeld(token) {
 // does not mint a token, reacquire a lock, or accept an environment bypass.
 export {assertHeldLocks as assertOnlineRetentionHeldLocks};
 
+export function readOrdinaryStageHistoryWindow(lock,target) {
+  const entry=ordinaryStageHistoryWindows.get(lock);
+  if (!entry || target!==entry.target) fail('ordinary_history_lock_required');
+  return entry.read();
+}
+
 /** Async lock scope: never release the parent FD or operation lock while an
  * awaited observation, stop, save or fsync is still outstanding. */
 export async function withOnlineRetentionLocks(work, {io = fs, spawn = spawnSync,
@@ -626,7 +633,20 @@ export async function withApplicationPublicationLocks({target,action,cardBridge}
       retentionHeadSha256:digest(readOwned(ONLINE_RETENTION_ROOT+'.head.json')),at:new Date().toISOString()};
     heldLocks.get(lock).applicationOperationBirth=before.operationBirth;
     privateWrite(directory+'/'+id+'.owner.json',retentionCanonicalText(before));
-    return work(lock);
+    if(action!=='stage-application'||cardBridge)return work(lock);
+    // Only the ordinary, source-checked stage owner above can issue this
+    // read-only witness; no legacy, recovery, card, or injectable lock path.
+    const capture=()=>{
+      assertHeldLocks(lock);
+      return [fs.fstatSync(lock.deployFd,{bigint:true}),fs.lstatSync(DEPLOY_LOCK,{bigint:true}),fs.lstatSync(OPERATION_LOCK,{bigint:true})]
+       .map(st=>[st.dev,st.ino,st.mode,st.uid,st.ctimeNs].map(String).join(':')).join('|');
+    };
+    const initial=capture(),witness=Object.freeze({lane:'stage-application',lockWindowSha256:digest(`stage-application|${target}|${id}|${initial}`)});
+    ordinaryStageHistoryWindows.set(lock,{target,read(){
+      if(capture()!==initial)fail('ordinary_history_lock_drift');
+      return witness;
+    }});
+    try{return await work(lock);}finally{ordinaryStageHistoryWindows.delete(lock);}
   });
 }
 

@@ -14,6 +14,7 @@ import {observeBookingRegistryContinuation} from './booking-registry-tool.mjs';
 import {assertBookingRollbackToolPreparation} from './booking-handoff-retention.mjs';
 import {readOnlineRetentionHistory} from './online-release-retention.mjs';
 import {readTemplate270ClosureReceipt,TEMPLATE270_TARGET} from './ordinary-unpublished-template-closure-reader.mjs';
+import {readTemplate270LockedClosureReceipt,withTemplate270OrdinaryHistoryWindow} from './ordinary-unpublished-template-occupied-history-gate.mjs';
 import {ATTENDANCE_STAGED_REPAIR,assertAttendanceStagedRepairReceipt} from './attendance-staged-tool-repair-policy.mjs';
 import {CONTACT_WECHAT_STAGED_REPAIR,assertContactWechatStagedRepairReceipt} from './contact-wechat-staged-tool-repair-policy.mjs';
 import {LOGIN_UNBUILT_REPAIR,assertLoginUnbuiltRepairReceipt} from './merchant-login-unbuilt-repair-policy.mjs';
@@ -69,7 +70,7 @@ function validateBookingRollbackTerminal({stateText,directory,state,checkPath}){
     fs.readFileSync(source+'/.next/BUILD_ID','utf8').trim()!==proof.buildId)fail('booking_terminal_build_changed');
 }
 
-function bookingHandoffPendingBody({maintenance = MAINTENANCE, releaseRoot = RELEASE_ROOT, fixedStagedRepairReceipt, fixedContactWechatStagedRepairReceipt, fixedLoginUnbuiltRepairReceipt} = {}, checkPath = assertOnlineToolOwnedPath, builtPair, ordinaryHistory) {
+function bookingHandoffPendingBody({maintenance = MAINTENANCE, releaseRoot = RELEASE_ROOT, fixedStagedRepairReceipt, fixedContactWechatStagedRepairReceipt, fixedLoginUnbuiltRepairReceipt} = {}, checkPath = assertOnlineToolOwnedPath, builtPair, ordinaryHistory, lockedHistory) {
   // This is not a CLI skip option. Only the separately reviewed, locked repair
   // entrypoint supplies a complete receipt for its single fixed built/unbuilt case.
   if (fixedStagedRepairReceipt !== undefined) assertAttendanceStagedRepairReceipt(fixedStagedRepairReceipt);
@@ -99,7 +100,14 @@ function bookingHandoffPendingBody({maintenance = MAINTENANCE, releaseRoot = REL
         continue;
       }
       if (name === TEMPLATE270_TARGET) {
-        if (value.status !== 'preparing' || directory !== path.join(RELEASE_ROOT, TEMPLATE270_TARGET) || readTemplate270ClosureReceipt() !== true) fail('release_pending');
+        if (value.status !== 'preparing' || directory !== path.join(RELEASE_ROOT, TEMPLATE270_TARGET)) fail('release_pending');
+        if (lockedHistory===undefined) {
+          if (readTemplate270ClosureReceipt() !== true) fail('release_pending');
+        } else {
+          const before=privateRead(state);
+          if (!before.equals(Buffer.from(stateText)) || readTemplate270LockedClosureReceipt(lockedHistory,stateText) !== true ||
+              !privateRead(state).equals(before)) fail('release_pending');
+        }
         continue;
       }
     }
@@ -264,9 +272,21 @@ export function verifyCertifiedBookingRollbackTerminal(stateText){
 
 export function assertOrdinaryBookingCompatibleHistory(){
   if(arguments.length!==0)fail('booking_unexpected_pending_argument');
+  return ordinaryHistoryScan();
+}
+
+function ordinaryHistoryScan(window){
   const file=new URL('./prepare-online-release-tool.mjs',import.meta.url);
   assertOnlineToolOwnedPath(fileURLToPath(file),'file');
   assertBookingBasePendingGuardSource(fs.readFileSync(file,'utf8'));
-  bookingHandoffPendingBody({},assertOnlineToolOwnedPath,undefined,ORDINARY_HISTORY);
+  bookingHandoffPendingBody({},assertOnlineToolOwnedPath,undefined,ORDINARY_HISTORY,window);
   return true;
+}
+
+export function assertOrdinaryBookingCompatibleHistoryUnderPreparation(checker,target){
+ return withTemplate270OrdinaryHistoryWindow({lane:'tool-preparation',target,lock:checker},ordinaryHistoryScan);
+}
+
+export function assertOrdinaryBookingCompatibleHistoryUnderStage(lock,target){
+ return withTemplate270OrdinaryHistoryWindow({lane:'stage-application',target,lock},ordinaryHistoryScan);
 }

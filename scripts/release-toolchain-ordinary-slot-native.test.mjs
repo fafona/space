@@ -29,6 +29,17 @@ test('isolated Next build and all candidates use the same supported config name'
   assert.doesNotMatch(harness,/'next\.config\.cjs'/);
 });
 
+test('isolated route changes require the previous worker birth to exit before proving either route', () => {
+  const harness = readFileSync(entry,'utf8');
+  assert.match(harness,/left\?\.pid === right\.pid && left\.startTicks === right\.startTicks/);
+  assert.match(harness,/const prior = routerWorkers\(owned\);[\s\S]*?ngx\(owned,\['-s','reload'\]\);[\s\S]*?!sameBirth\(currentFact\(prior\[0\]\),prior\[0\]\)/);
+  assert.match(harness,/atomically\(isolated\.file,routed\);\s+await reloadAndDrain\(isolated\);\s+await until/);
+  assert.match(harness,/atomically\(isolated\.file,before\);[\s\S]*?await reloadAndDrain\(isolated\);[\s\S]*?verifyVersion\(restored,baselineTarget,true\)/);
+  assert.match(harness,/assert\.equal\(unhealthy\.status,503\)/);
+  assert.match(harness,/error\.message === 'application_publication_recovered_not_published'/);
+  assert.match(harness,/assert\.equal\(failure\.errorSha256,digest\('slot_native_injected_routed_health_failure'\)\)/);
+});
+
 test('3111 workflow is unprivileged repository access and strips environment before the offline lab', () => {
   assert.match(workflow, /^on:\s*\n +pull_request:\s*\n +branches: \[main\]/m);
   assert.match(workflow, /^permissions:\s*\n +contents: read\s*$/m);

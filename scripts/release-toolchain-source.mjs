@@ -7,9 +7,18 @@ export const RELEASE_REQUIRED_JOBS=Object.freeze(['Quality','Code, Tests and Bui
  'Pages Client Write ACL PostgreSQL Acceptance','Recovery Content PostgreSQL Acceptance','Isolated Maintenance Ingress Acceptance','Isolated Supabase Scheduler Acceptance']);
 export const RELEASE_SAFETY_JOB='Packaged Tools And Real Ingress Boundary';
 const revision=v=>typeof v==='string'&&/^[a-f0-9]{40}$/.test(v);
+const template270V2ToolOnlyPaths=new Set([
+ 'scripts/ordinary-unpublished-template-dual-nginx-anchor.mjs',
+ 'scripts/ordinary-unpublished-template-occupied-closure-review.mjs',
+ 'scripts/ordinary-unpublished-template-occupied-closure-store.mjs',
+ 'scripts/ordinary-unpublished-template-occupied-history-gate.mjs',
+ 'scripts/ordinary-unpublished-template-occupied-source-admission.mjs',
+ 'scripts/ordinary-unpublished-template-occupied-source-admission.offline-check.mjs',
+]);
 export function toolOnlySourcePath(file){
  if(file==='release/application-release.json'||/^scripts\/application-release[\w-]*\.mjs$/.test(file))return true;
  if(/^scripts\/ordinary-unpublished-template-closure(?:-(?:bootstrap|fs|policy|reader))?\.mjs$/.test(file))return true;
+ if(template270V2ToolOnlyPaths.has(file))return true;
  if(/^scripts\/ordinary-unpublished-template-standalone-(?:close-isolated|launcher|package|trust)\.mjs$/.test(file))return true;
  if(/\.(?:test|spec)\.(?:[cm]?[jt]s|[jt]sx)$/.test(file)||/^scripts\/test_[a-z0-9_]+\.py$/.test(file)||file.startsWith('scripts/test-support/')||file.startsWith('docs/')||file.startsWith('.github/'))return true;
  return /^scripts\/(?:release-toolchain[\w-]*(?:\.test)?\.(?:mjs|py)|(?:booking-(?:handoff|ready|dependency|ci|formal|registry|compatibility|publication|built-smoke)[\w-]*|online-(?:traffic|release)[\w-]*|prepare-online-release-tool|production-maintenance-ingress-acceptance|booking-(?:atomic-worker|release-probe)|test_booking_(?:handoff|ready)_pm2_[\w-]+)\.(?:mjs|py))$/.test(file);

@@ -3,7 +3,7 @@
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {assertOnlineRetentionHeldLocks} from './online-release-retention-writer.mjs';
-import {assertOrdinaryBookingCompatibleHistory} from './booking-handoff-pending.mjs';
+import {assertOrdinaryBookingCompatibleHistoryUnderPreparation,assertOrdinaryBookingCompatibleHistoryUnderStage} from './booking-handoff-pending.mjs';
 import {createOnlineReleaseToolPlan, verifyOnlineReleaseTool, withOnlineToolPreparationLocks} from './prepare-online-release-tool.mjs';
 import {bookingHostRead} from './booking-handoff-host-io.mjs';
 
@@ -13,17 +13,18 @@ const SHA = /^[a-f0-9]{40}(?![\s\S])/;
 const need = (condition, code) => {if (!condition) throw Error(`application_history_${code}`);};
 
 export function assertOrdinaryApplicationHistoryPreflight({target, baseline, lock}) {
-  return checkHistory(target, baseline, () => assertOnlineRetentionHeldLocks(lock));
+  return checkHistory(target, baseline, () => assertOnlineRetentionHeldLocks(lock),
+    () => assertOrdinaryBookingCompatibleHistoryUnderStage(lock,target));
 }
 
-function checkHistory(target, baseline, assertHeld) {
+function checkHistory(target, baseline, assertHeld, scan) {
   assertHeld();
   need(SHA.test(target ?? '') && SHA.test(baseline ?? '') && target !== baseline, 'identity');
   const marker = ROOT + '/active.json', initial = bookingHostRead(marker);
   need(JSON.parse(initial).target === baseline, 'baseline');
   // The target may be a pending continuation only through its existing
   // reviewed authority, not a way to filter its record out of this scan.
-  assertOrdinaryBookingCompatibleHistory();
+  scan();
   assertHeld();
   need(bookingHostRead(marker) === initial, 'baseline_changed');
   return true;
@@ -42,7 +43,8 @@ async function main(args) {
   verifyOnlineReleaseTool(plan);
   return withOnlineToolPreparationLocks({deployLock: `${APP}.deploy.lock`, maintenance: MAINTENANCE}, assertHeld => {
     verifyOnlineReleaseTool(plan);
-    checkHistory(target, baseline, assertHeld);
+    checkHistory(target, baseline, assertHeld,
+      () => assertOrdinaryBookingCompatibleHistoryUnderPreparation(assertHeld,target));
     return {kind: 'ordinary-application-history-preflight', target, baseline, verified: true, publicationStarted: false};
   }, {existingDeployLock: true});
 }
