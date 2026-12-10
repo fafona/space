@@ -161,9 +161,11 @@ function currentFact(expected) {
   catch (error) {if (['ENOENT', 'ESRCH'].includes(error.code)) return null; throw error;}
 }
 
+const sameBirth = (left,right) => left?.pid === right.pid && left.startTicks === right.startTicks;
+
 function sameProcess(expected) {
   const current = currentFact(expected);
-  requireFact(current && current.pid === expected.pid && current.startTicks === expected.startTicks &&
+  requireFact(current && sameBirth(current,expected) &&
     current.executable === expected.executable && current.cwd === expected.cwd, 'slot_native_process_identity');
 }
 
@@ -294,11 +296,37 @@ async function runNative() {
     return assertOrdinaryReleaseReservedSlot({phase, expected, listeners, connections,
       processes:registry(), nginxText:ngx(router,['-T'])});
   };
-  function reload() {
-    sameProcess(router.master);
-    assert.equal(text(router.pid).trim(), String(router.master.pid));
-    ngx(router,['-t']);
-    ngx(router,['-s','reload']);
+  function routerWorkers(owned) {
+    const master = owned.master;
+    sameProcess(master);
+    assert.equal(text(owned.pid).trim(),String(master.pid));
+    const children = text(pidDir(master.pid)+'/task/'+master.pid+'/children').trim().split(/\s+/).filter(Boolean).map(Number);
+    const workers = [];
+    for (const pid of children) {
+      try {
+        const command = text(pidDir(pid)+'/cmdline').replace(/\0+$/,'');
+        const worker = fact(pid);
+        if (!worker) continue;
+        requireFact(worker.ppid === master.pid && worker.executable === nginx && worker.cwd === owned.directory &&
+          /^nginx: worker process(?: is shutting down)?$/.test(command),'slot_native_router_worker_identity');
+        workers.push({...worker,draining:command !== 'nginx: worker process'});
+      } catch (error) {if (!['ENOENT','ESRCH'].includes(error.code)) throw error;}
+    }
+    sameProcess(master);
+    return workers;
+  }
+  async function reloadAndDrain(owned) {
+    ngx(owned,['-t']);
+    const prior = routerWorkers(owned);
+    requireFact(prior.length === 1 && !prior[0].draining,'slot_native_router_initial_generation');
+    ngx(owned,['-s','reload']);
+    // A successful HTTP probe after HUP is not proof that the previous worker
+    // stopped handling requests. This fixture owns one worker and no external clients.
+    await until(()=>{
+      const current = routerWorkers(owned);
+      return current.length === 1 && !current[0].draining && !sameBirth(current[0],prior[0]) &&
+        !sameBirth(currentFact(prior[0]),prior[0]);
+    },'slot_native_router_generation_unconfirmed');
   }
   async function stopRouter() {
     if (!router) return;
@@ -395,6 +423,7 @@ location / {proxy_pass http://${address}:${baselinePort}; proxy_set_header Conne
     const routed = ordinaryReservedOnlineProxy(isolated.original,baselinePort,candidatePort,candidateTarget);
     const receipt = {oldHash:digest(before),newHash:digest(routed)};
     let adapterState = null, attempt, sealed, recoveryName, observedFault = false, foreignDriftRejected = false;
+    let rollbackPhase = 'before_failure';
     const identityState = status => {adapterState = {target:candidateTarget,baseline:baselineTarget,status};};
     const execute = runJournaledOrdinaryApplicationPublication({
       root:isolated.journalRoot,target:candidateTarget,baseline:baselineTarget,inventorySha256,
@@ -425,7 +454,7 @@ location / {proxy_pass http://${address}:${baselinePort}; proxy_set_header Conne
         assertOnlineProxyRestoreOwnership(fs.readFileSync(isolated.file),receipt);
         identityState('activating');
         atomically(isolated.file,routed);
-        reload();
+        await reloadAndDrain(isolated);
         await until(async()=>{verifyVersion(await versionAt(ingressPort),candidateTarget,true);return true;},
           'slot_native_candidate_ingress_not_ready');
         observeSlot('routed',identity);
@@ -471,6 +500,7 @@ location / {proxy_pass http://${address}:${baselinePort}; proxy_set_header Conne
       },
       verifyExistingCompletion:()=>false, // This case owns a fresh root; an existing completion is an error.
       recover:async owned=>{
+        rollbackPhase = 'verify_config_ownership';
         assert.equal(owned,attempt);
         const installed = fs.readFileSync(isolated.file), hash = digest(installed);
         if (observedFault) {
@@ -482,13 +512,16 @@ location / {proxy_pass http://${address}:${baselinePort}; proxy_set_header Conne
         assertOnlineProxyRestoreOwnership(installed,receipt);
         if (hash!==receipt.oldHash) {
           atomically(isolated.file,before);
-          reload();
+          rollbackPhase = 'reload_and_verify_worker_exit';
+          await reloadAndDrain(isolated);
         }
+        rollbackPhase = 'verify_restored_ingress';
         await until(async()=>{verifyVersion(await versionAt(ingressPort),baselineTarget,true);return true;},
           'slot_native_rollback_unconfirmed');
         const restored = await versionAt(ingressPort);
         verifyVersion(restored,baselineTarget,true);
         assert.deepEqual(fs.readFileSync(isolated.file),before);
+        rollbackPhase = 'verify_retained_processes_and_slot';
         await confirmLegacy();
         observeSlot('private',identity);
         identityState('rolled-back');
@@ -497,6 +530,7 @@ location / {proxy_pass http://${address}:${baselinePort}; proxy_set_header Conne
           oldVersionsAndEvidenceRetained:true,mailEnabled:false,isolatedFixture:true,
           isolatedRehearsalId:rehearsalId,isolatedAttemptId:attempt.attemptId,
           formalHostAdapterExecuted:false,publicationAuthority:false};
+        rollbackPhase = 'write_recovery_record';
         recoveryName = writeOrdinaryApplicationRecoveryRecord({root:isolated.journalRoot,target:candidateTarget,baseline:baselineTarget,
           inventorySha256,result});
         return result;
@@ -505,7 +539,15 @@ location / {proxy_pass http://${address}:${baselinePort}; proxy_set_header Conne
     const completedPath = path.join(isolated.journalRoot,'completed.json');
     let filename, recorded, certificateCopy;
     if (failAfterSwitch) {
-      await assert.rejects(execute,/application_publication_recovered_not_published$/);
+      await assert.rejects(execute,error=>{
+        if (error.message === 'application_publication_recovered_not_published') return true;
+        const code = error.code === 'ERR_ASSERTION' ? 'assertion_failed' :
+          /^(?:slot_native|application_publication|ordinary_release_reserved_slot)_[a-z0-9_]+$/.test(error.message??'') ?
+            error.message : 'unconfirmed';
+        console.error(JSON.stringify({kind:'ordinary-release-slot-rollback-refused',phase:rollbackPhase,
+          code,observedFault,publicationAuthority:false}));
+        return false;
+      });
       assert.equal(observedFault,true);
       assert.equal(foreignDriftRejected,true);
       assert.equal(adapterState?.status,'rolled-back');
