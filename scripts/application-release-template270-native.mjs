@@ -23,6 +23,7 @@ import {assertBookingAtomicWorkerGate,assertBookingAtomicWorkerEnvironment} from
 import {assertBookingWorkerExecutionRevision} from './release-toolchain-worker-release-contract.mjs';
 import {captureProcessFact} from './application-release-template270-native-process.mjs';
 import {assertSameNodeProcess} from './release-toolchain-process-identity.mjs';
+import {TEMPLATE270_PUBLISHER_PROPERTIES,template270PublisherJob,assertTemplate270PublisherJob} from './application-release-template270-native-job.mjs';
 import {bookingHostRun} from './booking-handoff-host-io.mjs';
 import {WEB_RELEASE_PROXY,WEB_RELEASE_FILES} from './web-presentation-release-policy.mjs';
 const APP='/www/wwwroot/merchant-space',ROOT='/var/lib/faolla-online-release',MAINTENANCE='/var/lib/faolla-maintenance/merchant-space';
@@ -96,11 +97,25 @@ function artifacts(){
  exactDirectory(P.publication+'/'+P.attempt,Object.keys(FILES).filter(f=>path.posix.dirname(f)===P.publication+'/'+P.attempt).map(f=>path.posix.basename(f)));
  return values;
 }
-function declarations(){
+function declarations(context,baseline){
  const records=[];
  const observe=(name,args)=>{const text=bookingHostRun(name,args);noReference(text);records.push([name,args,hash(text)]);return text;};
  // Queued services can otherwise wait for our locks and start after close.
- need(observe('/usr/bin/systemctl',['list-jobs','--no-legend','--no-pager']).trim()==='','queued_systemd_job');
+ const jobArgs=['list-jobs','--no-legend','--no-pager'],jobs=observe('/usr/bin/systemctl',jobArgs),job=template270PublisherJob(jobs,context);
+ let verifyPublisher=()=>equal(bookingHostRun('/usr/bin/systemctl',jobArgs),jobs,'publisher_job_changed');
+ if(job){
+  context.recheck();const caller=captureProcessFact(process.pid),parent=captureProcessFact(caller.parentPid);
+  need(caller.parentPid===process.ppid,'publisher_ancestry');
+  const readGroup=pid=>fs.readFileSync('/proc/'+pid+'/cgroup','utf8'),callerCgroup=readGroup(caller.pid),parentCgroup=readGroup(parent.pid);
+  const unitArgs=['show',job.unit,'--no-pager','--all','--property='+TEMPLATE270_PUBLISHER_PROPERTIES.join(',')],unitText=observe('/usr/bin/systemctl',unitArgs);
+  assertTemplate270PublisherJob({context,baseline,source:SOURCE,jobs,unitText,caller,parent,callerCgroup,parentCgroup});
+  verifyPublisher=()=>{
+   assertSameNodeProcess(captureProcessFact(caller.pid),caller);assertSameNodeProcess(captureProcessFact(parent.pid),parent);
+   equal(readGroup(caller.pid),callerCgroup,'publisher_cgroup_changed');equal(readGroup(parent.pid),parentCgroup,'publisher_cgroup_changed');
+   equal(bookingHostRun('/usr/bin/systemctl',jobArgs),jobs,'publisher_job_changed');equal(bookingHostRun('/usr/bin/systemctl',unitArgs),unitText,'publisher_unit_changed');context.recheck();
+  };verifyPublisher();
+  records.push(['current-publisher',stableFact(caller),stableFact(parent),callerCgroup,parentCgroup]);
+ }
  const units=observe('/usr/bin/systemctl',['list-units','--all','--plain','--no-legend','--no-pager','--type=service,timer,path,socket'])
   .split('\n').filter(l=>l.trim()).map(l=>l.trim().split(/\s+/u)[0]);
  need(units.length>0&&units.length<4096&&units.every(u=>/^[A-Za-z0-9@_.:\\-]+$/u.test(u)),'unit_inventory');
@@ -128,6 +143,7 @@ function declarations(){
    if(s.isDirectory())visit(f);else need(n==='.SEQ'&&s.isFile(),'queued_at_job');}};visit(dir);records.push([dir,'no-jobs']);
  }
  for(const name of WEB_RELEASE_FILES){const r=readOwned(WEB_RELEASE_PROXY+'/'+name,false);noReference(r.bytes);records.push([name,r.sha256]);}
+ verifyPublisher();
  return nativeDigest(records);
 }
 function retainedWindow(snapshot){
@@ -178,7 +194,7 @@ function observeProtected(token,stateText){
   readOwned(P.ownerDirectory+'/.next/BUILD_ID',false).bytes.toString().trim()===P.ownerBuild,'owner_build');
  const fact=captureProcessFact(owner.pid);need(fact.uid===0&&fact.parentPid===snapshot.daemon.pid&&fact.cwd===P.ownerDirectory&&fact.executable==='/usr/bin/node','owner_process');
  const ownerEnvironment=assertTemplate270ProcessEnvironment(fs.readFileSync('/proc/'+owner.pid+'/environ'),owner);
- const processes=sampleTemplate270Processes(fs),declarationDigest=declarations();
+ const processes=sampleTemplate270Processes(fs),declarationDigest=declarations(context,window.value.active);
  assertSameNodeProcess(captureProcessFact(owner.pid),fact);equal(collectFormalBookingPm2Registry().rows.map(normalizeProcess),window.current,'registry_changed');
  equal(artifacts(),original,'originals_changed');need(fs.readFileSync('/proc/sys/kernel/random/boot_id','utf8').trim()===bootId,'boot_changed');context.recheck();
  const value={kind:P.kind,target:P.target,baseline:P.baseline,bootId,artifacts:original,sourceRevision:tool.revision,sourceInventorySha256:tool.inventorySha256,
@@ -199,7 +215,7 @@ function verifyIssuerProtected(receipt,current){
  // JSON producer. Later ordinary source may differ and is independently checked.
  const issuer=receipt.observation.sourceRevision;
  need(inspectPinnedExecutionSource({revision:issuer,directory:'/var/lib/faolla-online-code/'+issuer}).inventorySha256===receipt.observation.sourceInventorySha256,'issuer_source');
- for(const name of ['policy','proc','files','pm2','process',null]){
+ for(const name of ['policy','proc','files','pm2','process','job',null]){
   const file='scripts/application-release-template270-native'+(name?'-'+name:'')+'.mjs';
   need(sourceGit(APP,['show',issuer+':'+file]).equals(readOwned(SOURCE+'/'+file,false).bytes),'issuer_semantics');
  }

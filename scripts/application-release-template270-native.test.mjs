@@ -13,6 +13,7 @@ import {TEMPLATE270_PRODUCTION_BINDING} from './ordinary-unpublished-template-cl
 import {toolOnlySourcePath} from './release-toolchain-source.mjs';
 import {captureProcessFact} from './application-release-template270-native-process.mjs';
 import {assertSameNodeProcess} from './release-toolchain-process-identity.mjs';
+import {TEMPLATE270_PUBLISHER_PROPERTIES,template270PublisherJob,template270SystemdCgroup,assertTemplate270PublisherJob} from './application-release-template270-native-job.mjs';
 const h='a'.repeat(64),revision='a'.repeat(40);
 function observation(){return {kind:P.kind,target:P.target,baseline:P.baseline,bootId:'12345678-1234-1234-1234-123456789abc',
  artifacts:Object.fromEntries(Object.entries(FILES).map(([file,sha256])=>[file,{sha256,identity:'1:2:33152:0:1:4:5:6'}])),
@@ -44,7 +45,35 @@ test('receipt permits a freshly independently validated retained window, never c
 test('native read cannot accept caller-supplied lock or facts, and leaves V1 unqualified',()=>{
  assert.equal(TEMPLATE270_PRODUCTION_BINDING,null);
  assert.throws(()=>readTemplate270NativeClosure({},new Proxy({}, {get(){assert.fail('untrusted state read');}})),/history_lock_required/);
- for(const suffix of ['', '-policy','-proc','-files','-pm2','-process'])assert.equal(toolOnlySourcePath('scripts/application-release-template270-native'+suffix+'.mjs'),true);
+ for(const suffix of ['', '-policy','-proc','-files','-pm2','-process','-job'])assert.equal(toolOnlySourcePath('scripts/application-release-template270-native'+suffix+'.mjs'),true);
+});
+function publisherFixture(){
+ const target='a'.repeat(40),baseline='b'.repeat(40),source='/var/lib/faolla-online-code/'+target,unit='faolla-application-publish-'+target+'.service',entry=source+'/scripts/application-release-publish.mjs';
+ const show=(action,pid)=>'{ path=/usr/bin/node ; argv[]=/usr/bin/node '+entry+' '+action+' '+target+' '+baseline+' ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid='+pid+' ; code=(null) ; status=0/0 }';
+ const fields=Object.fromEntries(TEMPLATE270_PUBLISHER_PROPERTIES.map(k=>[k,'']));Object.assign(fields,{Id:unit,LoadState:'loaded',Type:'oneshot',ActiveState:'activating',SubState:'start',Transient:'yes',
+  MainPID:'100',ControlPID:'0',ControlGroup:'/system.slice/'+unit,WorkingDirectory:source,Restart:'no',KillMode:'control-group',ExecStart:show('run',100),ExecStopPost:show('recover',0)});
+ const fact={uid:0,executable:'/usr/bin/node',cwd:source,startTicks:'42'};
+ return {context:{lane:'stage-application',target},baseline,source,jobs:'12 '+unit+' start running\n',fields,
+  caller:{...fact,pid:101,parentPid:100,commandLine:['/usr/bin/node',source+'/scripts/online-traffic-release.mjs','stage-application',target,baseline]},
+  parent:{...fact,pid:100,parentPid:1,commandLine:['/usr/bin/node',entry,'run',target,baseline]},
+  callerCgroup:'1:name=systemd:/system.slice/'+unit+'\n2:cpu,cpuacct:/other-controller-path\n',parentCgroup:'1:name=systemd:/system.slice/'+unit+'\n2:cpu,cpuacct:/different-controller-path\n'};
+}
+const jobInput=f=>({...f,unitText:Object.entries(f.fields).map(([k,v])=>k+'='+v).join('\n')+'\n'});
+test('only the exact running stage publisher job is admitted through its real ancestry, unit and systemd cgroup',()=>{
+ const f=publisherFixture();assert.equal(assertTemplate270PublisherJob(jobInput(f)).id,'12');
+ const v2=structuredClone(f);v2.callerCgroup=v2.parentCgroup='0::'+f.fields.ControlGroup+'\n';assert.equal(assertTemplate270PublisherJob(jobInput(v2)).unit,f.fields.Id);
+ assert.equal(template270PublisherJob('',{lane:'tool-preparation',target:f.context.target}),null);
+ for(const mutate of [v=>v.context.lane='tool-preparation',v=>v.jobs=v.jobs.replace('running','waiting'),v=>v.jobs=v.jobs.replace('start','stop'),v=>v.jobs+=v.jobs,
+  v=>v.jobs=v.jobs.replace(v.context.target,'c'.repeat(40)),v=>v.parent.pid=999,v=>v.parent.parentPid=2,v=>v.caller.parentPid=999,v=>v.caller.uid=1001,
+  v=>v.caller.commandLine[2]='finish-stage',v=>v.parent.commandLine[2]='recover',v=>v.parent.cwd='/tmp',v=>v.parent.executable='/other/node',v=>v.parent.startTicks='0',
+  v=>v.callerCgroup='1:name=systemd:/other\n',v=>v.parentCgroup+='0::'+v.fields.ControlGroup+'\n',
+  v=>v.fields.Type='simple',v=>v.fields.Transient='no',v=>v.fields.ActiveState='active',v=>v.fields.SubState='running',v=>v.fields.MainPID='999',v=>v.fields.ControlPID='100',
+  v=>v.fields.ExecStartPre='/bin/true',v=>v.fields.EnvironmentFiles='/tmp/env',v=>v.fields.User='root',v=>v.fields.ExecStart+=' '+v.fields.ExecStart,
+  v=>v.fields.ExecStart=v.fields.ExecStart.replace('ignore_errors=no','ignore_errors=yes'),v=>v.fields.ExecStart=v.fields.ExecStart.replace(' run ',' recover '),
+  v=>v.fields.ExecStopPost=v.fields.ExecStopPost.replace(' recover ',' run '),v=>delete v.fields.ExecStopPost]){
+  const bad=structuredClone(f);mutate(bad);assert.throws(()=>assertTemplate270PublisherJob(jobInput(bad)));
+ }
+ for(const text of ['','1:cpu:/system.slice/anything\n','1:name=systemd:/one\n2:name=systemd:/one\n','0::/one\n0::/one\n'])assert.throws(()=>template270SystemdCgroup(text));
 });
 test('native read-only adapters preserve the exact existing collector and process witness implementations',()=>{
  const read=name=>fs.readFileSync(new URL('./'+name,import.meta.url),'utf8');
