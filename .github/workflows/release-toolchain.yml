@@ -9,6 +9,7 @@ on:
     branches: [main, master]
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
@@ -241,9 +242,10 @@ jobs:
           fi
       - name: Preserve Synthetic Reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: release-toolchain-ingress-evidence
+          name: ${{ github.run_attempt == '1' && 'release-toolchain-ingress-evidence' || format('release-toolchain-ingress-evidence-r{0}-a{1}', github.run_id, github.run_attempt) }}
+          overwrite: false
           path: |
             /tmp/faolla-release-toolchain-lab-*/**/*.json
             ${{ runner.temp }}/release-toolchain-native-evidence.tar
@@ -276,12 +278,24 @@ jobs:
           if-no-files-found: error
           overwrite: false
           retention-days: 7
+      - name: Wait For Template270 Standalone Source Visibility
+        if: ${{ success() && steps.template270_pack.outcome == 'success' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ARTIFACT_KIND: template270-standalone-source
+          SAVED_ARTIFACT_ID: ${{ steps.template270_upload.outputs.artifact-id }}
+          SAVED_ARTIFACT_DIGEST: ${{ steps.template270_upload.outputs.artifact-digest }}
+          ARTIFACT_HEAD_SHA: ${{ github.sha }}
+        run: node scripts/release-toolchain-artifact-readback.mjs
       - name: Read Back Template270 Standalone Source
         if: >-
           ${{ success() && steps.template270_pack.outcome == 'success' &&
               steps.template270_upload.outputs.artifact-id != '' && steps.template270_upload.outputs.artifact-digest != '' }}
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ github.run_id }}
           artifact-ids: ${{ steps.template270_upload.outputs.artifact-id }}
           path: ${{ steps.template270_pack.outputs.download_directory }}
           merge-multiple: true
@@ -319,6 +333,15 @@ jobs:
           if-no-files-found: error
           overwrite: false
           retention-days: 7
+      - name: Wait For Template270 V2 Review Source Visibility
+        if: ${{ success() && steps.template270_v2_pack.outcome == 'success' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ARTIFACT_KIND: template270-occupied-v2-source
+          SAVED_ARTIFACT_ID: ${{ steps.template270_v2_upload.outputs.artifact-id }}
+          SAVED_ARTIFACT_DIGEST: ${{ steps.template270_v2_upload.outputs.artifact-digest }}
+          ARTIFACT_HEAD_SHA: ${{ github.sha }}
+        run: node scripts/release-toolchain-artifact-readback.mjs
       - name: Read Back Template270 V2 Review Source
         id: template270_v2_readback
         if: >-
@@ -326,6 +349,9 @@ jobs:
               steps.template270_v2_upload.outputs.artifact-id != '' && steps.template270_v2_upload.outputs.artifact-digest != '' }}
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ github.run_id }}
           artifact-ids: ${{ steps.template270_v2_upload.outputs.artifact-id }}
           path: ${{ steps.template270_v2_pack.outputs.download_directory }}
           merge-multiple: true
