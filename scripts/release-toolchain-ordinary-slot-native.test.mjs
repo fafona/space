@@ -52,6 +52,23 @@ test('3111 workflow is unprivileged repository access and strips environment bef
   assert.doesNotMatch(workflow, /pull_request_target|workflow_dispatch|secrets\.|contents:\s*write|\benvironment:|\bssh\b/i);
 });
 
+test('slot rehearsal runs for its shared source and package dependencies, not only the native entry', () => {
+  const trigger = workflow.replace(/\r\n/g,'\n').split('\npermissions:')[0];
+  const paths = [...trigger.matchAll(/^      - '([^']+)'$/gm)].map(match=>match[1]);
+  const matches = file=>paths.some(pattern=>new RegExp('^'+pattern
+    .replace(/[.+^${}()|[\]\\]/g,'\\$&').replace(/\*/g,'[^/]*')+'$').test(file));
+  const directImports = [...readFileSync(entry,'utf8').matchAll(/from ['"]\.\/([^'"]+)['"]/g)]
+    .map(match=>'scripts/'+match[1]);
+  assert.ok(directImports.length>0,'the real harness imports must be inspected');
+  for (const file of [...directImports, 'package.json', 'package-lock.json',
+    'scripts/prepare-online-release-tool.mjs', 'scripts/booking-handoff-host-io.mjs',
+    'scripts/production-maintenance-pm2-adapter.mjs', 'scripts/production-maintenance-pm2-dump.py',
+    'scripts/release-toolchain-source.mjs', 'scripts/release-toolchain-profiles.mjs']) {
+    assert.ok(matches(file),`${file} must trigger the isolated slot rehearsal`);
+  }
+  assert.equal(matches('docs/unrelated.md'),false);
+});
+
 test('isolated CI retains both actual writer records and the verified retention certificate, never whole workspaces or dumps', () => {
   const upload = workflow.slice(workflow.indexOf('uses: actions/upload-artifact@'));
   const fixture = readFileSync(entry,'utf8');

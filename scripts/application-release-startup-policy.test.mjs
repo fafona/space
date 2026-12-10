@@ -47,9 +47,11 @@ test('maintenance head binding changes exactly one field and cannot authorize fo
 });
 
 test('ordinary controller and navigation have exact pins; startup, authority and lock mechanics stay at the accepted source',()=>{
- // Completion and recovery evidence now have stricter checks. Keep the
- // full-file pin and independently preserve the protected boundaries of #322.
- const pins={'application-release-publish.mjs':'24951b6bee53ef17138b0c192459ad4239e7f46245596f0243215d156de9105f',
+ // The reviewed child supervision now bounds failed identity capture and
+ // timer errors. Keep the current full-file pin and independently preserve
+ // the original admission, startup and lock boundaries; historical source
+ // admission pins are not changed by this future-controller correction.
+ const pins={'application-release-publish.mjs':'87df60c37704efacb917a47fce447bcd5130c38b474c7ea3cfb35e9231ddb28e',
   'application-release-navigation-policy.mjs':'3d39c96c07b177d05be0e3d43c34e9917c92280efb50cef549d92b1aeb45cc9e',
   'application-release-navigation-source.mjs':'be856391389cb1d3e35a3e55f9610f3edfe42d148eb5b04e77b935d976692b4f',
   'application-release-navigation-continuation.mjs':'466070f3ac4b036f7bbb4692fec21d00bb8c26eb5141246a7be80669ab6542ac'};
@@ -64,7 +66,7 @@ test('ordinary controller and navigation have exact pins; startup, authority and
  assert.equal(createHash('sha256').update(controller.slice(startup)).digest('hex'),'de75379a93af90f99c220adeefa3b5aaa014c10547d874147a9401e142660817');
  for(const [first,last,hash]of [
   ['export function applicationPublicationServicePlan','function invocation(','f87343aaf8602418955f37ad45094ac6f743f841415448715533116c2b45ac82'],
-  ['function jobLock(','export async function executeOrdinaryApplicationPublication(','68661336c5e97c114e98334658e2b28294659b78c6eb402e9b6d38557861ff84'],
+  ['function jobLock(','async function child(','797ca451fb13df10a4b8edb36898475884f88935e815f2c54f423034f6f192af'],
  ]){
   const start=controller.indexOf(first),end=controller.indexOf(last,start);
   assert.ok(start>=0&&end>start);

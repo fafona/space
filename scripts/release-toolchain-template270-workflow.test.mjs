@@ -11,7 +11,7 @@ test('only the existing protected-main push job produces and registers a source-
  assert.equal(sections.length,2);
  const [unchanged,remaining]=sections;
  const tail=remaining.split('      - name: Prepare Template270 V2 Review Source\n')[0];
- assert.match(unchanged,/^on:\n  pull_request:\n    paths:\n/m);
+ assert.match(unchanged,/^on:\n  pull_request:\n/m);
  assert.match(unchanged,/^  push:\n    branches: \[main, master\]\n/m);
  assert.doesNotMatch(unchanged,/^  (?:workflow_dispatch|workflow_call|pull_request_target|workflow_run):/m);
  assert.equal([...workflow.matchAll(/^  ([a-z][a-z0-9_]*):\n    name:/gm)].map(m=>m[1]).join(','),'toolchain');
