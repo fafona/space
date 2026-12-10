@@ -117,6 +117,9 @@ function declarations(context,baseline){
   };verifyPublisher();
   records.push(['current-publisher',stableFact(caller),stableFact(parent),callerCgroup,parentCgroup]);
  }
+ // show replaces multiline string values with [unprintable]. Keep the old
+ // complete listing scan/hash for Description references; never parse its rows.
+ observe('/usr/bin/systemctl',['list-units','--all','--plain','--no-legend','--no-pager','--type=service,timer,path,socket']);
  // D-Bus enumeration order is not authority. Preserve the complete sorted
  // inventory without retaining a second, unstable hash of the raw Id order.
  const inventory=template270UnitInventory(bookingHostRun('/usr/bin/systemctl',TEMPLATE270_UNIT_INVENTORY_ARGS)),units=inventory.units;

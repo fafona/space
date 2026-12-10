@@ -64,16 +64,21 @@ test('machine unit inventory preserves escaped names and canonicalizes the compl
  assert.notEqual(template270UnitInventory('Id=other.service\n'+text).sha256,first.sha256);
 });
 
-test('multiline descriptions cannot invent unit IDs and their references remain checked in full declarations',()=>{
+test('multiline descriptions cannot invent unit IDs and the raw listing retains references hidden by show',()=>{
  const description='diagnostic line\ncontinuation(with-parentheses)\nthird line';
  const human='diagnostic.service loaded active running '+description+'\nother.timer loaded inactive dead timer\n';
  const legacy=human.split('\n').filter(line=>line.trim()).map(line=>line.trim().split(/\s+/u)[0]);
  assert.equal(legacy.length,4);assert.ok(legacy.some(unit=>!/^[A-Za-z0-9@_.:\\-]+$/u.test(unit)));
  assert.throws(()=>template270UnitInventory(human),{message:'template270_native_unit_inventory'});
  assert.deepEqual(template270UnitInventory('Id=other.timer\n\nId=diagnostic.service\n').units,['diagnostic.service','other.timer']);
- const shown='Id=diagnostic.service\nDescription='+description+'\nExecStart=/usr/bin/true\n';
+ const shown='Id=diagnostic.service\nDescription=[unprintable]\nExecStart=/usr/bin/true\n';
  assert.doesNotThrow(()=>assertNoTemplate270Reference(shown));
- assert.throws(()=>assertNoTemplate270Reference(shown.replace(description,description+'\n'+P.directory)),{message:'template270_native_candidate_reference_present'});
+ assert.doesNotThrow(()=>assertNoTemplate270Reference(human));
+ for(const reference of [P.directory,P.target]){
+  const hidden=human.replace(description,description+'\n'+reference);
+  assert.throws(()=>assertNoTemplate270Reference(hidden),{message:'template270_native_candidate_reference_present'});
+  assert.deepEqual(template270UnitInventory('Id=diagnostic.service\nId=other.timer\n').units,['diagnostic.service','other.timer']);
+ }
  // The reference check runs on the raw input before an unknown record can be rejected or removed.
  assert.throws(()=>template270UnitInventory('Description='+P.target+'\nId=clean.service\n'),{message:'template270_native_candidate_reference_present'});
 });
