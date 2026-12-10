@@ -7,6 +7,7 @@ on:
       - '.github/workflows/release-evidence-rerun-isolated.yml'
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
@@ -34,7 +35,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]*$ ]]
           [[ "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
-          node --test scripts/release-toolchain-template270-workflow.test.mjs scripts/release-toolchain-worker-release-ci.test.mjs
+          node --test scripts/release-toolchain-template270-workflow.test.mjs scripts/release-toolchain-worker-release-ci.test.mjs scripts/release-toolchain-rehearsal-evidence-export.test.mjs
           printf 'synthetic-only run=%s attempt=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$RUNNER_TEMP/synthetic-rerun-proof.txt"
       - name: Upload the synthetic artifact with the real release naming rule
         id: artifact
@@ -48,6 +49,11 @@ jobs:
       - name: Read back this attempt by exact artifact ID
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
+          # Bind the public REST reader to this exact run. The runtime backend
+          # can list a newly uploaded ID while its download lookup cannot see it.
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ github.run_id }}
           artifact-ids: ${{ steps.artifact.outputs.artifact-id }}
           path: ${{ runner.temp }}/synthetic-rerun-readback
           merge-multiple: true

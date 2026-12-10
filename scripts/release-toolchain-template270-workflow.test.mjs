@@ -49,7 +49,13 @@ test('PR-only artifact rehearsal exercises the same pinned upload name and never
  }
  assert.match(isolatedRerun,/^on:\n  pull_request:\n    branches: \[main\]/m);
  assert.doesNotMatch(isolatedRerun,/^  (?:push|workflow_dispatch|workflow_call|pull_request_target|workflow_run|schedule):|^    environment:|secrets\.|overwrite: true/m);
- assert.match(isolatedRerun,/permissions:\n  contents: read/);
+ assert.match(isolatedRerun,/permissions:\n  actions: read\n  contents: read/);
  assert.match(isolatedRerun,/github\.head_ref == 'review\/release-rerun-evidence-20261210'/);
  assert.match(isolatedRerun,/artifact-ids: \$\{\{ steps\.artifact\.outputs\.artifact-id \}\}/);
+ const readback=isolatedRerun.split('      - name: Read back this attempt by exact artifact ID\n')[1]
+  .split('      - name: Confirm the saved bytes belong to this attempt\n')[0];
+ for(const field of ['github-token: ${{ github.token }}','repository: ${{ github.repository }}','run-id: ${{ github.run_id }}'])
+  assert.ok(readback.includes(field),field);
+ assert.ok(isolatedRerun.includes('scripts/release-toolchain-rehearsal-evidence-export.test.mjs'));
+ assert.match(isolatedRerun,/cmp "\$RUNNER_TEMP\/synthetic-rerun-proof\.txt" "\$RUNNER_TEMP\/synthetic-rerun-readback\/synthetic-rerun-proof\.txt"/);
 });
