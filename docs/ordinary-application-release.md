@@ -34,6 +34,10 @@ node scripts/application-release-manifest.mjs <实际在线40位SHA> HEAD "明�
 
 报告只列原预检明确拒绝的原因，不把通用 `release_pending` 归因于 Template270，也不从历史检查推断 3111 是否空闲。退出码 `2` 表示记录了明确阻塞，`3` 表示未确认或未记录拒绝；脚本没有可直接串接发布的成功退出码。即使报告未记录拒绝，正式预检也必须在原锁内重新通过。Template270 阻塞须由发布负责人单独走正式处置评审，不能通过重跑 CI、换端口或手改记录解除。
 
+`application-release-template270-native.mjs` 为固定的 `2b1716c08a0f93607fcc0a1efec8383af5dac83c` 提供独立的“重点测试失败、构建前放弃”终结分类。先通过原独立安装器安装精确主分支和完整 CI 审核过的源码，再从该 `/var/lib/faolla-online-code/<SHA>` 目录依次运行 `/usr/bin/node scripts/application-release-template270-native.mjs dry-run`、`close`、`audit`。每次均重新取得原 deploy/operation 双锁，核对原文件与日志、从未产生构建的精确目录、当前进程和持久配置、实际内核端口所有者，以及原保留历史和工作进程。3108 必须仍由认证的 `c2c8e09ef6ad` 构建占用；终结不会停止该进程或更换端口。此分类只处理这一份受管理的准备记录，不声明所有外部路由或任务的连续无引用，V1/V2 的实验性资格规则保持原样。
+
+新凭证只写入 `/var/lib/faolla-managed-preparation-closures/<固定目标>`，原 `state.json`、配置、环境和失败回执均保留。完整暂存凭证中断后可用同入口 `recover`，重新全量验收后原子提交；不完整字节保留并拒绝自动续接。每次普通发布准入仍重新验证当前事实，并独立刷新新凭证文件和目录的持久性；凭证存在不等于验证通过。任何原文件变化、新构建、候选进程引用、未知端口所有者或其他待处理记录都会继续拒绝。终结成功也不是新网站发布成功，后续仍须完成普通发布及独立 `application-release-audit.mjs` 验收。
+
 在已安装源码目录运行：
 
 ```text

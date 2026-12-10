@@ -1,0 +1,272 @@
+// Fixed managed prebuild-failure closure. No process control, route mutation,
+// database access, target/path overrides, or supplied observation is accepted.
+import * as fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import {createHash} from 'node:crypto';
+import {isDeepStrictEqual} from 'node:util';
+import {TEMPLATE270_NATIVE as P,TEMPLATE270_NATIVE_FILES as FILES,nativeNeed as need,nativeDigest,
+ assertTemplate270NativeObservation,assertTemplate270NativeReceipt,template270NativeStable} from './application-release-template270-native-policy.mjs';
+import {assertNoTemplate270Reference as noReference,sampleTemplate270Processes,assertTemplate270ProcessEnvironment} from './application-release-template270-native-proc.mjs';
+import {hashTemplate270File,template270ReceiptStorage} from './application-release-template270-native-files.mjs';
+import {template270Canonical} from './ordinary-unpublished-template-closure-policy.mjs';
+import {readTemplate270NativeHistoryContext,withTemplate270OrdinaryHistoryWindow} from './ordinary-unpublished-template-occupied-history-gate.mjs';
+import {assertOnlineToolOwnedPath,withOnlineToolPreparationLocks,createOnlineReleaseToolPlan,verifyOrdinaryHistoryBootstrap} from './prepare-online-release-tool.mjs';
+import {inspectPinnedExecutionSource,parseSourceTree,sourceGit,collectRemoteReleaseReview,assertReviewFresh} from './release-toolchain-source.mjs';
+import {captureApplicationHistoryObservation} from './application-release-history-observation.mjs';
+import {collectFormalBookingPm2Registry} from './release-toolchain-pm2-observation.mjs';
+import {normalizeResurrectedRetirementProcess as normalizeProcess} from './release-toolchain-process-observation.mjs';
+import {inspectOnlineRetentionWindow,retentionHash} from './online-release-retention-policy.mjs';
+import {assertOnlineRetentionPersistedProcesses} from './online-release-retention-writer.mjs';
+import {latestBookingVerifierCertificate,REBOOT_WORKER_NAME} from './release-toolchain-host-reboot-contract.mjs';
+import {assertBookingAtomicWorkerGate,assertBookingAtomicWorkerEnvironment} from './booking-atomic-worker.mjs';
+import {assertBookingWorkerExecutionRevision} from './release-toolchain-worker-release-contract.mjs';
+import {captureProcessFact} from './check-production-runtime-supervision.mjs';
+import {assertSameNodeProcess} from './release-toolchain-process-identity.mjs';
+import {bookingHostRun} from './booking-handoff-host-io.mjs';
+import {WEB_RELEASE_PROXY,WEB_RELEASE_FILES} from './web-presentation-release-policy.mjs';
+const APP='/www/wwwroot/merchant-space',ROOT='/var/lib/faolla-online-release',MAINTENANCE='/var/lib/faolla-maintenance/merchant-space';
+const SOURCE=path.dirname(path.dirname(fileURLToPath(import.meta.url))),RECEIPT=P.terminal+'/closed.json',PREPARED=P.terminal+'.preparing';
+const hash=b=>createHash('sha256').update(b).digest('hex');
+const equal=(a,b,c)=>need(isDeepStrictEqual(a,b),c);
+const identity=s=>['dev','ino','mode','uid','nlink','size','mtimeNs','ctimeNs'].map(k=>String(s[k])).join(':');
+const exists=file=>{try{fs.lstatSync(file);return true;}catch(e){if(e.code==='ENOENT')return false;throw e;}};
+const git=(directory,args)=>sourceGit(directory,args).toString('utf8').trim();
+function trustedCommands(work){
+ assertOnlineToolOwnedPath('/usr/bin/git','file');const before=process.env.PATH;process.env.PATH='/usr/bin:/bin';
+ try{return work();}finally{if(before===undefined)delete process.env.PATH;else process.env.PATH=before;}
+}
+const stableFact=fact=>{
+ assertSameNodeProcess(fact,fact);
+ const fields=fact.processIdentity.split(':');
+ return {...fact,processIdentity:{dev:fields[0],size:'0',nlink:fields[5],uid:fields[6],mode:fields[7]}};
+};
+function readOwned(file,privateMode=true){
+ assertOnlineToolOwnedPath(file,'file');const before=fs.lstatSync(file,{bigint:true});
+ need(before.nlink===1n&&before.size<=32n*1024n**2n&&(!privateMode||(before.mode&0o777n)===0o600n),'file_shape');
+ const fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);
+ try{
+  equal(identity(fs.fstatSync(fd,{bigint:true})),identity(before),'file_replaced');
+  const bytes=fs.readFileSync(fd);need(BigInt(bytes.length)===before.size,'file_changed');
+  equal(identity(fs.fstatSync(fd,{bigint:true})),identity(before),'file_changed');equal(identity(fs.lstatSync(file,{bigint:true})),identity(before),'file_replaced');
+  return {bytes,identity:identity(before),sha256:hash(bytes)};
+ }finally{fs.closeSync(fd);}
+}
+const json=file=>JSON.parse(readOwned(file).bytes.toString('utf8'));
+function exactDirectory(directory,names){
+ assertOnlineToolOwnedPath(directory);need((fs.lstatSync(directory).mode&0o777)===0o700,'private_directory');
+ equal(fs.readdirSync(directory).sort(),[...names].sort(),'directory_inventory');
+}
+function source(context){
+ need(process.platform==='linux'&&process.getuid?.()===0&&process.execPath==='/usr/bin/node'&&
+  !process.execArgv.length&&!process.env.NODE_OPTIONS&&!process.env.NODE_PATH,'invocation');
+ const revision=git(SOURCE,['rev-parse','HEAD']);need(revision===context.target,'source_context');
+ if(SOURCE==='/var/lib/faolla-online-code/'+revision)return inspectPinnedExecutionSource({revision,directory:SOURCE});
+ need(SOURCE==='/var/lib/faolla-online-bootstrap/'+revision&&context.lane==='tool-preparation','source_path');
+ verifyOrdinaryHistoryBootstrap(createOnlineReleaseToolPlan(revision),SOURCE+'/scripts/prepare-online-release-tool.mjs');
+ const rows=parseSourceTree(sourceGit(APP,['ls-tree','-r','-z',revision]));
+ return {revision,inventorySha256:nativeDigest(rows)};
+}
+function dependencies(directory){
+ assertOnlineToolOwnedPath(directory);const digest=createHash('sha256');let count=0,total=0;
+ const walk=(folder,prefix='')=>{
+  for(const name of fs.readdirSync(folder).sort()){
+   need(++count<300000,'dependency_limit');const file=folder+'/'+name,key=prefix?prefix+'/'+name:name,st=fs.lstatSync(file);
+   need(st.uid===0,'dependency_owner');
+   if(st.isSymbolicLink()){
+    need(fs.realpathSync(file).startsWith(directory+'/'),'dependency_link');digest.update(JSON.stringify([key,'link',fs.readlinkSync(file)]));
+   }else{
+    need(!(st.mode&0o022),'dependency_writable');
+    if(st.isDirectory()){digest.update(JSON.stringify([key,'directory',st.mode&0o777]));walk(file,key);}
+    else {need(st.isFile(),'dependency_type');const value=hashTemplate270File(file);total+=value.bytes;need(total<=8*1024**3,'dependency_bytes');digest.update(JSON.stringify([key,'file',st.mode&0o777,value.digest]));}
+   }
+  }
+ };
+ walk(directory);return digest.digest('hex');
+}
+function candidateSource(state){
+ assertOnlineToolOwnedPath(P.directory);
+ need(git(P.directory,['rev-parse','HEAD'])===P.target&&git(P.directory,['rev-parse','--abbrev-ref','HEAD'])==='HEAD'&&
+  !git(P.directory,['status','--porcelain=v1','--untracked-files=all']),'candidate_source');
+ const rows=parseSourceTree(sourceGit(APP,['ls-tree','-r','-z',P.target])),allowed=new Set(['.git','node_modules','.env.local']);
+ let total=0;for(const row of rows){
+  const file=P.directory+'/'+row.file,read=hashTemplate270File(file,{gitBlob:true});total+=read.bytes;need(total<=8*1024**3,'candidate_bytes');
+  need(read.digest===row.oid&&Boolean(read.mode&0o111)===(row.mode==='100755'),'candidate_blob_changed');const parts=row.file.split('/');while(parts.length){allowed.add(parts.join('/'));parts.pop();}
+ }
+ const walk=(folder,prefix='')=>{for(const entry of fs.readdirSync(folder,{withFileTypes:true})){
+  const rel=prefix+entry.name;need(allowed.has(rel)&&!entry.isSymbolicLink(),'candidate_unexpected_entry');
+  if(entry.isDirectory()&&!['.git','node_modules'].includes(rel))walk(folder+'/'+entry.name,rel+'/');
+ }};
+ walk(P.directory);need(!exists(P.directory+'/.next'),'build_output_present');
+ need(dependencies(P.directory+'/node_modules')===state.applicationDependenciesSha256,'dependencies_changed');
+ for(const [file,pin]of [['scripts/online-traffic-release.mjs',P.originalController],['scripts/application-release-publish.mjs',P.originalPublisher]])
+  need(hash(sourceGit(APP,['show',P.target+':'+file]))===pin,'historical_ordering_changed');
+ const log=readOwned(P.publication+'/'+P.attempt+'/stage.log').bytes.toString('utf8');
+ for(const [key,value]of [['tests',176],['pass',165],['fail',11],['cancelled',0],['skipped',0]])
+  need(new RegExp('^# '+key+' '+value+'\\r?$','m').test(log),'focused_test_diagnostic');
+ need(log.includes('online_focused_tests')&&log.includes('online_command_failed')&&!/online_build_started|npm run build|next build|faolla-attendance-build-/u.test(log),'prebuild_journal');
+}
+function artifacts(){
+ const values={};for(const [file,pin]of Object.entries(FILES)){const value=readOwned(file);need(value.sha256===pin,'original_artifact_changed');values[file]={sha256:value.sha256,identity:value.identity};}
+ exactDirectory(P.operation,Object.keys(FILES).filter(f=>path.posix.dirname(f)===P.operation).map(f=>path.posix.basename(f)));
+ exactDirectory(P.publication,[P.attempt,...Object.keys(FILES).filter(f=>path.posix.dirname(f)===P.publication).map(f=>path.posix.basename(f))]);
+ exactDirectory(P.publication+'/'+P.attempt,Object.keys(FILES).filter(f=>path.posix.dirname(f)===P.publication+'/'+P.attempt).map(f=>path.posix.basename(f)));
+ return values;
+}
+function declarations(){
+ const records=[];
+ const observe=(name,args)=>{const text=bookingHostRun(name,args);noReference(text);records.push([name,args,hash(text)]);return text;};
+ // Queued services can otherwise wait for our locks and start after close.
+ need(observe('/usr/bin/systemctl',['list-jobs','--no-legend','--no-pager']).trim()==='','queued_systemd_job');
+ const units=observe('/usr/bin/systemctl',['list-units','--all','--plain','--no-legend','--no-pager','--type=service,timer,path,socket'])
+  .split('\n').filter(l=>l.trim()).map(l=>l.trim().split(/\s+/u)[0]);
+ need(units.length>0&&units.length<4096&&units.every(u=>/^[A-Za-z0-9@_.:\\-]+$/u.test(u)),'unit_inventory');
+ for(let i=0;i<units.length;i+=48)observe('/usr/bin/systemctl',['show',...units.slice(i,i+48),
+  '--property=Id,ExecStart,ExecStartPre,ExecStartPost,ExecStop,ExecStopPost,ExecReload,WorkingDirectory,RootDirectory,Environment,EnvironmentFiles,FragmentPath,DropInPaths,ActiveState,SubState']);
+ let entries=0;
+ const walk=(folder,depth=0)=>{
+  if(!exists(folder)){records.push([folder,'absent']);return;}
+  need(depth<12&&++entries<16000,'declaration_limit');const st=fs.lstatSync(folder);
+  if(st.isSymbolicLink()){
+   const destination=fs.realpathSync(folder);noReference(destination);
+   // systemd's explicit disabled-unit link has no executable definition.
+   if(destination==='/dev/null'){records.push([folder,'masked']);return;}
+   need(destination.startsWith('/etc/')||destination.startsWith('/usr/')||destination.startsWith('/run/'),'declaration_link');walk(destination,depth+1);return;
+  }
+  assertOnlineToolOwnedPath(folder,st.isDirectory()?'directory':'file');
+  if(st.isDirectory()){const names=fs.readdirSync(folder).sort();records.push([folder,names]);for(const n of names)walk(folder+'/'+n,depth+1);}
+  else{const r=readOwned(folder,false);noReference(r.bytes);records.push([folder,r.sha256]);}
+ };
+ for(const dir of ['/etc/systemd/system','/run/systemd/system','/run/systemd/transient','/run/systemd/generator','/run/systemd/generator.early','/run/systemd/generator.late',
+  '/etc/crontab','/etc/cron.d','/etc/cron.hourly','/etc/cron.daily','/etc/cron.weekly','/etc/cron.monthly','/var/spool/cron'])walk(dir);
+ // Do not execute at jobs or recursively infer arbitrary wrapper semantics.
+ for(const dir of ['/var/spool/at','/var/spool/atjobs'])if(exists(dir)){
+  const visit=folder=>{for(const n of fs.readdirSync(folder)){const f=folder+'/'+n,s=fs.lstatSync(f);need(!s.isSymbolicLink(),'at_queue_link');
+   if(s.isDirectory())visit(f);else need(n==='.SEQ'&&s.isFile(),'queued_at_job');}};visit(dir);records.push([dir,'no-jobs']);
+ }
+ for(const name of WEB_RELEASE_FILES){const r=readOwned(WEB_RELEASE_PROXY+'/'+name,false);noReference(r.bytes);records.push([name,r.sha256]);}
+ return nativeDigest(records);
+}
+function retainedWindow(snapshot){
+ const historyObservation=captureApplicationHistoryObservation(),history=historyObservation.history,current=snapshot.rows.map(normalizeProcess);
+ noReference(snapshot.rows);
+ const dumps=['/root/.pm2/dump.pm2','/root/.pm2/dump.pm2.bak'].map(f=>{const r=readOwned(f,false);noReference(r.bytes);return {sha256:r.sha256,value:JSON.parse(r.bytes)};});
+ const persistedRows=snapshot.rows.map(r=>r.pid===undefined&&!Object.hasOwn(r,'pid')&&r.pm2_env?.status==='stopped'?{...r,pid:0}:r);
+ assertOnlineRetentionPersistedProcesses(persistedRows,dumps[0].value,{processes:current.slice().sort((a,b)=>a.pmId-b.pmId)});
+ const actual=json(ROOT+'/active.json');noReference(actual);
+ const window=inspectOnlineRetentionWindow({history,actualActive:actual,current});need(window.phase==='stable','retention_window');
+ const stateProof=entry=>{
+  const value=readOwned(ROOT+'/'+entry.target+'/state.json'),state=JSON.parse(value.bytes);noReference({target:state.target,directory:state.directory,name:state.name});
+  need(state.target===entry.target&&state.name===entry.name&&state.directory===entry.directory&&state.port===entry.port&&state.status==='active'&&state.applicationCompletion?.status==='completed','retained_state');
+  need(git(entry.directory,['rev-parse','HEAD'])===entry.target&&readOwned(entry.directory+'/.next/BUILD_ID',false).bytes.toString().trim().length>0,'retained_build');
+  const p=current.find(p=>p.name===entry.name),fact=captureProcessFact(p.pid);need(fact.uid===0&&fact.parentPid===snapshot.daemon.pid&&fact.cwd===entry.directory&&fact.executable==='/usr/bin/node','retained_process');
+  assertTemplate270ProcessEnvironment(fs.readFileSync('/proc/'+p.pid+'/environ'),p);assertSameNodeProcess(captureProcessFact(p.pid),fact);
+  return value.sha256;
+ };
+ const activeState=stateProof(window.active),rollbackState=stateProof(window.stableRollback),certificate=latestBookingVerifierCertificate(history);need(certificate,'worker_certificate');
+ const worker=snapshot.rows.find(r=>r.name===(certificate.workerRelease?.priorWorker.name??REBOOT_WORKER_NAME));
+ need(worker?.pid>0&&worker.pm2_env.status==='online'&&worker.pm2_env.pm_exec_path==='/var/lib/faolla-online-code/'+certificate.toolRevision+'/scripts/booking-atomic-worker.mjs','worker');
+ assertBookingAtomicWorkerEnvironment(worker.pm2_env);
+ const gateFile='/var/lib/faolla-booking-handoff/'+(certificate.workerRelease?.candidate??'f274ad615550c83717aa7af2ad32339608e6f8aa')+'/worker-enabled.json',gateRead=readOwned(gateFile),gate=JSON.parse(gateRead.bytes);
+ assertBookingWorkerExecutionRevision({gate,history,toolRevision:certificate.toolRevision});assertBookingAtomicWorkerGate({gate,history,actualActive:actual,current,toolRevision:gate.toolRevision});
+ const verifier=certificate.workerRelease??certificate.hostReboot;
+ need(gateRead.sha256===verifier.gateSha256&&inspectPinnedExecutionSource({revision:certificate.toolRevision,directory:'/var/lib/faolla-online-code/'+certificate.toolRevision}).inventorySha256===(verifier.inventorySha256??verifier.sourceInventorySha256),'worker_source');
+ const fact=captureProcessFact(worker.pid);need(fact.uid===0&&fact.parentPid===snapshot.daemon.pid,'worker_process');
+ const workerEnvironment=assertTemplate270ProcessEnvironment(fs.readFileSync('/proc/'+worker.pid+'/environ'),current.find(p=>p.name===worker.name),assertBookingAtomicWorkerEnvironment);assertSameNodeProcess(captureProcessFact(worker.pid),fact);
+ const maintenance=json(MAINTENANCE+'/state.json');need(maintenance.phase==='ended','maintenance');noReference(fs.realpathSync(APP+'.current'));
+ historyObservation.finish();
+ return {history,current,value:{active:actual.target,rollback:window.stableRollback.target,head:history.headSha256,activeState,rollbackState,
+  processes:nativeDigest(current),saved:nativeDigest(dumps.map(d=>d.sha256)),worker:nativeDigest([certificate.toolRevision,gateRead.sha256,stableFact(fact),workerEnvironment]),phase:'stable',maintenanceEnded:true}};
+}
+function observe(token,stateText){return trustedCommands(()=>observeProtected(token,stateText));}
+function observeProtected(token,stateText){
+ const context=readTemplate270NativeHistoryContext(token,stateText),tool=source(context),bootId=fs.readFileSync('/proc/sys/kernel/random/boot_id','utf8').trim();
+ const original=artifacts(),state=JSON.parse(stateText);equal(readOwned(P.operation+'/state.json').bytes.toString('utf8'),stateText,'state_changed');candidateSource(state);
+ const snapshot=collectFormalBookingPm2Registry(),window=retainedWindow(snapshot),owner=window.current.find(p=>p.name===P.ownerName);
+ need(owner?.status==='online'&&owner.cwd===P.ownerDirectory&&owner.port===P.port,'owner_registry');
+ const ownerState=readOwned(ROOT+'/'+P.owner+'/state.json');need(ownerState.sha256===P.ownerStateSha256,'owner_state');
+ const certified=window.history.entries.find(e=>e.kind==='converge'&&e.active.target===P.owner&&e.applicationRelease?.target===P.owner);
+ need(certified&&JSON.parse(ownerState.bytes).applicationCompletion?.certificateSha256&&
+  window.history.entries.some(e=>retentionHash(e)===JSON.parse(ownerState.bytes).applicationCompletion.certificateSha256),'owner_certificate');
+ // The full validated history has already checked every replacement edge;
+ // bind the latest certified process, including a legitimate reboot lineage.
+ equal(window.history.entries.at(-1).processes.find(p=>p.name===P.ownerName),owner,'owner_certified_process');
+ need(git(P.ownerDirectory,['rev-parse','HEAD'])===P.owner&&!git(P.ownerDirectory,['status','--porcelain=v1','--untracked-files=all'])&&
+  readOwned(P.ownerDirectory+'/.next/BUILD_ID',false).bytes.toString().trim()===P.ownerBuild,'owner_build');
+ const fact=captureProcessFact(owner.pid);need(fact.uid===0&&fact.parentPid===snapshot.daemon.pid&&fact.cwd===P.ownerDirectory&&fact.executable==='/usr/bin/node','owner_process');
+ const ownerEnvironment=assertTemplate270ProcessEnvironment(fs.readFileSync('/proc/'+owner.pid+'/environ'),owner);
+ const processes=sampleTemplate270Processes(fs),declarationDigest=declarations();
+ assertSameNodeProcess(captureProcessFact(owner.pid),fact);equal(collectFormalBookingPm2Registry().rows.map(normalizeProcess),window.current,'registry_changed');
+ equal(artifacts(),original,'originals_changed');need(fs.readFileSync('/proc/sys/kernel/random/boot_id','utf8').trim()===bootId,'boot_changed');context.recheck();
+ const value={kind:P.kind,target:P.target,baseline:P.baseline,bootId,artifacts:original,sourceRevision:tool.revision,sourceInventorySha256:tool.inventorySha256,
+  lockWindowSha256:context.lockWindowSha256,sourceHead:P.target,prebuildFailure:true,buildAbsent:true,managedReferencesAbsent:true,scope:'exact-managed-preparation-only',window:window.value,
+  owner:{target:P.owner,directory:P.ownerDirectory,name:P.ownerName,buildId:P.ownerBuild,stateSha256:P.ownerStateSha256,pid:owner.pid,birth:fact.startTicks,
+   identity:nativeDigest([bootId,stableFact(fact)]),environment:ownerEnvironment},sockets:processes.sockets,declarations:declarationDigest,processesScanned:processes.processes.length};
+ assertTemplate270NativeObservation(value);return value;
+}
+export function template270NativeReceiptPresent(){return exists(RECEIPT)||exists(P.terminal)||exists(PREPARED);}
+function readReceipt(directory=P.terminal){
+ exactDirectory(directory,['closed.json']);const r=readOwned(directory+'/closed.json'),value=JSON.parse(r.bytes);
+ equal(r.bytes.toString('utf8'),template270Canonical(value)+'\n','receipt_encoding');return value;
+}
+function verifyIssuer(receipt,current){return trustedCommands(()=>verifyIssuerProtected(receipt,current));}
+function verifyIssuerProtected(receipt,current){
+ assertTemplate270NativeReceipt(receipt,current);
+ // Original issuer remains an exact protected reviewed source, not a local
+ // JSON producer. Later ordinary source may differ and is independently checked.
+ const issuer=receipt.observation.sourceRevision;
+ need(inspectPinnedExecutionSource({revision:issuer,directory:'/var/lib/faolla-online-code/'+issuer}).inventorySha256===receipt.observation.sourceInventorySha256,'issuer_source');
+ for(const name of ['policy','proc','files',null]){
+  const file='scripts/application-release-template270-native'+(name?'-'+name:'')+'.mjs';
+  need(sourceGit(APP,['show',issuer+':'+file]).equals(readOwned(SOURCE+'/'+file,false).bytes),'issuer_semantics');
+ }
+ assertReviewFresh(receipt.review,issuer,Date.parse(receipt.observedAt));
+}
+export function readTemplate270NativeClosure(token,stateText){
+ readTemplate270NativeHistoryContext(token,stateText);
+ need(!exists(PREPARED),'prepared_receipt_requires_recovery');
+ const current=observe(token,stateText),receipt=readReceipt();verifyIssuer(receipt,current);
+ const after=observe(token,stateText);equal(template270NativeStable(after),template270NativeStable(current),'observation_changed');
+ equal(readReceipt(),receipt,'receipt_changed');
+ // Visibility after rename is insufficient if the writer's directory flush
+ // failed. Each locked admission independently establishes durability of this
+ // new sidecar only, after validating its issuer and current host facts.
+ template270ReceiptStorage().verifyDurable(template270Canonical(receipt)+'\n');readTemplate270NativeHistoryContext(token,stateText);
+ return true;
+}
+async function main(args){
+ need(args.length===1&&['dry-run','close','audit','recover'].includes(args[0]),'invocation');
+ const revision=trustedCommands(()=>git(SOURCE,['rev-parse','HEAD']));need(SOURCE==='/var/lib/faolla-online-code/'+revision&&process.argv[1]===SOURCE+'/scripts/application-release-template270-native.mjs'&&process.cwd()===SOURCE,'source_path');
+ const review=await collectRemoteReleaseReview(revision);assertReviewFresh(review,revision);
+ return withOnlineToolPreparationLocks({deployLock:APP+'.deploy.lock',maintenance:MAINTENANCE},lock=>
+  withTemplate270OrdinaryHistoryWindow({lane:'tool-preparation',target:revision,lock},token=>{
+   assertReviewFresh(review,revision);const stateText=readOwned(P.operation+'/state.json').bytes.toString('utf8');
+   if(args[0]==='audit'){readTemplate270NativeClosure(token,stateText);return {kind:P.kind,status:'closed-and-revalidated',target:P.target};}
+   if(args[0]==='recover'){
+    need(exists(PREPARED)&&!exists(P.terminal),'recover_prepared_only');const receipt=readReceipt(PREPARED),first=observe(token,stateText);verifyIssuer(receipt,first);
+    const second=observe(token,stateText);equal(template270NativeStable(first),template270NativeStable(second),'recovery_observation_changed');assertReviewFresh(review,revision);
+    template270ReceiptStorage().commit();
+    readTemplate270NativeClosure(token,stateText);return {kind:P.kind,status:'closed-after-independent-revalidation',target:P.target,originalStatePreserved:true};
+   }
+   need(!template270NativeReceiptPresent(),'closure_exists_audit_required');
+   const first=observe(token,stateText),second=observe(token,stateText);equal(template270NativeStable(first),template270NativeStable(second),'observation_changed');
+   assertReviewFresh(review,revision);
+   if(args[0]==='dry-run')return {kind:P.kind,status:'eligible-managed-prebuild-failure',target:P.target,writes:0};
+   const receipt={kind:P.kind,schemaVersion:1,target:P.target,claim:'abandoned-before-build-after-focused-test-failure',originalStatePreserved:true,
+    publicationAuthorized:false,processControlPerformed:false,observedAt:new Date().toISOString(),observation:first,observationSha256:nativeDigest(first),review};
+   assertTemplate270NativeReceipt(receipt,second);
+   // A crash cannot publish partial JSON. A complete prepared receipt can be
+   // committed by recover only after the same full independent observation;
+   // malformed partial evidence is preserved and refuses automatic recovery.
+   template270ReceiptStorage().prepare(template270Canonical(receipt)+'\n');
+   const final=observe(token,stateText);equal(template270NativeStable(final),template270NativeStable(first),'post_prepare_observation_changed');
+   verifyIssuer(readReceipt(PREPARED),final);assertReviewFresh(review,revision);template270ReceiptStorage().commit();
+   readTemplate270NativeClosure(token,stateText);
+   return {kind:P.kind,status:'abandoned-before-build',target:P.target,originalStatePreserved:true,trafficChanged:false,processControlPerformed:false};
+  }),{existingDeployLock:true});
+}
+if(process.argv[1]&&pathToFileURL(path.resolve(process.argv[1])).href===import.meta.url){
+ await main(process.argv.slice(2)).then(value=>console.log(JSON.stringify(value)),error=>{
+  console.error(/^template270_native_[a-z_]{1,100}$/u.test(error?.message)?error.message:'template270_native_unconfirmed');process.exitCode=1;
+ });
+}
