@@ -57,5 +57,9 @@ test('PR-only artifact rehearsal exercises the same pinned upload name and never
  for(const field of ['github-token: ${{ github.token }}','repository: ${{ github.repository }}','run-id: ${{ github.run_id }}'])
   assert.ok(readback.includes(field),field);
  assert.ok(isolatedRerun.includes('scripts/release-toolchain-rehearsal-evidence-export.test.mjs'));
+ const visible=isolatedRerun.split('      - name: Wait for the exact artifact metadata to become visible\n')[1].split('      - name: Read back this attempt by exact artifact ID\n')[0];
+ assert.match(visible,/run: node scripts\/release-toolchain-artifact-readback\.mjs/);
+ assert.ok(visible.includes('ARTIFACT_HEAD_SHA: ${{ github.event.pull_request.head.sha }}'));
+ assert.doesNotMatch(visible,/continue-on-error|if: always/);
  assert.match(isolatedRerun,/cmp "\$RUNNER_TEMP\/synthetic-rerun-proof\.txt" "\$RUNNER_TEMP\/synthetic-rerun-readback\/synthetic-rerun-proof\.txt"/);
 });
