@@ -4,9 +4,10 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
-import {randomBytes} from 'node:crypto';
+import {createHash,randomBytes} from 'node:crypto';
 import {spawn,spawnSync} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
+import {performance} from 'node:perf_hooks';
 import {captureProcessFact} from './application-release-template270-native-process.mjs';
 import {assertTemplate270PublisherJob,TEMPLATE270_PUBLISHER_PROPERTIES} from './application-release-template270-native-job.mjs';
 
@@ -17,7 +18,8 @@ const MARKERS=['ready','go-positive','positive-observation.json','positive.json'
 const COMMAND_FIELDS=['path','argv[]','ignore_errors','start_time','stop_time','pid','code','status'];
 const EMPTY_ARRAY_FIELDS=['EnvironmentFiles','ExecStartPre','ExecStartPost','ExecStop','ExecReload'];
 const FAILURE_REASONS=['systemd_cgroup','queued_systemd_job','publisher_job_context','publisher_process','publisher_ancestry',
- 'publisher_caller_command','publisher_parent_command','publisher_unit','publisher_unit_fields','publisher_unit_command','publisher_command_fields','publisher_cgroup']
+ 'publisher_caller_command','publisher_parent_command','publisher_unit','publisher_unit_fields','publisher_unit_command','publisher_command_fields','publisher_cgroup',
+ 'ci_idle_timeout','ci_idle_read_failed','ci_idle_observation']
  .map(reason=>'template270_native_'+reason);
 const enumeration=(value,allowed)=>allowed.includes(value)?value:'unexpected';
 function fields(text,separator,allowed){
@@ -87,8 +89,8 @@ function guard(){
  for(const name of ['/root/.pm2/pm2.pid','/var/lib/faolla-online-release/active.json','/www/wwwroot/merchant-space.current'])assert.equal(fs.existsSync(name),false,name);
  assert.equal(fs.readFileSync('/proc/1/comm','utf8').trim(),'systemd');
 }
-function command(program,args){
- const result=spawnSync(program,args,{encoding:'utf8',timeout:10000,maxBuffer:256*1024,env:{PATH:'/usr/bin:/bin',LANG:'C',LC_ALL:'C'}});
+function command(program,args,timeout=10000,killSignal='SIGTERM'){
+ const result=spawnSync(program,args,{encoding:'utf8',timeout,killSignal,maxBuffer:256*1024,env:{PATH:'/usr/bin:/bin',LANG:'C',LC_ALL:'C'}});
  assert.equal(result.error,undefined,'fixture command did not complete');
  assert.equal(result.status,0,'fixture command failed: '+program+' '+args[0]);
  return result.stdout;
@@ -96,6 +98,45 @@ function command(program,args){
 const systemctl=args=>command('/usr/bin/systemctl',args);
 const jobs=()=>systemctl(['list-jobs','--no-legend','--no-pager']);
 const show=unit=>systemctl(['show',unit,'--no-pager','--all','--property='+TEMPLATE270_PUBLISHER_PROPERTIES.join(',')]);
+export const TEMPLATE270_CI_IDLE_TIMEOUT_MS=300000;
+function idleQueueShape(text){
+ const rows=text.trim().split('\n').filter(Boolean);
+ return {rowCount:rows.length,sha256:createHash('sha256').update(text).digest('hex'),rows:rows.slice(0,32).map(row=>{
+  const parts=row.trim().split(/\s+/u),kind=parts[1]?.split('.').at(-1);
+  return {columns:parts.length,idPositive:/^[1-9][0-9]*$/u.test(parts[0]),unitKind:enumeration(kind,['service','device','mount','automount','swap','target','timer','socket','path','slice','scope']),
+   type:enumeration(parts[2],['start','stop','restart','reload','reload-or-start','verify-active','nop']),state:enumeration(parts[3],['running','waiting'])};
+ })};
+}
+// CI readiness only: wait for the real COMPLETE job table to become empty.
+// Device jobs may outlive runner startup; 5 minutes is our bounded test budget,
+// not a platform promise. Never filter, cancel or stop host jobs. The fresh
+// positive fixture and production validator still inspect their complete tables.
+// References: systemd 255 systemctl "is-system-running" / systemd.unit job
+// timeouts; actions/runner-images ubuntu24/20261129.29 configure-environment.sh.
+export async function waitForTemplate270CiIdle({
+ readJobs=remaining=>command('/usr/bin/systemctl',['list-jobs','--no-legend','--no-pager'],remaining,'SIGKILL'),
+ now=()=>performance.now(),sleep=delay,timeoutMs=TEMPLATE270_CI_IDLE_TIMEOUT_MS,pollMs=1000,onProgress=()=>{},
+}={}){
+ assert.ok(Number.isInteger(timeoutMs)&&timeoutMs>0&&timeoutMs<=TEMPLATE270_CI_IDLE_TIMEOUT_MS);
+ assert.ok(Number.isInteger(pollMs)&&pollMs>0&&pollMs<=1000);
+ const started=now(),deadline=started+timeoutMs;let samples=0,last=null,nextProgress=started;
+ const report=status=>({kind:'template270-native-ci-idle-readiness-v1',publicationAuthority:false,status,observedIdle:status==='idle',
+  timeoutMs,elapsedMs:Math.max(0,Math.ceil(now()-started)),samples,lastQueue:last});
+ const refuse=reason=>{const error=new Error('template270_native_'+reason);error.readiness=report(reason);return error;};
+ while(true){
+  const remaining=deadline-now();if(remaining<=0)throw refuse('ci_idle_timeout');
+  let text;
+  try{text=await readJobs(Math.max(1,Math.floor(Math.min(10000,remaining))));}catch{throw refuse('ci_idle_read_failed');}
+  samples++;
+  if(typeof text!=='string'||text.length>=65536)throw refuse('ci_idle_observation');
+  last=idleQueueShape(text);
+  // A read that finishes outside the same monotonic budget cannot grant idle.
+  if(now()>=deadline)throw refuse('ci_idle_timeout');
+  if(text.trim()==='')return report('idle');
+  if(now()>=nextProgress){onProgress(report('waiting'));nextProgress=now()+30000;}
+  await sleep(Math.min(pollMs,Math.max(0,deadline-now())));
+ }
+}
 function fixtureArguments(){
  guard();const [operation,target,baseline]=process.argv.slice(2);
  assert.match(target??'',/^[a-f0-9]{40}$/u);assert.match(baseline??'',/^[a-f0-9]{40}$/u);assert.notEqual(target,baseline);
@@ -183,21 +224,31 @@ function preserveDiagnostic(source,directory,error){
  const text=JSON.stringify(report),file=directory+'/reports/publisher-job.json';fs.writeFileSync(file,text+'\n',{flag:'wx',mode:0o644});fs.chmodSync(file,0o644);
  if(error)console.error(text);
 }
+function createDiagnosticDirectory(){
+ const directory=fs.mkdtempSync('/tmp/faolla-release-toolchain-lab-template270-job-');fs.chmodSync(directory,0o755);
+ fs.mkdirSync(directory+'/reports',{mode:0o755});fs.chmodSync(directory+'/reports',0o755);return directory;
+}
+function preserveReadiness(directory,report){
+ const text=JSON.stringify(report),file=directory+'/reports/readiness.json';
+ fs.writeFileSync(file,text+'\n',{flag:'wx',mode:0o644});fs.chmodSync(file,0o644);console.log(text);
+}
 export async function acceptTemplate270NativePublisherJob(){
  guard();
  const target=randomBytes(20).toString('hex'),baseline='b'.repeat(40);assert.notEqual(target,baseline);
  const source=ROOT+'/'+target,unit='faolla-application-publish-'+target+'.service',blocked='faolla-template270-native-blocked-'+target+'.service';
  assert.equal(fs.existsSync(source),false);
  for(const name of [unit,blocked])assert.equal(systemctl(['show',name,'--property=LoadState','--value']).trim(),'not-found');
- const until=Date.now()+15000;while(jobs().trim()&&Date.now()<until)await delay(100);
- assert.equal(jobs().trim(),'','fixture requires an idle systemd job queue');
+ // Create the public synthetic-report directory before readiness so even an
+ // early timeout is preserved by the existing always() artifact upload.
+ const evidence=createDiagnosticDirectory();
+ try{preserveReadiness(evidence,await waitForTemplate270CiIdle({onProgress:report=>console.log(JSON.stringify(report))}));}
+ catch(error){
+  preserveReadiness(evidence,error.readiness??template270PublisherJobFailure(error));
+  throw new Error(template270PublisherJobFailure(error).reason);
+ }
  const rootCreated=!fs.existsSync(ROOT);if(rootCreated)fs.mkdirSync(ROOT,{mode:0o700});
  const rootIdentity=privateDirectory(ROOT);fs.mkdirSync(source,{mode:0o700});const sourceIdentity=privateDirectory(source);
  fs.mkdirSync(source+'/scripts',{mode:0o700});const scriptsIdentity=privateDirectory(source+'/scripts');
- // This exact public synthetic-report prefix is already collected by the
- // workflow's always() upload. Only the diagnostic projection is readable.
- const evidence=fs.mkdtempSync('/tmp/faolla-release-toolchain-lab-template270-job-');fs.chmodSync(evidence,0o755);
- fs.mkdirSync(evidence+'/reports',{mode:0o755});fs.chmodSync(evidence+'/reports',0o755);
  const scripts=path.dirname(fileURLToPath(import.meta.url));let complete=false,launched=false,blockedLaunched=false;
  try{
   for(const name of MODULES)fs.copyFileSync(path.join(scripts,name),source+'/scripts/'+name,fs.constants.COPYFILE_EXCL);
