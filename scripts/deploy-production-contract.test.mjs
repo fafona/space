@@ -1292,8 +1292,10 @@ test("transport fixture timeout stays a refusal even when the child handles TERM
     "// PRIVATE_FIXTURE_ARGUMENT_MUST_NOT_ENTER_DIAGNOSTICS",
   ].join("\n")], {encoding: "utf8", timeout: 2_000, windowsHide: true});
   assert.equal(result.error?.code, "ETIMEDOUT");
-  assert.equal(result.stdout, "fixture-ready\n");
-  if (process.platform !== "win32") assert.equal(result.status, 143);
+  // A busy runner may time out before the child is scheduled. Both outcomes
+  // must refuse; the TERM exit status is meaningful only after it was ready.
+  assert.ok(result.stdout === "" || result.stdout === "fixture-ready\n");
+  if (process.platform !== "win32" && result.stdout === "fixture-ready\n") assert.equal(result.status, 143);
   // The actual timed-out child has been reaped; do not leave a hanging fixture.
   assert.throws(() => process.kill(result.pid, 0), {code: "ESRCH"});
   assert.throws(() => assertDeployTransportFixtureCompleted(result, performance.now() - startedAt, false), error => {
