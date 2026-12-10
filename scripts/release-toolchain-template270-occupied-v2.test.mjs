@@ -38,17 +38,23 @@ const trustedEnv=(revision=commit)=>({
  GITHUB_SHA:revision,GITHUB_WORKFLOW_SHA:revision,GITHUB_RUN_ID:'4231',GITHUB_RUN_ATTEMPT:'2',
 });
 
-test('V2 is a source-only sibling: the workflow has no new trigger, job or privilege',()=>{
+test('V2 remains a source-only sibling with exact read-only artifact access',()=>{
  const sections=workflow.split(`      - name: ${titles[0]}\n`);
  assert.equal(sections.length,2);
- const [prefix,tail]=sections, blocks=(titles[0]+'\n'+tail).split(/^      - name: /mu);
+ const [prefix,tail]=sections, allBlocks=(titles[0]+'\n'+tail).split(/^      - name: /mu);
+ assert.equal(allBlocks.length,6);
+ const visibility=allBlocks.filter(block=>block.startsWith('Wait For Template270 V2 Review Source Visibility\n'));
+ assert.equal(visibility.length,1);
+ assert.match(visibility[0],/ARTIFACT_KIND: template270-occupied-v2-source/);
+ assert.match(visibility[0],/run: node scripts\/release-toolchain-artifact-readback\.mjs/);
+ const blocks=allBlocks.filter(block=>!visibility.includes(block));
  assert.equal(blocks.length,5);
  for(const [i,title] of titles.entries())assert.ok(blocks[i].startsWith(title+'\n'),title);
  assert.match(prefix,/^on:\n  pull_request:\n    paths:\n/mu);
  assert.match(prefix,/^  push:\n    branches: \[main, master\]$/mu);
  assert.doesNotMatch(prefix,/^  (?:workflow_dispatch|workflow_call|pull_request_target|workflow_run|repository_dispatch):/mu);
  assert.deepEqual([...workflow.matchAll(/^  ([a-z][a-z0-9_]*):\n    name:/gmu)].map(m=>m[1]),['toolchain']);
- assert.match(prefix,/^permissions:\n  contents: read\n\njobs:/mu);
+ assert.match(prefix,/^permissions:\n  actions: read\n  contents: read\n\njobs:/mu);
  assert.match(prefix,/      - name: Upload Template270 Standalone Source Registration\n/u);
  assert.match(blocks[0],/\$\{\{\s*success\(\) && github\.event_name == 'push' && github\.repository == 'fafona\/space' &&\s*github\.ref == 'refs\/heads\/main' && github\.ref_protected\s*\}\}/u);
  for(const [i,id] of ['template270_v2_pack','template270_v2_upload','template270_v2_readback','template270_v2_register'].entries())
@@ -64,7 +70,9 @@ test('V2 is a source-only sibling: the workflow has no new trigger, job or privi
   for(const field of ['if-no-files-found: error','overwrite: false','retention-days: 7'])assert.ok(blocks[i].includes(field),field);
  }
  assert.match(blocks[2],/actions\/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093/u);
- assert.doesNotMatch(tail,/permissions:|secrets\.|environment:|github-token:|\bdeploy\b|attestations:|workflow_dispatch|overwrite: true/u);
+ assert.doesNotMatch(tail,/permissions:|secrets\.|environment:|\bdeploy\b|attestations:|workflow_dispatch|overwrite: true/u);
+ assert.equal([...tail.matchAll(/github-token: \$\{\{ github.token \}\}/gu)].length,1);
+ for(const field of ['github-token: ${{ github.token }}','repository: ${{ github.repository }}','run-id: ${{ github.run_id }}'])assert.ok(blocks[2].includes(field));
  assert.doesNotMatch(tail,/steps\.template270_(?:pack|upload)\./u,'V2 may never reuse V1 output');
  assert.match(runner,/makeTemplate270V2LocalSourceBundle/u);
 });

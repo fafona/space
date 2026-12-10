@@ -32,3 +32,10 @@ test('rerun name is bound to the exact run and attempt',async()=>{
  const proof=await awaitExactArtifact({...input,attempt:'2'},{fetcher:async()=>response([{...artifact,name:'release-toolchain-ingress-evidence-r123-a2'}])});
  assert.equal(proof.attempt,2);
 });
+test('source package kinds require their own exact names and never use the synthetic artifact',async()=>{
+ for(const [kind,name]of Object.entries({'template270-standalone-source':'template270-standalone-source-v1-r123-a1','template270-occupied-v2-source':'template270-occupied-v2-review-source-r123-a1'})){
+  await assert.rejects(awaitExactArtifact({...input,kind},{fetcher:async()=>response([artifact])}),/identity/);
+  assert.equal((await awaitExactArtifact({...input,kind},{fetcher:async()=>response([{...artifact,name}])})).artifactId,456);
+ }
+ await assert.rejects(awaitExactArtifact({...input,kind:'arbitrary'},{fetcher:async()=>assert.fail('no network')}),/kind/);
+});
