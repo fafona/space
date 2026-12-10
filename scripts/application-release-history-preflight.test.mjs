@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+import {lstatSync,mkdtempSync,readFileSync,rmdirSync,unlinkSync,writeFileSync} from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import {applicationHistoryPreflightRefusalCode,assertOrdinaryApplicationHistoryPreflight} from './application-release-history-preflight.mjs';
+import {assertOrdinaryBookingCompatibleHistoryUnderStage} from './booking-handoff-pending.mjs';
+import {withOnlineRetentionLocks} from './online-release-retention-writer.mjs';
 import {toolOnlySourcePath} from './release-toolchain-source.mjs';
 import {TOOL_REQUIRED_FILES} from './prepare-online-release-tool.mjs';
 
@@ -14,6 +19,28 @@ test('publication history gate cannot accept a caller-constructed lock or run un
   assert.throws(() => assertOrdinaryApplicationHistoryPreflight({target: 'b'.repeat(40), baseline: 'a'.repeat(40)}), /parent_locks_required/);
 });
 
+test('a live generic retention lock cannot be reused as an ordinary stage history witness', {skip: process.platform !== 'linux'}, async t => {
+  const root=mkdtempSync(path.join(os.tmpdir(),'ordinary-stage-lock-fixture-'));
+  const deployLock=path.join(root,'deploy.lock'),operation=path.join(root,'operation.lock');
+  writeFileSync(deployLock,'retained fixture',{mode:0o600,flag:'wx'});
+  t.after(() => {unlinkSync(deployLock);rmdirSync(root);});
+  const checkPath=(file,kind='directory')=>{
+    const stat=lstatSync(file);
+    assert.equal(stat.isSymbolicLink(),false);
+    assert.equal(kind==='file'?stat.isFile():stat.isDirectory(),true);
+  };
+  await withOnlineRetentionLocks(lock=>{
+    assert.equal(lstatSync(operation).isDirectory(),true);
+    const contender=spawnSync('flock',['--nonblock',deployLock,'true']);
+    assert.equal(contender.error,undefined);
+    assert.equal(contender.status,1);
+    assert.throws(()=>assertOrdinaryBookingCompatibleHistoryUnderStage(lock,'b'.repeat(40)),
+      /^Error: online_retention_writer_ordinary_history_lock_required$/);
+  },{deployLock,operation,checkPath});
+  assert.throws(()=>lstatSync(operation),{code:'ENOENT'});
+  assert.equal(readFileSync(deployLock,'utf8'),'retained fixture');
+});
+
 test('new ordinary publication runs history admission with its original lock after the source and before creating authority', () => {
   const file = contents('./application-release-authority.mjs');
   const source = file.slice(file.indexOf('export async function withReviewedApplicationExecution'), file.indexOf('export async function withReviewedNavigationExecution'));
@@ -21,6 +48,10 @@ test('new ordinary publication runs history admission with its original lock aft
   let last = -1;
   for (const step of steps) {const index = source.indexOf(step); assert.ok(index > last, step); last = index;}
   assert.equal(file.match(/assertOrdinaryApplicationHistoryPreflight\(\{/g)?.length, 1, 'other/recovery lane cannot consume this new gate');
+  const preflight = contents('./application-release-history-preflight.mjs');
+  assert.match(preflight, /checkHistory\(target, baseline, \(\) => assertOnlineRetentionHeldLocks\(lock\),\s*\(\) => assertOrdinaryBookingCompatibleHistoryUnderStage\(lock,target\)\)/);
+  assert.match(preflight, /withOnlineToolPreparationLocks\([\s\S]*verifyOnlineReleaseTool\(plan\);\s*checkHistory\(target, baseline, assertHeld,\s*\(\) => assertOrdinaryBookingCompatibleHistoryUnderPreparation\(assertHeld,target\)\)/);
+  assert.doesNotMatch(preflight, /\bassertOrdinaryBookingCompatibleHistory\s*\(/);
 });
 
 test('preflight reports exactly the two known numeric Template270 refusal codes without exposing unknown output', () => {

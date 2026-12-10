@@ -19,7 +19,7 @@ import {runInNewContext} from 'node:vm';
 import {WEB_RELEASE_FILES} from './web-presentation-release-policy.mjs';
 import {createOnlineReleaseToolPlan, executeOnlineReleaseToolPlan, verifyOnlineReleaseTool, verifyOrdinaryHistoryBootstrap,
   verifyOnlineToolBootstrap, assertOnlineToolOwnedPath, assertOnlineToolNoPending,
-  withOnlineToolPreparationLocks, prepareOnlineReleaseToolMain, TOOL_REQUIRED_FILES,
+  withOnlineToolPreparationLocks, readOrdinaryPreparationHistoryWindow, prepareOnlineReleaseToolMain, TOOL_REQUIRED_FILES,
   TOOL_SPARSE_PATTERNS, UNPUBLISHED_CANDIDATE_INCIDENT, UNPUBLISHED_CANDIDATE_ABSENT_PATHS,
   UNPUBLISHED_CANDIDATE_PRESERVED_FILES, createUnpublishedCandidateTerminationReceipt,
   assertUnpublishedCandidateTerminationReceipt, UNPUBLISHED_BUILD_ENVIRONMENT_INCIDENT,
@@ -58,7 +58,8 @@ test('bootstrap verifies all four builtin policy dependencies and the ordinary h
   assert.match(source, /policyBytes\.equals\(Buffer\.from\(git\(plan\.app, \['show', `\$\{plan\.target\}:\$\{policyName\}`\]\)\)\)/);
   const ordinaryCli = source.slice(source.indexOf('export function prepareOnlineReleaseToolMain'));
   assert.doesNotMatch(ordinaryCli, /fixedStagedRepairReceipt|fixedContactWechatStagedRepairReceipt|fixedLoginUnbuiltRepairReceipt/);
-  assert.match(ordinaryCli, /withOnlineToolPreparationLocks\([\s\S]*verifyOrdinaryHistoryBootstrap\(plan\);[\s\S]*import\('\.\/booking-handoff-pending\.mjs'\);\s*assertHeld\(\);\s*assertOrdinaryBookingCompatibleHistory\(\);\s*assertHeld\(\);[\s\S]*executeOnlineReleaseToolPlan/);
+  assert.match(ordinaryCli, /withOnlineToolPreparationLocks\([\s\S]*verifyOrdinaryHistoryBootstrap\(plan\);[\s\S]*import\('\.\/booking-handoff-pending\.mjs'\);\s*assertHeld\(\);\s*assertOrdinaryBookingCompatibleHistoryUnderPreparation\(assertHeld, plan\.target\);\s*assertHeld\(\);[\s\S]*executeOnlineReleaseToolPlan/);
+  assert.doesNotMatch(ordinaryCli, /\bassertOrdinaryBookingCompatibleHistory\s*\(/);
 });
 function fixturePath(location, kind = 'directory') {
   const value = fs.lstatSync(location);
@@ -130,6 +131,7 @@ test('ordinary preparation cannot create a missing deployment lock and retains i
   const completion = withOnlineToolPreparationLocks({deployLock, maintenance: root}, async assertHeld => {
     capability = assertHeld;
     assertHeld();
+    assert.throws(() => readOrdinaryPreparationHistoryWindow(assertHeld), /ordinary_history_lock_required/);
     await pending;
     assertHeld();
     throw Error('history refused');
@@ -140,6 +142,14 @@ test('ordinary preparation cannot create a missing deployment lock and retains i
   assert.equal(fs.existsSync(operation), false);
   assert.equal(fs.readFileSync(deployLock, 'utf8'), 'pre-existing');
   assert.throws(capability);
+  assert.throws(() => readOrdinaryPreparationHistoryWindow(capability), /ordinary_history_lock_required/);
+});
+
+test('ordinary preparation witness refuses a caller-supplied checker or copied witness', () => {
+  const witness = Object.freeze({lane: 'tool-preparation', lockWindowSha256: 'a'.repeat(64)});
+  for (const spoof of [undefined, witness, () => true, () => witness]) {
+    assert.throws(() => readOrdinaryPreparationHistoryWindow(spoof), /^Error: online_tool_ordinary_history_lock_required$/);
+  }
 });
 
 test('fixed plan rejects traversal, arbitrary roots/options and mutated plans', () => {

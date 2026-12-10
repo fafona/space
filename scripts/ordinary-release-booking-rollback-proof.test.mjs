@@ -4,7 +4,8 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {runInNewContext} from 'node:vm';
 import {BOOKING_HANDOFF_APPLICATION as APPLICATION} from './booking-handoff-policy.mjs';
-import {assertOrdinaryBookingCompatibleHistory,verifyCertifiedBookingRollbackTerminal} from './booking-handoff-pending.mjs';
+import {assertOrdinaryBookingCompatibleHistory,assertOrdinaryBookingCompatibleHistoryUnderPreparation,
+  assertOrdinaryBookingCompatibleHistoryUnderStage,verifyCertifiedBookingRollbackTerminal} from './booking-handoff-pending.mjs';
 import {TEMPLATE270_TARGET} from './ordinary-unpublished-template-closure-policy.mjs';
 import * as standard from './prepare-online-release-tool.mjs';
 
@@ -13,7 +14,8 @@ const pinned='12a7590d9de39d10179d0b60d3730c0451c5ad9e2b9a6d22044a77fe0861be3d';
 const source=readFileSync(new URL('./booking-handoff-pending.mjs',import.meta.url),'utf8').replaceAll('\r\n','\n');
 const start=source.indexOf('const CERTIFIED_BOOKING_ROLLBACK_STATE_SHA256=');
 const wrapperStart=source.indexOf('export function assertOrdinaryBookingCompatibleHistory()',start);
-assert.ok(start>0&&wrapperStart>start);
+const scopedWrapperStart=source.indexOf('export function assertOrdinaryBookingCompatibleHistoryUnderPreparation(',wrapperStart);
+assert.ok(start>0&&wrapperStart>start&&scopedWrapperStart>wrapperStart);
 const classifier=source.slice(start,wrapperStart).replace('export function ', 'function ');
 
 test('ordinary booking classifier refuses unbound bytes, target/status-only claims and any caller-supplied override before IO',()=>{
@@ -43,7 +45,7 @@ test('exact observed bytes must also pass the original full proof validator via 
   damaged=true;assert.throws(()=>verify(stateText),/original_artifact_changed/);assert.equal(calls,2);
 });
 
-test('only the zero-argument ordinary wrapper uses the exact certified branches; unrelated pending and original receipt drift still refuse',()=>{
+test('the zero-argument compatibility wrapper retains both exact certified classifications; unrelated pending and receipt drift still refuse',()=>{
   assert.throws(()=>assertOrdinaryBookingCompatibleHistory({allowedTargets:[TEMPLATE270_TARGET]}),/unexpected_pending_argument/);
   const normal='a'.repeat(40),orphan='b'.repeat(40),candidate={target:TEMPLATE270_TARGET,status:'preparing'};
   const booking={target:APPLICATION,status:'booking-rollback-ready'};
@@ -51,7 +53,7 @@ test('only the zero-argument ordinary wrapper uses the exact certified branches;
   const guardInput='fixed-legacy-guard';const calls=[];let templateReceipt=true,bookingValid=true;
   const from=source.indexOf('const APP='),to=source.indexOf('export function assertBookingBasePendingGuardSource');
   const site=source.slice(from,to).replace('export const ','const ');
-  const wrapper=source.slice(wrapperStart).replace('export function ','function ').replace('import.meta.url',"'file:///scripts/current.mjs'");
+  const wrapper=source.slice(wrapperStart,scopedWrapperStart).replace('export function ','function ').replace('import.meta.url',"'file:///scripts/current.mjs'");
   const guard=runInNewContext(site+wrapper+'\n({assertOrdinaryBookingCompatibleHistory,bookingHandoffPendingBody})',{
     APPLICATION,TEMPLATE270_TARGET,URL,path:path.posix,fileURLToPath:file=>file.pathname,
     assertOnlineToolOwnedPath:()=>{},assertBookingBasePendingGuardSource:value=>assert.equal(value,guardInput),
@@ -71,4 +73,14 @@ test('only the zero-argument ordinary wrapper uses the exact certified branches;
   entries.set(TEMPLATE270_TARGET,{...candidate,status:'active'});assert.throws(()=>guard.assertOrdinaryBookingCompatibleHistory(),/release_pending/);assert.deepEqual(calls.splice(0),['booking']);entries.set(TEMPLATE270_TARGET,candidate);
   entries.set(orphan,{target:orphan,status:'preparing'});assert.throws(()=>guard.assertOrdinaryBookingCompatibleHistory(),/release_pending/);assert.deepEqual(calls.splice(0),['booking','template']);
   entries.delete(APPLICATION);entries.delete(orphan);assert.throws(()=>guard.bookingHandoffPendingBody({},()=>{},undefined,Symbol('ordinary-booking-compatible-history')),/release_pending/);assert.deepEqual(calls,[]);
+});
+
+test('scoped ordinary wrappers refuse forged lock capabilities without accepting caller-provided history decisions',()=>{
+  const freshTarget='b'.repeat(40);
+  const prep=Object.freeze({lane:'tool-preparation',lockWindowSha256:'c'.repeat(64)});
+  const stage=Object.freeze({lane:'stage-application',lockWindowSha256:'c'.repeat(64)});
+  assert.throws(()=>assertOrdinaryBookingCompatibleHistoryUnderPreparation(()=>prep,freshTarget),/^Error: online_tool_ordinary_history_lock_required$/);
+  assert.throws(()=>assertOrdinaryBookingCompatibleHistoryUnderStage(stage,freshTarget),/^Error: online_retention_writer_ordinary_history_lock_required$/);
+  assert.throws(()=>assertOrdinaryBookingCompatibleHistoryUnderPreparation(()=>prep,TEMPLATE270_TARGET),/^Error: template270_closure_history_lock_required$/);
+  assert.throws(()=>assertOrdinaryBookingCompatibleHistoryUnderStage(stage,TEMPLATE270_TARGET),/^Error: template270_closure_history_lock_required$/);
 });
