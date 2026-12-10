@@ -64,14 +64,17 @@ node scripts/application-release-manifest.mjs <实际在线40位SHA> HEAD "明�
 8. 确认两个公网域名、实际保留窗口、源文件、构建、运行环境、持久 PM2 配置和原预约门禁一致。观察认证后至少两个自然任务完成周期，不由验收程序发起调度写请求。
 9. 写入完成记录，再使用独立只读审核 `application-release-audit.mjs <SHA>` 复核。进程 online、主页 200、CI 绿色或“恢复到旧版”都不能单独算发布完成。
 
-## 资源不足时的旧备用进程退役
+## 资源或普通端口不足时的旧备用进程退役
 
 只针对明确选定、通过原完整退役规则的旧网站进程；不是删除备份或停止数据库。需要当前正式 `main`、全部 CI 通过、精确应用清单和独立安装的来源。在已安装来源中先检查，再执行：
 
 ```text
-/usr/bin/node scripts/application-release-standby.mjs inspect <已审查候选SHA> <清单基线SHA> <旧备用SHA>
-/usr/bin/node scripts/application-release-standby.mjs retire <已审查候选SHA> <清单基线SHA> <旧备用SHA>
+cd /var/lib/faolla-online-code/<已审查候选SHA>
+/usr/bin/node /var/lib/faolla-online-code/<已审查候选SHA>/scripts/application-release-standby.mjs inspect <已审查候选SHA> <清单基线SHA> <旧备用SHA>
+/usr/bin/node /var/lib/faolla-online-code/<已审查候选SHA>/scripts/application-release-standby.mjs retire <已审查候选SHA> <清单基线SHA> <旧备用SHA>
 ```
+
+此入口核对内核记录的完整命令行，脚本必须使用上述绝对路径。普通端口占满、当前预约工作进程尚不满足 3111 兼容校验时，可先检查明确选定的旧备用版本；原退役器完整验收并释放普通端口后，继续发布前还须重做历史预检。当前网站、回退版本及其他明确保留的进程不能作为退役对象。
 
 新入口的进程内能力仅限这个明确选定的退役对象，不改变旧通道的历史 pending 守卫，不给调用方 JSON/环境变量跳过权限。必须重新核对当前站点及回滚窗口、完整进程集、源码/构建、真实 PID 出生、Nginx 全配置、连接和监听、子进程、暂停的后台任务、实际信号处理和持久化配置。任一不符不停止。执行只调用原审计退役器的单次按 PM2 ID 停止和持久化；保留所有文件、日志和进程注册。失败不自动重复停止。操作应通过服务器持久任务运行，避免依赖 SSH 连接。
 
