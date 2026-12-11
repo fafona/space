@@ -6,6 +6,7 @@ import {assertCardRetirementClosure,assertCardRetirementBinding,assertCardBridge
 import {CARD_RECOVERY_TARGET as target,CARD_RECOVERY_BASELINE as active,CARD_RECOVERY_RETIRED_TOOL as retiredTool} from './application-release-card-recovery-source.mjs';
 import {applicationPublicationServicePlan} from './application-release-publish.mjs';
 import {assertCardBridgeHostPreflightReceipt,cardBridgePublicationServicePlan} from './application-release-card-bridge-publish.mjs';
+import {APPLICATION_RELEASE_TIMEOUT_SECONDS as time} from './application-release-timeouts.mjs';
 
 const toolRevision='a'.repeat(40), rollback='37854fc0ba8aebd923d6c189608304888fe40ae1';
 const victim='6d3144b6368531778112b209aedf23c3547550b3', window={id:'12345678-1000-4000-8000-0123456789ab'};
@@ -73,7 +74,8 @@ test('recovery and bridge use fixed independent server-owned units without chang
  assert.deepEqual(standard.command,['/usr/bin/node',standard.source+'/scripts/application-release-publish.mjs','run',target,active]);
  assert.deepEqual(bridge.command,['/usr/bin/node',bridge.source+'/scripts/application-release-card-bridge-publish.mjs','card-bridge-run']);
  assert.ok(bridge.properties.includes('ExecStopPost=/usr/bin/node '+bridge.entry+' card-bridge-recover'));
- assert.ok(bridge.properties.includes('TimeoutStartSec=2700'));
+ assert.ok(bridge.properties.includes('TimeoutStartSec='+time.publisherStart));
+ assert.ok(bridge.properties.includes('TimeoutStopSec='+time.publisherStop));
  assert.deepEqual(recover.argv,['/usr/bin/node',recover.cwd+'/scripts/application-release-card-standby-recovery.mjs','run']);
  assert.notEqual(bridge.unit,recover.unit);
  assert.throws(()=>cardBridgePublicationServicePlan(target));
