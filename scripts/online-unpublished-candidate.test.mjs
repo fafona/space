@@ -99,10 +99,11 @@ test('independent recursion confirms the complete actual reviewed static import 
     'release-toolchain-retained-booking-source','release-toolchain-source','release-toolchain-worker-release-contract',
     'web-presentation-release-policy',
   ].map(name => `scripts/${name}.mjs`);
-  const added = ['scripts/online-release-ordinary-slot-policy.mjs', 'scripts/application-release-readme.mjs'];
+  const added = ['scripts/online-release-ordinary-slot-policy.mjs', 'scripts/application-release-readme.mjs',
+    'scripts/release-toolchain-systemd-job-arguments.mjs'];
   for (const name of added) assert.ok(actual.includes(name), name);
   assert.deepEqual(actual.filter(name => !added.includes(name)), priorClosure.sort());
-  assert.equal(actual.length, 57);
+  assert.equal(actual.length, 58);
   assert.ok(actual.includes('scripts/google-transition-unbuilt-close-policy.mjs'));
   assert.ok(actual.includes('scripts/contact-wechat-staged-tool-repair-policy.mjs'));
   for (const name of actual) assert.match(name, /^scripts\/[a-z0-9-]+\.mjs$/);
