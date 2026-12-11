@@ -8,6 +8,7 @@ import {STORAGE_RECONCILIATION as P,storageReconciliationNeed as need,storageRec
  assertStorageReconciliationPlan,assertStorageReconciliationRecord} from './release-toolchain-storage-reconciliation-policy.mjs';
 
 const ROOT='/var/lib/faolla-storage-lifecycle',EVENT=ROOT+'/events/'+P.eventKey;
+const receiptWitnesses=new WeakMap();
 const identity=st=>['dev','ino','mode','uid','nlink','size','mtimeNs','ctimeNs'].map(key=>String(st[key])).join(':');
 const nodeIdentity=st=>['dev','ino','mode','uid','nlink'].map(key=>String(st[key])).join(':');
 const same=(a,b,code)=>need(isDeepStrictEqual(a,b),code);
@@ -54,10 +55,12 @@ export function storageReconciliationEventInventory(directory,options={}){
 }
 const listing=()=>storageReconciliationEventInventory(EVENT);
 const decode=bytes=>JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
-function observe(){
+function observe(attestSource=true){
  need(process.platform==='linux'&&process.getuid?.()===0,'runtime');
- const source=inspectPinnedExecutionSource({revision:P.sourceRevision,directory:'/var/lib/faolla-online-code/'+P.sourceRevision});
- need(source.inventorySha256===P.sourceInventorySha256,'source_inventory');
+ if(attestSource){
+  const source=inspectPinnedExecutionSource({revision:P.sourceRevision,directory:'/var/lib/faolla-online-code/'+P.sourceRevision});
+  need(source.inventorySha256===P.sourceInventorySha256,'source_inventory');
+ }
  const before=listing(),installed=readStorageReconciliationFile(ROOT+'/installed.json',{expected:P.installed}),installation=decode(installed.bytes);
  need(installation.revision===P.sourceRevision&&installation.inventorySha256===P.sourceInventorySha256&&installation.kind==='storage-lifecycle-installed'&&installation.applicationUnchanged===true,'installation');
  const values={},files=P.files.map(({name,...expected})=>{const read=readStorageReconciliationFile(EVENT+'/'+name,{expected});values[name]=decode(read.bytes);return {name,...read.metadata};});
@@ -66,14 +69,26 @@ function observe(){
  for(const {name,...expected}of files)readStorageReconciliationFile(EVENT+'/'+name,{expected});
  readStorageReconciliationFile(ROOT+'/installed.json',{expected:P.installed});same(listing(),before,'event_changed');
  same(P.caches.map(row=>observeStorageAbsentLeaf(row.path)),caches,'cache_changed');
- return {kind:'storage-reconciliation-fixed-evidence-readonly',eventKey:P.eventKey,oldSource:{revision:P.sourceRevision,inventorySha256:source.inventorySha256},
+ return {kind:'storage-reconciliation-fixed-evidence-readonly',eventKey:P.eventKey,oldSource:{revision:P.sourceRevision,inventorySha256:P.sourceInventorySha256},
   installed:installed.metadata,files,caches,originalRecordsModified:false,deletionsPerformed:false,productionAuthority:false};
 }
 export function observeStorageReconciliationEvidence(){return observe();}
-export function readStorageReconciliationReceipt(){
+function receipt(attestSource){
  need(process.platform==='linux'&&process.getuid?.()===0,'runtime');
  const receipt=readStorageReconciliationFile(P.receiptPath,{maxBytes:65536}),record=decode(receipt.bytes);assertStorageReconciliationRecord(record);
  need(Date.parse(record.reviewedAt)<=Date.now(),'time');
- const evidence=observe();readStorageReconciliationFile(P.receiptPath,{maxBytes:65536,expected:receipt.metadata});
+ const evidence=observe(attestSource);readStorageReconciliationFile(P.receiptPath,{maxBytes:65536,expected:receipt.metadata});
  return {record,...receipt.metadata,evidence,productionAuthority:false};
 }
+export function readStorageReconciliationReceipt(){
+ const witness=receipt(true);receiptWitnesses.set(witness,structuredClone(witness));return witness;
+}
+// Reuse only inside the same synchronous deployment-lock callback. The host
+// releases this live token in finally and obtains a fresh complete source
+// attestation for every later poll. JSON, clones and edited values cannot opt
+// out of attestation. These facts still require the installed-generation bind.
+export function verifyStorageReconciliationReceipt(witness){
+ const original=receiptWitnesses.get(witness);need(original,'witness');same(witness,original,'witness_changed');
+ same(receipt(false),original,'witness_changed');return witness;
+}
+export function releaseStorageReconciliationReceipt(witness){receiptWitnesses.delete(witness);}

@@ -6,7 +6,8 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {STORAGE_RECONCILIATION as P,createStorageReconciliationRecord,assertStorageReconciliationRecord,
  assertStorageReconciliationPlan} from './release-toolchain-storage-reconciliation-policy.mjs';
-import {observeStorageAbsentLeaf,readStorageReconciliationFile,observeStorageReconciliationEvidence,storageReconciliationEventInventory} from './release-toolchain-storage-reconciliation-reader.mjs';
+import {observeStorageAbsentLeaf,readStorageReconciliationFile,observeStorageReconciliationEvidence,storageReconciliationEventInventory,
+ verifyStorageReconciliationReceipt,releaseStorageReconciliationReceipt} from './release-toolchain-storage-reconciliation-reader.mjs';
 
 const record=()=>createStorageReconciliationRecord({issuerRevision:'a'.repeat(40),issuerInventorySha256:'b'.repeat(64),reviewedAt:'2026-12-11T00:00:00.000Z'});
 test('a terminal record preserves unknown historical outcome and requires a separately bound issuer',()=>{
@@ -38,6 +39,14 @@ test('a copied event or arbitrary cache description cannot substitute for the pi
  plan.caches=P.caches.map(c=>({cachePath:c.path,releaseDirectory:c.path.slice(0,-20),fileCount:c.fileCount,totalBytes:c.totalBytes,entries:Array(c.entryCount).fill({})}));
  assert.throws(()=>assertStorageReconciliationPlan(plan,attempt,started),/cache_binding/);
  attempt.event.key='d'.repeat(64);assert.throws(()=>assertStorageReconciliationPlan(plan,attempt,started),/event_binding/);
+});
+test('serialized, cloned and unissued caller values cannot skip the fixed source attestation',()=>{
+ const value={record:record(),bytes:100,sha256:'c'.repeat(64),identity:'1:2',evidence:{oldSource:{revision:P.sourceRevision,inventorySha256:P.sourceInventorySha256}},productionAuthority:false};
+ for(const candidate of [undefined,null,true,'serialized',value,structuredClone(value),JSON.parse(JSON.stringify(value)),Object.create(value)]){
+  assert.throws(()=>verifyStorageReconciliationReceipt(candidate),/storage_reconciliation_witness$/u);
+  assert.doesNotThrow(()=>releaseStorageReconciliationReceipt(candidate));
+  assert.throws(()=>verifyStorageReconciliationReceipt(candidate),/storage_reconciliation_witness$/u);
+ }
 });
 
 const linux=process.platform==='linux';
