@@ -31,6 +31,143 @@ const APP='/www/wwwroot/merchant-space',ROOT='/var/lib/faolla-online-release',MA
 const SOURCE=path.dirname(path.dirname(fileURLToPath(import.meta.url))),RECEIPT=P.terminal+'/closed.json',PREPARED=P.terminal+'.preparing';
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const equal=(a,b,c)=>need(isDeepStrictEqual(a,b),c);
+// Diagnostic-only state never enters a receipt or grants a history capability.
+// Keep the full comparison below; missing/broken diagnostics still refuse.
+const observationDiagnostics=new WeakMap(),failureDiagnostics=new WeakMap();
+const DIAGNOSTIC_BYTES=16384,DIAGNOSTIC_RECORDS=20000,DIAGNOSTIC_CHANGES=128;
+const COMPARISON_CODES=['observation_changed','recovery_observation_changed','post_prepare_observation_changed'];
+const STABLE_FIELDS=['kind','target','baseline','bootId','artifacts','sourceRevision','sourceInventorySha256','sourceHead',
+ 'prebuildFailure','buildAbsent','managedReferencesAbsent','scope','window','owner','sockets','declarations'];
+const WINDOW_FIELDS=['active','rollback','head','activeState','rollbackState','processes','saved','worker','phase','maintenanceEnded'];
+const OWNER_FIELDS=['target','directory','name','buildId','stateSha256','pid','birth','identity','environment'];
+const PROPERTY_FIELDS=[...new Set([...TEMPLATE270_UNIT_DECLARATION_PROPERTIES,...TEMPLATE270_PUBLISHER_PROPERTIES])];
+const digestField=value=>nativeDigest({present:value!==undefined,value:value===undefined?null:value});
+const diagnosticHash=value=>typeof value==='string'&&/^[a-f0-9]{64}$/u.test(value);
+function commandCategory(args){
+ if(isDeepStrictEqual(args,['list-jobs','--no-legend','--no-pager']))return 'jobs';
+ if(isDeepStrictEqual(args,['list-units','--all','--plain','--no-legend','--no-pager','--type=service,timer,path,socket']))return 'unit-list';
+ if(isDeepStrictEqual(args,TEMPLATE270_UNIT_INVENTORY_ARGS))return 'unit-ids';
+ if(args[0]==='show'&&args.at(-1)==='--property='+TEMPLATE270_UNIT_DECLARATION_PROPERTIES.join(','))return 'unit-properties';
+ if(args[0]==='show'&&args.at(-1)==='--property='+TEMPLATE270_PUBLISHER_PROPERTIES.join(','))return 'publisher';
+ return 'other';
+}
+// Pure hashing helpers for diagnostics. They cannot associate caller facts
+// with an observation or mint the private Error mark consumed by the CLI.
+export function template270NativeCommandProjection(args,text){
+ const result={records:[],parseComplete:true,omittedBlocks:0,omittedComponents:0};
+ if(!['unit-properties','publisher'].includes(commandCategory(args)))return result;
+ need(typeof text==='string'&&Buffer.byteLength(text)<=32*1024**2,'diagnostic_shape');
+ const allowed=new Set(args.slice(1).filter(value=>/^[A-Za-z0-9@_.:\\-]+\.(?:service|timer|path|socket)$/u.test(value))),seen=new Set();
+ for(const block of text.split(/\n\n+/u).filter(Boolean)){
+  const lines=block.split('\n').filter(Boolean),ids=lines.filter(line=>line.startsWith('Id='));
+  // Ambiguous blocks stay covered by the complete raw command hash.
+  if(ids.length!==1||!allowed.has(ids[0].slice(3))||seen.has(ids[0].slice(3))||lines.length>DIAGNOSTIC_RECORDS){
+   result.parseComplete=false;result.omittedBlocks++;continue;
+  }
+  seen.add(ids[0].slice(3));
+  const unitSha256=hash(ids[0].slice(3)),fields=new Map();
+  for(const line of lines){
+   const at=line.indexOf('='),name=at>0&&PROPERTY_FIELDS.includes(line.slice(0,at))?line.slice(0,at):'other';
+   if(!fields.has(name))fields.set(name,[]);
+   fields.get(name).push(hash(name==='other'?line:line.slice(at+1)));
+  }
+  for(const [name,values]of fields){
+   if(result.records.length>=DIAGNOSTIC_RECORDS){result.parseComplete=false;result.omittedComponents++;continue;}
+   result.records.push({key:'s:'+unitSha256+':'+name,sha256:nativeDigest(values)});
+  }
+ }
+ if(seen.size!==allowed.size)result.parseComplete=false;
+ return result;
+}
+export function template270NativeDeclarationProjection(records,properties={records:[],parseComplete:true,omittedBlocks:0,omittedComponents:0}){
+ need(Array.isArray(records)&&records.length<=DIAGNOSTIC_RECORDS&&Array.isArray(properties.records),'diagnostic_shape');
+ const slots=new Map(),entries=records.map(record=>{
+  let key;
+  if(record[0]==='/usr/bin/systemctl'&&Array.isArray(record[1])){
+   const category=commandCategory(record[1]),slot=slots.get(category)??0;slots.set(category,slot+1);need(slot<128,'diagnostic_shape');
+   key='c:'+category+':'+slot;
+  }else if(record[0]==='current-publisher')key='p:current-publisher';
+  else{
+   need(typeof record[0]==='string','diagnostic_shape');
+   const kind=Array.isArray(record[1])?'directory':['absent','masked','no-jobs'].includes(record[1])?record[1]:diagnosticHash(record[1])?'file':'other';
+   const file=WEB_RELEASE_FILES.includes(record[0])?WEB_RELEASE_PROXY+'/'+record[0]:record[0];
+   key='f:'+hash(file)+':'+kind;
+  }
+  return {key,sha256:nativeDigest(record)};
+ });
+ const kept=properties.records.slice(0,DIAGNOSTIC_RECORDS),all=[...entries,...kept];
+ return {sequenceKeysSha256:nativeDigest(all.map(record=>record.key)),recordSequenceSha256:nativeDigest(all),records:all,
+  parseComplete:properties.parseComplete,omittedBlocks:properties.omittedBlocks,
+  omittedComponents:properties.omittedComponents+Math.max(0,properties.records.length-kept.length)};
+}
+function diagnosticRecordKey(key){
+ if(typeof key!=='string')throw Error('diagnostic_shape');
+ let match=/^c:(jobs|unit-list|unit-ids|unit-properties|publisher|other):(0|[1-9][0-9]{0,2})$/u.exec(key);
+ if(match&&Number(match[2])<128)return {category:'command',command:match[1],slot:Number(match[2])};
+ match=/^f:([a-f0-9]{64}):(directory|absent|masked|no-jobs|file|other)$/u.exec(key);
+ if(match)return {category:'filesystem',pathSha256:match[1],recordType:match[2]};
+ match=/^s:([a-f0-9]{64}):([A-Za-z]+)$/u.exec(key);
+ if(match&&(PROPERTY_FIELDS.includes(match[2])||match[2]==='other'))return {category:'systemd-property',unitSha256:match[1],property:match[2]};
+ if(key==='p:current-publisher')return {category:'publisher-processes'};
+ throw Error('diagnostic_shape');
+}
+export function template270NativeDeclarationDifference(before,after){
+ const group=value=>{
+  need(value&&diagnosticHash(value.sequenceKeysSha256)&&diagnosticHash(value.recordSequenceSha256)&&Array.isArray(value.records)&&value.records.length<=DIAGNOSTIC_RECORDS*2&&
+   typeof value.parseComplete==='boolean'&&Number.isSafeInteger(value.omittedBlocks)&&value.omittedBlocks>=0&&
+   Number.isSafeInteger(value.omittedComponents)&&value.omittedComponents>=0,'diagnostic_shape');
+  const result=new Map();for(const record of value.records){diagnosticRecordKey(record.key);need(diagnosticHash(record.sha256),'diagnostic_shape');
+   if(!result.has(record.key))result.set(record.key,[]);result.get(record.key).push(record.sha256);}
+  return result;
+ };
+ const a=group(before),b=group(after),changes=[];let omittedChanges=0;
+ for(const key of [...new Set([...a.keys(),...b.keys()])].sort()){
+  const left=a.get(key)??[],right=b.get(key)??[];if(isDeepStrictEqual(left,right))continue;
+  if(changes.length>=DIAGNOSTIC_CHANGES){omittedChanges++;continue;}
+  changes.push({...diagnosticRecordKey(key),change:left.length===0?'added':right.length===0?'removed':'changed',
+   beforeCount:left.length,afterCount:right.length,beforeSha256:nativeDigest(left),afterSha256:nativeDigest(right)});
+ }
+ return {available:true,parseComplete:before.parseComplete&&after.parseComplete,
+  orderChanged:before.sequenceKeysSha256!==after.sequenceKeysSha256,beforeOrderSha256:before.sequenceKeysSha256,afterOrderSha256:after.sequenceKeysSha256,
+  recordSequenceChanged:before.recordSequenceSha256!==after.recordSequenceSha256,
+  beforeRecordsSha256:before.recordSequenceSha256,afterRecordsSha256:after.recordSequenceSha256,
+  omittedBlocks:before.omittedBlocks+after.omittedBlocks,omittedComponents:before.omittedComponents+after.omittedComponents,omittedChanges,changes};
+}
+export function template270NativeStableDifference(before,after,code,{beforeDeclarations:a,afterDeclarations:b}={}){
+ need(COMPARISON_CODES.includes(code),'diagnostic_reason');
+ const fields=[],add=(field,a,b)=>{if(!isDeepStrictEqual(a,b))fields.push({field,beforeSha256:digestField(a),afterSha256:digestField(b)});};
+ for(const field of STABLE_FIELDS)add(field,before[field],after[field]);
+ for(const [parent,names]of [['window',WINDOW_FIELDS],['owner',OWNER_FIELDS]])for(const field of names)add(parent+'.'+field,before[parent]?.[field],after[parent]?.[field]);
+ const artifactFiles=Object.keys(FILES);
+ for(const [slot,file]of artifactFiles.entries())for(const field of ['sha256','identity'])add('artifacts.'+slot+'.'+field,before.artifacts?.[file]?.[field],after.artifacts?.[file]?.[field]);
+ const other=(value,names)=>Object.fromEntries(Object.keys(value??{}).filter(key=>!names.includes(key)).map(key=>[key,value[key]]));
+ const unknown=value=>[other(value,STABLE_FIELDS),other(value.window,WINDOW_FIELDS),other(value.owner,OWNER_FIELDS),
+  other(value.artifacts,artifactFiles),artifactFiles.map(file=>other(value.artifacts?.[file],['sha256','identity'])),
+  value.sockets?.map(socket=>other(socket,['family','netns','inode','pid','birth','port']))];
+ add('other',unknown(before),unknown(after));
+ const report={kind:'template270-native-observation-difference-v1',reason:code,beforeSha256:nativeDigest(before),afterSha256:nativeDigest(after),
+  changedFields:fields.map(value=>value.field),fieldDigests:fields,omittedFieldDigests:0,
+  declarations:before.declarations===after.declarations?{changed:false}:a&&b?{changed:true,...template270NativeDeclarationDifference(a,b)}:{changed:true,available:false}};
+ let text=JSON.stringify(report);
+ while(Buffer.byteLength(text)>DIAGNOSTIC_BYTES){
+  if(report.declarations.changes?.length){report.declarations.changes.pop();report.declarations.omittedChanges++;}
+  else if(report.fieldDigests.length){report.fieldDigests.pop();report.omittedFieldDigests++;}
+  else throw Error('diagnostic_size');
+  text=JSON.stringify(report);
+ }
+ return text;
+}
+export function assertTemplate270NativeStable(before,after,code){
+ need(COMPARISON_CODES.includes(code),'diagnostic_reason');
+ const first=template270NativeStable(before),second=template270NativeStable(after);
+ if(isDeepStrictEqual(first,second))return;
+ const error=new Error('template270_native_'+code);
+ try{failureDiagnostics.set(error,template270NativeStableDifference(first,second,code,
+  {beforeDeclarations:observationDiagnostics.get(before),afterDeclarations:observationDiagnostics.get(after)}));}
+ catch{failureDiagnostics.set(error,JSON.stringify({kind:'template270-native-observation-difference-v1',reason:code,diagnosticUnavailable:true}));}
+ throw error;
+}
+export function template270NativeFailureDiagnostic(error){return failureDiagnostics.get(error)??null;}
 const identity=s=>['dev','ino','mode','uid','nlink','size','mtimeNs','ctimeNs'].map(k=>String(s[k])).join(':');
 const exists=file=>{try{fs.lstatSync(file);return true;}catch(e){if(e.code==='ENOENT')return false;throw e;}};
 const git=(directory,args)=>sourceGit(directory,args).toString('utf8').trim();
@@ -99,8 +236,13 @@ function artifacts(){
  return values;
 }
 function declarations(context,baseline){
- const records=[];
- const observe=(name,args)=>{const text=bookingHostRun(name,args);noReference(text);records.push([name,args,hash(text)]);return text;};
+ const records=[],properties={records:[],parseComplete:true,omittedBlocks:0,omittedComponents:0};let diagnosticUnavailable=false;
+ const observe=(name,args)=>{const text=bookingHostRun(name,args);noReference(text);records.push([name,args,hash(text)]);
+  try{
+   const next=template270NativeCommandProjection(args,text),kept=next.records.slice(0,DIAGNOSTIC_RECORDS-properties.records.length);
+   properties.records.push(...kept);properties.parseComplete&&=next.parseComplete&&kept.length===next.records.length;
+   properties.omittedBlocks+=next.omittedBlocks;properties.omittedComponents+=next.omittedComponents+next.records.length-kept.length;
+  }catch{diagnosticUnavailable=true;}return text;};
  // Queued services can otherwise wait for our locks and start after close.
  const jobArgs=['list-jobs','--no-legend','--no-pager'],jobs=observe('/usr/bin/systemctl',jobArgs),job=template270PublisherJob(jobs,context);
  let verifyPublisher=()=>equal(bookingHostRun('/usr/bin/systemctl',jobArgs),jobs,'publisher_job_changed');
@@ -149,7 +291,9 @@ function declarations(context,baseline){
  }
  for(const name of WEB_RELEASE_FILES){const r=readOwned(WEB_RELEASE_PROXY+'/'+name,false);noReference(r.bytes);records.push([name,r.sha256]);}
  verifyPublisher();
- return nativeDigest(records);
+ const sha256=nativeDigest(records);let diagnostic=null;
+ try{if(!diagnosticUnavailable)diagnostic=template270NativeDeclarationProjection(records,properties);}catch{/* Refusal decisions never depend on diagnostics. */}
+ return {sha256,diagnostic};
 }
 function retainedWindow(snapshot){
  const historyObservation=captureApplicationHistoryObservation(),history=historyObservation.history,current=snapshot.rows.map(normalizeProcess);
@@ -199,14 +343,14 @@ function observeProtected(token,stateText){
   readOwned(P.ownerDirectory+'/.next/BUILD_ID',false).bytes.toString().trim()===P.ownerBuild,'owner_build');
  const fact=captureProcessFact(owner.pid);need(fact.uid===0&&fact.parentPid===snapshot.daemon.pid&&fact.cwd===P.ownerDirectory&&fact.executable==='/usr/bin/node','owner_process');
  const ownerEnvironment=assertTemplate270ProcessEnvironment(fs.readFileSync('/proc/'+owner.pid+'/environ'),owner);
- const processes=sampleTemplate270Processes(fs),declarationDigest=declarations(context,window.value.active);
+ const processes=sampleTemplate270Processes(fs),declaration=declarations(context,window.value.active);
  assertSameNodeProcess(captureProcessFact(owner.pid),fact);equal(collectFormalBookingPm2Registry().rows.map(normalizeProcess),window.current,'registry_changed');
  equal(artifacts(),original,'originals_changed');need(fs.readFileSync('/proc/sys/kernel/random/boot_id','utf8').trim()===bootId,'boot_changed');context.recheck();
  const value={kind:P.kind,target:P.target,baseline:P.baseline,bootId,artifacts:original,sourceRevision:tool.revision,sourceInventorySha256:tool.inventorySha256,
   lockWindowSha256:context.lockWindowSha256,sourceHead:P.target,prebuildFailure:true,buildAbsent:true,managedReferencesAbsent:true,scope:'exact-managed-preparation-only',window:window.value,
   owner:{target:P.owner,directory:P.ownerDirectory,name:P.ownerName,buildId:P.ownerBuild,stateSha256:P.ownerStateSha256,pid:owner.pid,birth:fact.startTicks,
-   identity:nativeDigest([bootId,stableFact(fact)]),environment:ownerEnvironment},sockets:processes.sockets,declarations:declarationDigest,processesScanned:processes.processes.length};
- assertTemplate270NativeObservation(value);return value;
+   identity:nativeDigest([bootId,stableFact(fact)]),environment:ownerEnvironment},sockets:processes.sockets,declarations:declaration.sha256,processesScanned:processes.processes.length};
+ assertTemplate270NativeObservation(value);if(declaration.diagnostic)observationDiagnostics.set(value,declaration.diagnostic);return value;
 }
 export function template270NativeReceiptPresent(){return exists(RECEIPT)||exists(P.terminal)||exists(PREPARED);}
 function readReceipt(directory=P.terminal){
@@ -230,7 +374,7 @@ export function readTemplate270NativeClosure(token,stateText){
  readTemplate270NativeHistoryContext(token,stateText);
  need(!exists(PREPARED),'prepared_receipt_requires_recovery');
  const current=observe(token,stateText),receipt=readReceipt();verifyIssuer(receipt,current);
- const after=observe(token,stateText);equal(template270NativeStable(after),template270NativeStable(current),'observation_changed');
+ const after=observe(token,stateText);assertTemplate270NativeStable(current,after,'observation_changed');
  equal(readReceipt(),receipt,'receipt_changed');
  // Visibility after rename is insufficient if the writer's directory flush
  // failed. Each locked admission independently establishes durability of this
@@ -248,12 +392,12 @@ async function main(args){
    if(args[0]==='audit'){readTemplate270NativeClosure(token,stateText);return {kind:P.kind,status:'closed-and-revalidated',target:P.target};}
    if(args[0]==='recover'){
     need(exists(PREPARED)&&!exists(P.terminal),'recover_prepared_only');const receipt=readReceipt(PREPARED),first=observe(token,stateText);verifyIssuer(receipt,first);
-    const second=observe(token,stateText);equal(template270NativeStable(first),template270NativeStable(second),'recovery_observation_changed');assertReviewFresh(review,revision);
+    const second=observe(token,stateText);assertTemplate270NativeStable(first,second,'recovery_observation_changed');assertReviewFresh(review,revision);
     template270ReceiptStorage().commit();
     readTemplate270NativeClosure(token,stateText);return {kind:P.kind,status:'closed-after-independent-revalidation',target:P.target,originalStatePreserved:true};
    }
    need(!template270NativeReceiptPresent(),'closure_exists_audit_required');
-   const first=observe(token,stateText),second=observe(token,stateText);equal(template270NativeStable(first),template270NativeStable(second),'observation_changed');
+   const first=observe(token,stateText),second=observe(token,stateText);assertTemplate270NativeStable(first,second,'observation_changed');
    assertReviewFresh(review,revision);
    if(args[0]==='dry-run')return {kind:P.kind,status:'eligible-managed-prebuild-failure',target:P.target,writes:0};
    const receipt={kind:P.kind,schemaVersion:1,target:P.target,claim:'abandoned-before-build-after-focused-test-failure',originalStatePreserved:true,
@@ -263,7 +407,7 @@ async function main(args){
    // committed by recover only after the same full independent observation;
    // malformed partial evidence is preserved and refuses automatic recovery.
    template270ReceiptStorage().prepare(template270Canonical(receipt)+'\n');
-   const final=observe(token,stateText);equal(template270NativeStable(final),template270NativeStable(first),'post_prepare_observation_changed');
+   const final=observe(token,stateText);assertTemplate270NativeStable(first,final,'post_prepare_observation_changed');
    verifyIssuer(readReceipt(PREPARED),final);assertReviewFresh(review,revision);template270ReceiptStorage().commit();
    readTemplate270NativeClosure(token,stateText);
    return {kind:P.kind,status:'abandoned-before-build',target:P.target,originalStatePreserved:true,trafficChanged:false,processControlPerformed:false};
@@ -271,6 +415,7 @@ async function main(args){
 }
 if(process.argv[1]&&pathToFileURL(path.resolve(process.argv[1])).href===import.meta.url){
  await main(process.argv.slice(2)).then(value=>console.log(JSON.stringify(value)),error=>{
+  try{const diagnostic=template270NativeFailureDiagnostic(error);if(diagnostic)console.error(diagnostic);}catch{/* Keep the original refusal even if diagnostic output fails. */}
   console.error(/^template270_native_[a-z_]{1,100}$/u.test(error?.message)?error.message:'template270_native_unconfirmed');process.exitCode=1;
  });
 }
