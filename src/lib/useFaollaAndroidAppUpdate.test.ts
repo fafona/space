@@ -45,6 +45,7 @@ test("a required native upgrade takes precedence over available web code in both
   assert.deepEqual(selectFaollaAndroidUpdate({ ...required, channel: "play" }), { kind: "store", requiresNativeUpdate: true });
   assert.deepEqual(selectFaollaAndroidUpdate({ ...required, channel: "direct" }), { kind: "android", requiresNativeUpdate: true });
   assert.deepEqual(selectFaollaAndroidUpdate({ ...required, channel: "unavailable" }), { kind: "none", requiresNativeUpdate: true });
+  assert.deepEqual(selectFaollaAndroidUpdate({ ...required, channel: "play", currentBuild: 0 }), { kind: "none", requiresNativeUpdate: true });
   assert.deepEqual(selectFaollaAndroidUpdate({ ...required, channel: "play", currentBuild: 53 }), { kind: "web", requiresNativeUpdate: false });
   assert.deepEqual(selectFaollaAndroidUpdate({ ...required, channel: "play", minimumNativeBuild: 0, nativeBuildRequired: true }), { kind: "store", requiresNativeUpdate: true });
 });
