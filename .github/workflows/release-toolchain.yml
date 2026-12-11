@@ -308,14 +308,15 @@ jobs:
         if: >-
           ${{ success() && steps.template270_pack.outcome == 'success' &&
               steps.template270_upload.outputs.artifact-id != '' && steps.template270_upload.outputs.artifact-digest != '' }}
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          github-token: ${{ github.token }}
-          repository: ${{ github.repository }}
-          run-id: ${{ github.run_id }}
-          artifact-ids: ${{ steps.template270_upload.outputs.artifact-id }}
-          path: ${{ steps.template270_pack.outputs.download_directory }}
-          merge-multiple: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ARTIFACT_KIND: template270-standalone-source
+          SAVED_ARTIFACT_ID: ${{ steps.template270_upload.outputs.artifact-id }}
+          SAVED_ARTIFACT_DIGEST: ${{ steps.template270_upload.outputs.artifact-digest }}
+          ARTIFACT_HEAD_SHA: ${{ github.sha }}
+          ARTIFACT_SOURCE_PATH: ${{ steps.template270_pack.outputs.source_path }}
+          ARTIFACT_DOWNLOAD_DIRECTORY: ${{ steps.template270_pack.outputs.download_directory }}
+        run: node scripts/release-toolchain-artifact-download.mjs
       - name: Register Template270 Standalone Source
         if: ${{ success() && steps.template270_pack.outcome == 'success' }}
         shell: bash
@@ -364,14 +365,15 @@ jobs:
         if: >-
           ${{ success() && steps.template270_v2_pack.outcome == 'success' &&
               steps.template270_v2_upload.outputs.artifact-id != '' && steps.template270_v2_upload.outputs.artifact-digest != '' }}
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          github-token: ${{ github.token }}
-          repository: ${{ github.repository }}
-          run-id: ${{ github.run_id }}
-          artifact-ids: ${{ steps.template270_v2_upload.outputs.artifact-id }}
-          path: ${{ steps.template270_v2_pack.outputs.download_directory }}
-          merge-multiple: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ARTIFACT_KIND: template270-occupied-v2-source
+          SAVED_ARTIFACT_ID: ${{ steps.template270_v2_upload.outputs.artifact-id }}
+          SAVED_ARTIFACT_DIGEST: ${{ steps.template270_v2_upload.outputs.artifact-digest }}
+          ARTIFACT_HEAD_SHA: ${{ github.sha }}
+          ARTIFACT_SOURCE_PATH: ${{ steps.template270_v2_pack.outputs.source_path }}
+          ARTIFACT_DOWNLOAD_DIRECTORY: ${{ steps.template270_v2_pack.outputs.download_directory }}
+        run: node scripts/release-toolchain-artifact-download.mjs
       # Registration fails closed if upload metadata or the read-back is absent.
       # This job only records source bytes; it grants no authority to run them.
       - name: Register Template270 V2 Review Source

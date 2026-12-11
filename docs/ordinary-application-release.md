@@ -22,6 +22,8 @@ node scripts/application-release-manifest.mjs <实际在线40位SHA> HEAD "明�
 
 应用候选须来自当前正式 `main` 的精确提交，经过完整 PR 和正式提交 CI，包括全部 13 项现有必需检查。不能用本地绿色 JSON、旧成功运行、跳过的工作流或另一个提交的结果代替。
 
+源码归档的元数据可见，不代表实际 ZIP 已可下载。两个正式主分支的 `Read Back` 步骤使用独立的 CI 下载器，固定仓库、运行、尝试次数、提交、artifact ID、名称、大小及上传摘要；只对同一包的下载 `404` 做有界等待。授权、身份、重定向、长度、摘要或内容不符均拒绝。GitHub token 仅发送到固定 GitHub API；受限 HTTPS blob 下载不携带 token，日志不输出签名地址。完整 ZIP 校验后，继续调用原 ZIP reader 并逐字比较准备好的源码包，最后排他落盘、fsync 和读回；原注册步骤仍重新核对 Git 字节。等待不会重试上传、注册或生产发布，也不能把缺失读回记为成功。
+
 源码安装使用 `application-release-install.mjs` 的已审查原始 Git blob，固定安装至 `/var/lib/faolla-online-code/<SHA>` 的独立、完整、只读用途检出。源文件、稀疏索引与所有 blob 必须校验。引导器仅安装源码，不修改流量、数据库、后台任务或运行配置。原已部署的不可变审查器独立核对远程 CI；不复制 GitHub 凭据。
 
 初次启用需要先发布纯工具提交，并使用 `application-release-worker-entry.mjs publish` 对当前预约工作进程执行一次有审计的源码更新。保留其原网站、应用、数据库、门禁、环境及其他全部进程。官方 CI 的真实 PM2 / TypeScript 应用验收、进程身份、单次重启、持久配置、保留凭证和自然周期均须通过。后续普通网站发布无需重启该任务；任务仅认可连续、已认证的兼容网站后继及其明确保留的回退边。
