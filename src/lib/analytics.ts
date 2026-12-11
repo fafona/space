@@ -1,4 +1,5 @@
 import { isSupabaseEnabled, supabase } from "@/lib/supabase";
+import { hasFaollaCookieConsent } from "@/lib/faollaCookieConsent";
 
 const CONTACT_CLICK_KEY = "merchant-space:contact-clicks:v1";
 const CONTACT_CLICK_DAILY_KEY = "merchant-space:contact-clicks-daily:v1";
@@ -234,6 +235,8 @@ function normalizeRemoteEventRows(rows: unknown[]): RemoteEventRow[] {
 
 async function trackRemoteEvent(input: RemoteEventInput) {
   if (typeof window === "undefined") return;
+  const optional = input.eventType !== "publish";
+  if (optional && !hasFaollaCookieConsent("analytics")) return;
   if (!isSupabaseEnabled) return;
   if (remoteAnalyticsTableAvailable === false) return;
   if (Date.now() < remoteAnalyticsCooldownUntil) return;
@@ -259,6 +262,7 @@ async function trackRemoteEvent(input: RemoteEventInput) {
       return;
     }
 
+    if (optional && !hasFaollaCookieConsent("analytics")) return;
     const fallback = await withRemoteTimeout(
       supabase.from("page_events").insert({
         event_type: input.eventType,
@@ -285,6 +289,7 @@ async function trackRemoteEvent(input: RemoteEventInput) {
 }
 
 export function trackContactClick(channel: string) {
+  if (!hasFaollaCookieConsent("analytics")) return;
   const key = channel.trim().toLowerCase();
   if (!key) return;
   const current = readRaw();
@@ -309,6 +314,7 @@ export function readContactClickDailyStats(): ContactClickDailyStats {
 }
 
 export function trackPageView(path: string) {
+  if (!hasFaollaCookieConsent("analytics")) return;
   const key = path.trim() || "home";
   const daily = readDailyStatsByKey(PAGE_VIEW_DAILY_KEY);
   const dateKey = getDateKey();

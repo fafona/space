@@ -59,7 +59,7 @@ function isTrustedFaollaCrossOrigin(candidate: URL, runtime: URL) {
 }
 
 function isBackendOrApiPath(pathname: string) {
-  return /^\/(?:\d{8}|admin|api|login|me|super-admin)(?:\/|$)/i.test(pathname);
+  return /^\/(?:\d{8}|admin|api|legal|login|me|super-admin)(?:\/|$)/i.test(pathname);
 }
 
 function isUsableFrontendEntryUrl(value: string) {

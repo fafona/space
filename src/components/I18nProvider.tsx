@@ -1,6 +1,8 @@
 "use client";
 
 import { createContext, useContext, useEffect, useLayoutEffect, useSyncExternalStore } from "react";
+import { subscribeFaollaCookieConsent } from "@/lib/faollaCookieConsent";
+import { useFaollaCookieConsent } from "@/lib/useFaollaCookieConsent";
 import {
   DEFAULT_LOCALE,
   detectDeviceLocale,
@@ -38,9 +40,11 @@ function subscribeLocale(onStoreChange: () => void) {
   };
   window.addEventListener(LOCALE_CHANGE_EVENT, onLocaleChange);
   window.addEventListener("storage", onStorage);
+  const unsubscribeConsent = subscribeFaollaCookieConsent(onStoreChange);
   return () => {
     window.removeEventListener(LOCALE_CHANGE_EVENT, onLocaleChange);
     window.removeEventListener("storage", onStorage);
+    unsubscribeConsent();
   };
 }
 
@@ -57,6 +61,7 @@ export function I18nProvider({
   initialLocale?: string;
 }) {
   const resolvedInitialLocale = resolveSupportedLocale(initialLocale);
+  const optionalPreferencesAllowed = useFaollaCookieConsent()?.preferences === true;
   const rawLocale = useSyncExternalStore(
     subscribeLocale,
     getLocaleClientSnapshot,
@@ -69,7 +74,7 @@ export function I18nProvider({
     if (readRequestedLocaleFromSearch(window.location.search)) return;
     if (hasManualLocalePreference()) return;
     writeStoredLocale(locale, { source: "auto" });
-  }, [locale]);
+  }, [locale, optionalPreferencesAllowed]);
 
   useLayoutEffect(() => {
     if (typeof document === "undefined") return;
@@ -85,6 +90,7 @@ export function I18nProvider({
 
   useEffect(() => {
     if (typeof window === "undefined") return;
+    if (!optionalPreferencesAllowed) return;
     if (hasManualLocalePreference() || detectDeviceLocale()) return;
 
     let cancelled = false;
@@ -101,7 +107,7 @@ export function I18nProvider({
     return () => {
       cancelled = true;
     };
-  }, [locale]);
+  }, [locale, optionalPreferencesAllowed]);
 
   const bundle = getLocaleBundle(locale);
   const value: I18nContextValue = {
