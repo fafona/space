@@ -1,15 +1,16 @@
 // Scheduling coordination only. The original native and publication entries
 // retain every lock, source, history, process and completion decision.
 import {isDeepStrictEqual} from 'node:util';
+import {APPLICATION_RELEASE_TIMEOUT_SECONDS as TIMEOUT} from './application-release-timeouts.mjs';
 
 export const WINDOW_TIMERS=Object.freeze(['faolla-storage-daily.timer','faolla-storage-post-release.timer']);
 export const WINDOW_SERVICES=Object.freeze(WINDOW_TIMERS.map(name=>name.replace(/\.timer$/u,'.service')));
-export const WINDOW_RUNTIME_SECONDS=7200;
+export const WINDOW_RUNTIME_SECONDS=TIMEOUT.windowRuntime;
 // Leave bounded time for the original publisher's independent stop/recovery.
 // Expiry still refuses restoration; it never proves termination or changes
 // the publisher's own limits.
-export const WINDOW_RESTORE_SECONDS=7200;
-export const WINDOW_PUBLISHER_WAIT_SECONDS=6000;
+export const WINDOW_RESTORE_SECONDS=TIMEOUT.windowRestore;
+export const WINDOW_PUBLISHER_WAIT_SECONDS=TIMEOUT.windowPublisherWait;
 export const windowNeed=(value,code)=>{if(!value)throw Error('application_window_'+code);};
 const need=windowNeed;
 export function maintenanceWindowPlan(target,baseline){

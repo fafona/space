@@ -70,7 +70,13 @@ node scripts/application-release-manifest.mjs <实际在线40位SHA> HEAD "明�
 /usr/bin/node scripts/application-release-publish.mjs start <候选SHA> <在线基线SHA>
 ```
 
-这会通过 `systemd-run --no-block` 提交 `faolla-application-publish-<SHA>` 的服务器持久任务，不等待整个 oneshot 构建完成，也不依赖当前 SSH 或聊天连接。启动回执只表示任务已提交，不表示发布成功。主体最多 45 分钟，停止收尾有独立恢复命令，禁止自动重新启动整次发布。日志和凭证位于 `/var/lib/faolla-application-publications/<SHA>`，候选本体仍使用原独立网站目录及原全局部署锁。
+这会通过 `systemd-run --no-block` 提交 `faolla-application-publish-<SHA>` 的服务器持久任务，不等待整个 oneshot 构建完成，也不依赖当前 SSH 或聊天连接。启动回执只表示任务已提交，不表示发布成功。主体有 180 分钟操作上限，停止收尾有独立恢复命令，禁止自动重新启动整次发布。日志和凭证位于 `/var/lib/faolla-application-publications/<SHA>`，候选本体仍使用原独立网站目录及原全局部署锁。
+
+时间预算统一在 `scripts/application-release-timeouts.mjs`：host boot 15 分钟、stage 25 分钟、activate 与独立 recovery 各 45 分钟；主任务另留 30 分钟给来源复核、审计和收尾。停止预算为 60 分钟。维护窗口等待 publisher 最多 310 分钟，覆盖主任务、主进程终止等待、独立 `ExecStopPost` 及观察余量；外层运行上限 390 分钟，恢复入口上限 330 分钟。[systemd v239 的停止状态机](https://github.com/systemd/systemd/blob/v239/src/core/service.c)会分别计时主进程终止与 `ExecStopPost`，因此不能只加一次停止预算。正常完成即继续审计并恢复定时器，不会等满这些上限。
+
+收尾与审计沿用现有固定阶段诊断，在进入、返回及抛错时记录阶段名和累计毫秒；不输出运行时配置、凭据、返回值或原始异常。诊断写入失败不改变原结果，也不授权重试。
+
+这些是有界操作期限，不是审计耗时保证。完整来源与历史文件读取尚未统一成可中断的单次上限；内核无法终止的进程、额外停止失败阶段或过慢的审计仍可能耗尽余量。届时保留失败和原凭证，由既有恢复与独立验收判断；不以延长预算代替失败原因调查，也不取消超时。
 
 阶段子进程从启动后即受独立时限约束；首次读取进程身份失败也不能无限等待。超时后，即使子进程以 `0` 退出，仍进入失败与恢复流程。终止信号只能发给出生身份再次核对一致的原进程；身份未知或发生变化时保留失败，由原独立恢复和 systemd 处理，不把不确定结果视为阶段成功。
 

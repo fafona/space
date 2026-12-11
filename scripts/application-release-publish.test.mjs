@@ -15,8 +15,8 @@ test('a durable service has fixed limits, independent stop recovery and no maint
  const plan=applicationPublicationServicePlan(target,baseline);
  assert.equal(plan.unit,'faolla-application-publish-'+target);
  assert.ok(plan.properties.includes('Restart=no'));
- assert.ok(plan.properties.includes('TimeoutStartSec=2700'));
- assert.ok(plan.properties.includes('TimeoutStopSec=1500'));
+ assert.ok(plan.properties.includes('TimeoutStartSec=10800'));
+ assert.ok(plan.properties.includes('TimeoutStopSec=3600'));
  assert.ok(plan.properties.includes('ExecStopPost=/usr/bin/node '+plan.entry+' recover '+target+' '+baseline));
  assert.deepEqual(plan.command,['/usr/bin/node',plan.entry,'run',target,baseline]);
  assert.doesNotMatch(JSON.stringify(plan),/database|migrate|restart|deploy-production\.sh|maintenance\.sh/);

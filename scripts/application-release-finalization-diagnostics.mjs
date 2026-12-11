@@ -35,7 +35,7 @@ export function applicationAuditCliRefusalCode(error){
  const message=ownMessage(error);
  return reservedSlotAuditCodes.has(message)||/^[a-z_]{1,160}(?![\s\S])/u.test(message)?message:'unconfirmed';
 }
-export async function observeApplicationFinalization(target,scope,work,{emit=value=>{if(value.event==='threw')console.error(JSON.stringify(value));},clock=()=>performance.now()}={}){
+export async function observeApplicationFinalization(target,scope,work,{emit=value=>console.error(JSON.stringify(value)),clock=()=>performance.now()}={}){
  if(!/^[a-f0-9]{40}$/.test(target??'')||!Object.hasOwn(APPLICATION_FINALIZATION_PHASES,scope)||typeof work!=='function'||typeof emit!=='function'||typeof clock!=='function')throw Error('application_finalization_diagnostic_context');
  let phase=scope+'-entry';const started=clock();
  const record=(event,extra={})=>{

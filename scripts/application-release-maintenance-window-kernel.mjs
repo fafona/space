@@ -11,13 +11,13 @@ import {WINDOW_TIMERS,WINDOW_UNIT_PROPERTIES,WINDOW_TIMER_PROPERTIES,maintenance
 
 const PREFIX='application_window_ci_',hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const ENV={PATH:'/usr/bin:/bin',LANG:'C',LC_ALL:'C',GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',FAOLLA_MAINTENANCE_WINDOW_CI:'1'};
-const MODULES=['application-release-maintenance-window-kernel.mjs','application-release-maintenance-window-policy.mjs'];
-const SCENARIOS=['normal','killed','partial'],ROLES=['daily','post','barrier','publisher','publisher-recovery','run','restore'];
+const MODULES=['application-release-maintenance-window-kernel.mjs','application-release-maintenance-window-policy.mjs','application-release-timeouts.mjs'];
+const SCENARIOS=['normal','killed','partial','timeout'],ROLES=['daily','post','barrier','publisher','publisher-recovery','run','restore'];
 const MARKERS=['storage-start','storage-release','storage-done','paused','native','preflight','publisher-start','publisher-release',
  'barrier-start','barrier-release','barrier-done','publisher-queued','publisher-main-done','publisher-recovery-start','publisher-recovery-release',
- 'publisher-recovery-done','restore-wait','restored','completion','partial-paused','partial-refused','pause-daily','pause-post','failed'];
+ 'publisher-recovery-done','publisher-term','timeout-refused','restore-wait','restored','completion','partial-paused','partial-refused','pause-daily','pause-post','failed'];
 const REASONS=['guard','command','unit_shape','timeout','child_failed','fixture_identity','marker','idle','timer_state','storage_state',
- 'publisher_state','outer_state','job_table','drift_missing','restore_early','source_changed','cleanup_identity','scenario','partial_pause'];
+ 'publisher_state','publisher_timeout','outer_state','job_table','drift_missing','restore_early','source_changed','cleanup_identity','scenario','partial_pause'];
 const need=(value,code)=>{if(!value)throw Error(PREFIX+code);};
 function safeFailure(error){return REASONS.some(code=>error?.message===PREFIX+code)?error.message:PREFIX+'unconfirmed';}
 function guard(){
@@ -86,7 +86,13 @@ async function restore(f){
  if(has(f,'restored')){fixtureBinding(f);timerStates(f,true);return;}
  signalMarker(f,'restore-wait');
  await restoreMaintenanceWindow({validate:()=>{fixture(f.root,f.scenario);fixtureBinding(f);},waitPublisher:()=>publisherSettled(f),
-  wasActive:name=>WINDOW_TIMERS.includes(name)&&has(f,pauseName(name)),beforeTimerStart:()=>fixtureBinding(f),
+  wasActive:name=>WINDOW_TIMERS.includes(name)&&has(f,pauseName(name)),beforeTimerStart:()=>{
+   fixtureBinding(f);
+   if(f.scenario==='timeout'){
+    const publisher=state(f.units.publisher);
+    need(publisher.mainPid===0&&publisher.controlPid===0&&publisher.settled&&jobs().trim()==='','restore_early');
+   }
+  },
   startTimer:name=>systemctl(['start',f.timers[WINDOW_TIMERS.indexOf(name)]]),
   verify:()=>timerStates(f,true),complete:()=>marker(f,'restored',{publisherSettled:state(f.units.publisher).settled})});
 }
@@ -108,7 +114,13 @@ async function run(f){
    if(f.scenario==='killed'){systemctl(['start','--no-block',f.units.barrier]);await awaitMarker(f,'barrier-start');}
    systemctl(['start','--no-block',f.units.publisher]);if(f.scenario==='killed')marker(f,'publisher-queued');
   },waitPublisher:()=>publisherSettled(f),
-  completion:()=>{need(has(f,'publisher-recovery-done'),'publisher_state');marker(f,'completion');return {completed:true};},
+  completion:()=>{
+   need(has(f,'publisher-recovery-done'),'publisher_state');
+   // A real service timeout is still a refusal. The window must restore its
+   // scheduler only after the independent stop-post process and job finish.
+   if(f.scenario==='timeout')throw Error(PREFIX+'publisher_timeout');
+   marker(f,'completion');return {completed:true};
+  },
   restore:()=>restore(f),
  });
 }
@@ -126,21 +138,26 @@ async function child(role,root,scenario){
    marker(f,'barrier-start');await awaitMarker(f,'barrier-release');marker(f,'barrier-done');return;
   }
   if(role==='publisher'){
+   if(f.scenario==='timeout')process.on('SIGTERM',()=>signalMarker(f,'publisher-term'));
    marker(f,'publisher-start',{pid:process.pid,birth:birth(process.pid)});await awaitMarker(f,'publisher-release');marker(f,'publisher-main-done');return;
   }
   if(role==='publisher-recovery'){
-   marker(f,'publisher-recovery-start',{pid:process.pid,birth:birth(process.pid)});await awaitMarker(f,'publisher-recovery-release');marker(f,'publisher-recovery-done');return;
+   marker(f,'publisher-recovery-start',{pid:process.pid,birth:birth(process.pid)});
+   if(f.scenario==='timeout')await delay(2000);else await awaitMarker(f,'publisher-recovery-release');
+   marker(f,'publisher-recovery-done');return;
   }
   return role==='run'?await run(f):await restore(f);
  }catch(error){
   if(role==='run'&&f.scenario==='partial'&&error?.message===PREFIX+'partial_pause'&&has(f,'restored'))marker(f,'partial-refused');
+  else if(role==='run'&&f.scenario==='timeout'&&error?.message===PREFIX+'publisher_timeout'&&has(f,'restored'))marker(f,'timeout-refused');
   else if(!has(f,'failed'))marker(f,'failed',{reason:safeFailure(error)});throw error;
  }
 }
 function unitText(f,role,type,extra=[],unitExtra=[]){
  const command='/usr/bin/node '+f.script+' child '+role+' '+f.root+' '+f.scenario;
+ const timeout=f.scenario==='timeout'&&role==='publisher';
  return '[Unit]\nDescription=Faolla isolated maintenance window fixture\n'+unitExtra.join('\n')+'\n[Service]\nType='+type+'\nRestart=no\nKillMode=control-group\n'+
-  'TimeoutStartSec=90\nTimeoutStopSec=60\nWorkingDirectory='+f.directory+'\n'+
+  'TimeoutStartSec='+(timeout?5:90)+'\nTimeoutStopSec='+(timeout?5:60)+'\nWorkingDirectory='+f.directory+'\n'+
   Object.entries(ENV).map(([key,value])=>'Environment='+key+'='+value).join('\n')+'\nExecStart='+command+'\n'+extra.join('\n')+'\n';
 }
 function definitions(f){
@@ -217,7 +234,7 @@ async function scenario(root,name,files,report){
  need(has(f,'storage-done')&&has(f,'native')&&has(f,'preflight'),'scenario');
  report.storageDrainedNaturally=true;report.nativeSawCompleteEmptyJobTable=readMarker(f,'native').completeJobTableEmpty===true;
  const queue=maintenanceSystemdJobs(jobs());
- if(name==='normal'){
+ if(name==='normal'||name==='timeout'){
   need(queue.length===1&&queue[0].unit===f.units.publisher&&queue[0].type==='start'&&queue[0].state==='running','job_table');
   report.onlyIndependentPublisherStartJob=true;
  }
@@ -233,12 +250,34 @@ async function scenario(root,name,files,report){
   const publisher=readMarker(f,'publisher-start');need(state(f.units.publisher).mainPid===publisher.pid&&birth(publisher.pid)===publisher.birth,'publisher_state');
   await delay(250);timerStates(f,false);need(!has(f,'restored'),'restore_early');report.independentPublisherSurvivedOuterKill=true;
  }
- signalMarker(f,'publisher-release');await awaitMarker(f,'publisher-recovery-start');
+ if(name==='timeout'){
+  // No signal or release marker drives this branch: systemd's actual start
+  // deadline, TERM wait and SIGKILL own the publisher's termination sequence.
+  await awaitMarker(f,'publisher-term');const publisher=readMarker(f,'publisher-start'),terminating=state(f.units.publisher);
+  need(terminating.mainPid===publisher.pid&&birth(publisher.pid)===publisher.birth&&!has(f,'publisher-main-done'),'publisher_state');
+  timerStates(f,false);need(!has(f,'restored'),'restore_early');
+  report.actualStartTimeoutSentTerm=true;report.mainTerminationWaitObserved=true;
+ }else signalMarker(f,'publisher-release');
+ await awaitMarker(f,'publisher-recovery-start');
  timerStates(f,false);need(!has(f,'restored')&&!state(f.units.publisher).settled,'restore_early');
- report.restoreWaitedForPublisherRecovery=true;signalMarker(f,'publisher-recovery-release');await awaitMarker(f,'restored');
+ report.restoreWaitedForPublisherRecovery=true;
+ if(name==='timeout'){
+  const recovery=readMarker(f,'publisher-recovery-start'),stopping=state(f.units.publisher);
+  const result=properties(f.units.publisher,['Id','Result','ExecMainCode','ExecMainStatus']);
+  need(stopping.mainPid===0&&stopping.controlPid===recovery.pid&&stopping.SubState==='stop-post'&&birth(recovery.pid)===recovery.birth&&
+   result.Result==='timeout'&&result.ExecMainCode==='2'&&result.ExecMainStatus==='9','publisher_state');
+  await delay(250);need(state(f.units.publisher).controlPid===recovery.pid&&!has(f,'restored'),'restore_early');timerStates(f,false);
+  report.systemdTimeoutAndKillConfirmed=true;report.delayedStopPostObserved=true;
+ }else signalMarker(f,'publisher-recovery-release');
+ await awaitMarker(f,'restored');if(name==='timeout')await awaitMarker(f,'timeout-refused');
  await waitFor(()=>state(f.units.outer).settled);timerStates(f,true);
  need(readMarker(f,'restored').publisherSettled===true&&has(f,'completion')===(name==='normal'),'scenario');
  report.originalTimersRestored=true;report.completed=name==='normal';report.interrupted=name==='killed';
+ if(name==='timeout'){
+  await waitFor(()=>{const final=state(f.units.publisher);return final.mainPid===0&&final.controlPid===0&&final.settled&&jobs().trim()==='';});
+  need(!has(f,'publisher-main-done')&&!has(f,'publisher-release')&&!has(f,'publisher-recovery-release'),'scenario');
+  report.restoredAfterBothProcessesAndCompleteJobTableQuiet=true;report.expectedRefusal=true;
+ }
  sameFile(fence,fenceIdentity);report.unrelatedFencePreserved=true;
  for(const unit of [f.units.outer,f.units.publisher,...f.timers,f.units.daily,f.units.post,f.units.barrier])stopOwned(f,unit,files);
 }
@@ -257,7 +296,7 @@ export async function acceptMaintenanceWindowKernel(){
  for(const name of MODULES){const bytes=fs.readFileSync(source+'/'+name);fs.writeFileSync(root+'/'+name,bytes,{flag:'wx',mode:0o600});need(hash(fs.readFileSync(root+'/'+name))===hash(bytes),'source_changed');}
  for(const name of SCENARIOS)fs.mkdirSync(root+'/'+name,{mode:0o700});
  const files=new Map(),report={kind:'application-maintenance-window-kernel-acceptance-v1',synthetic:true,publicationAuthority:false,
-  formalHostTouched:false,status:'running',phase:'readiness',normal:{},killed:{},partial:{}};let error=null;
+  formalHostTouched:false,status:'running',phase:'readiness',normal:{},killed:{},partial:{},timeout:{}};let error=null;
  try{
   await waitFor(()=>jobs().trim()==='',300000);report.completeJobTableIdle=true;
   const plan=maintenanceWindowPlan('a'.repeat(40),'b'.repeat(40));

@@ -6,6 +6,7 @@ import {APPLICATION_FINALIZATION_PHASES,applicationAuditCliRefusalCode,applicati
 import {executeOrdinaryApplicationPublication,ordinaryPublicationSteps,applicationPublicationServicePlan,runJournaledOrdinaryApplicationPublication,writeOrdinaryApplicationRecoveryRecord,readOrdinaryApplicationPublicationRecord} from './application-release-publish.mjs';
 import {assertApplicationSlotWorkerReady} from './application-release-slot-worker.mjs';
 import {assertOrdinaryReleaseReservedSlot} from './online-release-reserved-slot-publication-policy.mjs';
+import {APPLICATION_RELEASE_TIMEOUT_SECONDS as time} from './application-release-timeouts.mjs';
 const target='a'.repeat(40),hash=value=>createHash('sha256').update(value).digest('hex');
 
 test('only exact known error codes survive; arbitrary text, credentials and stack never leave the reporter',()=>{
@@ -53,14 +54,24 @@ test('observation returns the same result, with monotonic diagnostic timings but
  assert.equal(result,value);assert.equal(calls,1);assert.deepEqual(records.map(row=>[row.phase,row.event,row.elapsedMs]),[['finish-entry','enter',0],['finish-retention','enter',7],['finish-retention','returned',15]]);
  for(const row of records){assert.equal(row.publicationAuthority,false);assert.equal(row.publicationCompleted,false);}
 });
-test('the existing successful CLI protocol remains silent; only the dedicated diagnostic entry opts into progress output',async t=>{
+test('default phase boundaries identify slow work without changing results or exposing returned data',async t=>{
  const output=t.mock.method(console,'error',()=>{}),value={same:true};
  assert.equal(await observeApplicationFinalization(target,'audit',mark=>{mark('audit-history');return value;}),value);
- assert.equal(output.mock.calls.length,0);
+ const progress=output.mock.calls.map(call=>JSON.parse(call.arguments[0]));
+ assert.deepEqual(progress.map(row=>[row.phase,row.event]),[['audit-entry','enter'],['audit-history','enter'],['audit-history','returned']]);
+ for(const row of progress){assert.equal(row.publicationAuthority,false);assert.equal(row.publicationCompleted,false);assert.equal(Object.hasOwn(row,'same'),false);}
  const original=Error('application_release_audit_worker_source');
  await assert.rejects(observeApplicationFinalization(target,'audit',()=>{throw original;}),error=>error===original);
- assert.equal(output.mock.calls.length,1);
- const record=JSON.parse(output.mock.calls[0].arguments[0]);assert.equal(record.event,'threw');assert.equal(record.code,'application_release_audit_worker_source');
+ assert.equal(output.mock.calls.length,5);
+ const record=JSON.parse(output.mock.calls[4].arguments[0]);assert.equal(record.event,'threw');assert.equal(record.code,'application_release_audit_worker_source');
+});
+
+test('a failed default boundary sink cannot replace a result or the original refusal',async t=>{
+ t.mock.method(console,'error',()=>{throw Error('sink-secret');});
+ const value={secret:'not-serialized'},original=Error('original-secret');let calls=0;
+ assert.equal(await observeApplicationFinalization(target,'finish',mark=>{calls++;mark('finish-retention');return value;}),value);
+ await assert.rejects(observeApplicationFinalization(target,'audit',mark=>{calls++;mark('audit-history');throw original;}),error=>error===original);
+ assert.equal(calls,2);
 });
 for(const scope of Object.keys(APPLICATION_FINALIZATION_PHASES))for(const phase of APPLICATION_FINALIZATION_PHASES[scope])test('isolation preserves the original refusal at '+phase+' without replay',async()=>{
  const records=[],original=Error('booking_recovery_probe_deadline'),events=[];
@@ -103,7 +114,7 @@ test('a caller cannot use the shared journal adapters on protected roots without
 test('diagnostics do not alter a rolled-back candidate refusal, the 30-second probe or supervised service limits',()=>{
  assert.throws(()=>ordinaryPublicationSteps(target,'b'.repeat(40),{target,baseline:'b'.repeat(40),status:'rolled-back'}),/continuation_requires_review/);
  const plan=applicationPublicationServicePlan(target,'b'.repeat(40));
- assert.ok(plan.properties.includes('Restart=no'));assert.ok(plan.properties.includes('TimeoutStartSec=2700'));assert.ok(plan.properties.includes('TimeoutStopSec=1500'));
+ assert.ok(plan.properties.includes('Restart=no'));assert.ok(plan.properties.includes('TimeoutStartSec='+time.publisherStart));assert.ok(plan.properties.includes('TimeoutStopSec='+time.publisherStop));
  const audit=readFileSync(new URL('./application-release-audit.mjs',import.meta.url),'utf8');
  const release=readFileSync(new URL('./online-traffic-release.mjs',import.meta.url),'utf8');
  assert.match(audit,/observeApplicationFinalization\(target,'audit',async mark=>/);

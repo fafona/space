@@ -14,6 +14,7 @@ import {readOnlineRetentionHistory} from './online-release-retention.mjs';
 import {bookingHostRead,bookingHostWriteOnce,bookingHostSync,bookingHostEnvironment} from './booking-handoff-host-io.mjs';
 import {captureProcessFact} from './check-production-runtime-supervision.mjs';
 import {withApplicationCliLifetime} from './application-release-cli-lifetime.mjs';
+import {APPLICATION_RELEASE_TIMEOUT_SECONDS as TIMEOUT} from './application-release-timeouts.mjs';
 const ROOT='/var/lib/faolla-application-publications',RELEASE='/var/lib/faolla-online-release';
 const need=(value,reason)=>{if(!value)throw Error('application_publication_'+reason);};
 const digest=value=>createHash('sha256').update(value).digest('hex');
@@ -23,7 +24,7 @@ export function applicationPublicationServicePlan(target,baseline){
  need(/^[a-f0-9]{40}$/.test(target??'')&&/^[a-f0-9]{40}$/.test(baseline??'')&&target!==baseline,'identity');
  const source='/var/lib/faolla-online-code/'+target,entry=source+'/scripts/application-release-publish.mjs';
  return {unit:'faolla-application-publish-'+target,source,entry,
-  properties:['Type=oneshot','Restart=no','TimeoutStartSec=2700','TimeoutStopSec=1500','KillMode=control-group',
+  properties:['Type=oneshot','Restart=no','TimeoutStartSec='+TIMEOUT.publisherStart,'TimeoutStopSec='+TIMEOUT.publisherStop,'KillMode=control-group',
    'WorkingDirectory='+source,'StandardOutput=journal','StandardError=journal',
    'ExecStopPost=/usr/bin/node '+entry+' recover '+target+' '+baseline],
   command:['/usr/bin/node',entry,'run',target,baseline]};
@@ -298,17 +299,17 @@ export async function runOrdinaryApplicationPublication(target,baseline){
   review:async()=>{const review=await collectRemoteReleaseReview(target);assertReviewFresh(review,target);return review;},
   afterAdmission:({directory})=>{
    const log=directory+'/host-boot.log',fd=fs.openSync(log,fs.constants.O_WRONLY|fs.constants.O_CREAT|fs.constants.O_EXCL|fs.constants.O_NOFOLLOW,0o600);
-   try{const result=spawnSync('/usr/bin/node',[plan.source+'/scripts/application-release-host-reboot.mjs','reconcile'],{cwd:plan.source,env:bookingHostEnvironment(),stdio:['ignore',fd,fd],timeout:900000});need(result.status===0&&!result.signal&&!result.error,'host_boot_recovery_unconfirmed');}finally{fs.fsyncSync(fd);fs.closeSync(fd);}
+   try{const result=spawnSync('/usr/bin/node',[plan.source+'/scripts/application-release-host-reboot.mjs','reconcile'],{cwd:plan.source,env:bookingHostEnvironment(),stdio:['ignore',fd,fd],timeout:TIMEOUT.hostBoot*1000});need(result.status===0&&!result.signal&&!result.error,'host_boot_recovery_unconfirmed');}finally{fs.fsyncSync(fd);fs.closeSync(fd);}
   },
-  stage:(args,{directory})=>child(plan.source,args,directory+'/stage.log',1500000),
-  activate:(args,{directory})=>child(plan.source,args,directory+'/activate.log',600000),
+  stage:(args,{directory})=>child(plan.source,args,directory+'/stage.log',TIMEOUT.stage*1000),
+  activate:(args,{directory})=>child(plan.source,args,directory+'/activate.log',TIMEOUT.activate*1000),
   audit:()=>observeApplicationRelease(target),
   verifyExistingCompletion:completionInCurrentRetention,
   recover:async({directory})=>{
    // A fresh node has the immutable recovery invocation, independent of this
    // controller's event loop, argv and failed child's operation token.
    const log=directory+'/controller-recovery.log',fd=fs.openSync(log,fs.constants.O_WRONLY|fs.constants.O_CREAT|fs.constants.O_EXCL|fs.constants.O_NOFOLLOW,0o600);
-   try{const result=spawnSync('/usr/bin/node',[plan.entry,'recover',target,baseline],{cwd:plan.source,env:bookingHostEnvironment(),stdio:['ignore',fd,fd],timeout:1500000});need(result.status===0&&!result.signal&&!result.error,'independent_recovery_unconfirmed');}
+   try{const result=spawnSync('/usr/bin/node',[plan.entry,'recover',target,baseline],{cwd:plan.source,env:bookingHostEnvironment(),stdio:['ignore',fd,fd],timeout:TIMEOUT.recovery*1000});need(result.status===0&&!result.signal&&!result.error,'independent_recovery_unconfirmed');}
    finally{fs.fsyncSync(fd);fs.closeSync(fd);}
    const current=JSON.parse(bookingHostRead(RELEASE+'/active.json'));return{actualTarget:current.target};
   },
