@@ -52,6 +52,14 @@ jobs:
           sudo env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
             FAOLLA_TEMPLATE270_NATIVE_CI=1 /usr/bin/node \
             "$GITHUB_WORKSPACE/scripts/application-release-template270-native-kernel.mjs"
+      - name: Application Maintenance Window And Timer Recovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(/usr/bin/node --version)" = v20.20.1
+          sudo env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
+            FAOLLA_MAINTENANCE_WINDOW_CI=1 /usr/bin/node \
+            "$GITHUB_WORKSPACE/scripts/application-release-maintenance-window-kernel.mjs"
       - name: Install Disposable Runner Nginx
         run: bash .github/scripts/install-ci-packages.sh nginx
       - name: Build Complete Tool Bundle From Exact Commit

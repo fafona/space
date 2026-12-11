@@ -41,7 +41,7 @@ npm run build
 
 1. 确认实际在线基线，在 `release/application-release.json` 中逐项记录基线到候选的变更，并完成审查。数据库、依赖、环境或后台任务变更需使用相应的专用通道。
 2. 验证候选精确提交的 PR 和正式 `main` 完整 CI，通过受审查的安装器安装独立源码。
-3. 在原全局锁内通过历史状态、实际在线基线和资源预检；由 `scripts/application-release-publish.mjs start <候选SHA> <在线基线SHA>` 提交服务器持久任务，依次构建、烟测、切换和收尾。
-4. 核对 `applicationCompletion`、发布完成凭证，并运行独立只读审核 `scripts/application-release-audit.mjs <候选SHA>`。任务提交回执、主页可访问或 CI 绿色均不能单独代表发布完成。
+3. 由 `scripts/application-release-maintenance-window.mjs start <候选SHA> <在线基线SHA>` 提交服务器持久任务。外层窗口协调已认证的存储维护定时器，内部仍由原发布器在原全局锁内完成历史和资源预检、构建、烟测、切换及收尾。
+4. 确认维护调度已恢复，核对 `applicationCompletion`、发布完成凭证，并运行独立只读审核 `scripts/application-release-audit.mjs <候选SHA>`。任务提交回执、主页可访问或 CI 绿色均不能单独代表发布完成。
 
 `.github/workflows/deploy.yml` 保留给普通账户切换的受限流程，仅在 `Ordinary Account Cutover Readiness` 工作流满足其准入条件后触发；它没有手动发布入口，也不是常规网站更新通道。历史预约切换和中断恢复见[发布工具链流程](docs/release-toolchain-runbook.md)，监控与备份见[生产运维手册](docs/production-operations-runbook.md)。

@@ -8,7 +8,8 @@ import {spawn,spawnSync} from 'node:child_process';
 import {TEMPLATE270_NATIVE as P,TEMPLATE270_NATIVE_FILES as FILES,nativeDigest,assertTemplate270NativeObservation,assertTemplate270NativeReceipt,template270NativeStable} from './application-release-template270-native-policy.mjs';
 import {assertNoTemplate270Reference,sampleTemplate270Processes,assertTemplate270ProcessEnvironment} from './application-release-template270-native-proc.mjs';
 import {hashTemplate270File,hashTemplate270Dependencies,template270ReceiptStorage} from './application-release-template270-native-files.mjs';
-import {readTemplate270NativeClosure} from './application-release-template270-native.mjs';
+import {readTemplate270NativeClosure,assertTemplate270NativeStable,template270NativeFailureDiagnostic,template270NativeCommandProjection,
+ template270NativeDeclarationProjection,template270NativeDeclarationDifference,template270NativeStableDifference} from './application-release-template270-native.mjs';
 import {TEMPLATE270_PRODUCTION_BINDING} from './ordinary-unpublished-template-closure-policy.mjs';
 import {toolOnlySourcePath} from './release-toolchain-source.mjs';
 import {captureProcessFact} from './application-release-template270-native-process.mjs';
@@ -42,6 +43,93 @@ test('receipt permits a freshly independently validated retained window, never c
  assert.equal(assertTemplate270NativeReceipt(receipt(old),current),true);
  const next=structuredClone(old);next.processesScanned++;next.lockWindowSha256='f'.repeat(64);assert.deepEqual(template270NativeStable(next),template270NativeStable(old));
  next.owner.birth='43';next.sockets[0].birth='43';assert.notDeepEqual(template270NativeStable(next),template270NativeStable(old));
+});
+test('stable comparison keeps complete equality and reports only fixed fields and digests',()=>{
+ const first=observation(),second=structuredClone(first);second.window.head='e'.repeat(64);second.owner.environment='f'.repeat(64);
+ second.artifacts[Object.keys(FILES)[0]].identity='1:3:33152:0:1:4:5:6';second.sockets[0].inode='778';
+ let caught;try{assertTemplate270NativeStable(first,second,'observation_changed');}catch(error){caught=error;}
+ assert.equal(caught.message,'template270_native_observation_changed');
+ const text=template270NativeFailureDiagnostic(caught),report=JSON.parse(text);
+ assert.deepEqual(report.changedFields,['artifacts','window','owner','sockets','window.head','owner.environment','artifacts.0.identity']);
+ assert.equal(report.beforeSha256,nativeDigest(template270NativeStable(first)));assert.equal(report.afterSha256,nativeDigest(template270NativeStable(second)));
+ assert.equal(text.includes(second.artifacts[Object.keys(FILES)[0]].identity),false);assert.equal(text.includes(P.directory),false);
+ assert.equal(report.declarations.changed,false);assert.equal(Buffer.byteLength(text)<=16384,true);
+ assert.equal(Object.keys(caught).length,0);assert.equal(template270NativeFailureDiagnostic(new Error(caught.message)),null);
+ assert.equal(template270NativeFailureDiagnostic({...caught,diagnostic:text}),null);
+});
+test('stable equality emits no diagnostic and ephemeral fields remain excluded',()=>{
+ const first=observation(),second=structuredClone(first);second.processesScanned++;second.lockWindowSha256='f'.repeat(64);
+ assert.equal(assertTemplate270NativeStable(first,second,'observation_changed'),undefined);
+ assert.equal(template270NativeFailureDiagnostic(first),null);assert.equal(template270NativeFailureDiagnostic(null),null);
+ for(const code of ['observation_changed','recovery_observation_changed','post_prepare_observation_changed']){
+  const changed=structuredClone(first);changed.window.saved='e'.repeat(64);
+  assert.throws(()=>assertTemplate270NativeStable(first,changed,code),error=>error.message==='template270_native_'+code&&JSON.parse(template270NativeFailureDiagnostic(error)).reason===code);
+ }
+});
+test('unknown keys and diagnostic construction failures preserve the original refusal without reflection',()=>{
+ const secret='SECRET_SENTINEL_ENV_ARGV_PATH',first=observation(),second=structuredClone(first);
+ second[secret]={Environment:secret};second.window[secret]=secret;second.owner[secret]=secret;second.sockets[0][secret]=secret;
+ assert.throws(()=>assertTemplate270NativeStable(first,second,'observation_changed'),error=>{
+  const text=template270NativeFailureDiagnostic(error);assert.equal(text.includes(secret),false);assert.equal(text.includes('Environment'),false);
+  assert.equal(JSON.parse(text).changedFields.includes('other'),true);return error.message==='template270_native_observation_changed';
+ });
+ // Unknown non-JSON data cannot replace the original comparison error.
+ second[secret]=1n;
+ assert.throws(()=>assertTemplate270NativeStable(first,second,'observation_changed'),error=>{
+  assert.deepEqual(JSON.parse(template270NativeFailureDiagnostic(error)),{kind:'template270-native-observation-difference-v1',reason:'observation_changed',diagnosticUnavailable:true});
+  return error.message==='template270_native_observation_changed';
+ });
+ const invalid=observation();invalid.buildAbsent=false;
+ assert.throws(()=>assertTemplate270NativeStable(first,invalid,'observation_changed'),error=>error.message==='template270_native_prebuild_or_reference'&&template270NativeFailureDiagnostic(error)===null);
+});
+test('declaration hashes locate commands, files and repeated systemd properties without exposing values',()=>{
+ const secret='SECRET_SENTINEL_ENV_ARGV_PATH',unit=secret+'.service',file='/run/systemd/transient/'+secret;
+ const args=['show',unit,'--property='+TEMPLATE270_UNIT_DECLARATION_PROPERTIES.join(',')];
+ const raw='Id='+unit+'\nEnvironment='+secret+'\nExecStart='+secret+'\nExecStart=second\n'+secret+'='+secret+'\nActiveState=inactive\n';
+ const next=raw.replace('ActiveState=inactive','ActiveState=active').replace('ExecStart=second','ExecStart=third');
+ const digest=value=>createHash('sha256').update(value).digest('hex');
+ const project=text=>template270NativeDeclarationProjection([['/usr/bin/systemctl',args,digest(text)],[file,digest(text)]],template270NativeCommandProjection(args,text));
+ const before=project(raw),after=project(next),report=template270NativeDeclarationDifference(before,after),serialized=JSON.stringify(report);
+ assert.equal(report.parseComplete,true);assert.equal(report.orderChanged,false);assert.equal(report.recordSequenceChanged,true);
+ assert.deepEqual(report.changes.map(row=>row.category),['command','filesystem','systemd-property','systemd-property']);
+ assert.deepEqual(report.changes.filter(row=>row.category==='systemd-property').map(row=>row.property),['ActiveState','ExecStart']);
+ assert.equal(report.changes[1].pathSha256,digest(file));assert.equal(report.changes[2].unitSha256,digest(unit));
+ assert.equal(serialized.includes(secret),false);assert.equal(serialized.includes('/run/'),false);assert.equal(serialized.includes('second'),false);
+ const unknown=project(next.replace(secret+'='+secret,secret+'=changed'));
+ assert.equal(template270NativeDeclarationDifference(after,unknown).changes.some(row=>row.property==='other'),true);
+});
+test('diagnostic parsing records incomplete blocks and preserves duplicate and order-only evidence',()=>{
+ const args=['show','a.service','b.service','--property='+TEMPLATE270_UNIT_DECLARATION_PROPERTIES.join(',')];
+ const raw='Id=a.service\nDescription=[unprintable]\nExecStart=first\nExecStart=second\n\nId=b.service\nActiveState=inactive\n';
+ const complete=template270NativeCommandProjection(args,raw);assert.equal(complete.parseComplete,true);
+ for(const malformed of ['ActiveState=active\n','Id=a.service\nId=b.service\n','Id=unknown.service\n',raw+'\nId=a.service\n']){
+  const partial=template270NativeCommandProjection(args,malformed);assert.equal(partial.parseComplete,false);assert.equal(partial.omittedBlocks>0,true);
+ }
+ const single=template270NativeCommandProjection(args,'Id=a.service\n');assert.equal(single.parseComplete,false);
+ const file='/run/synthetic',records=[[file,h],[file,'b'.repeat(64)],['/run/other',h]];
+ const before=template270NativeDeclarationProjection(records),after=template270NativeDeclarationProjection([...records].reverse());
+ const difference=template270NativeDeclarationDifference(before,after);assert.equal(difference.orderChanged,true);assert.equal(difference.recordSequenceChanged,true);
+ assert.equal(difference.changes[0].beforeCount,2);assert.equal(difference.changes[0].afterCount,2);
+ const unique=template270NativeDeclarationProjection([records[0],records[2]]),reorder=template270NativeDeclarationProjection([records[2],records[0]]);
+ assert.deepEqual(template270NativeDeclarationDifference(unique,reorder).changes,[]);assert.equal(template270NativeDeclarationDifference(unique,reorder).orderChanged,true);
+});
+test('diagnostic report caps bytes and component changes while private observations cannot be supplied',()=>{
+ const first=observation(),second=structuredClone(first);second.declarations='b'.repeat(64);
+ const a=Array.from({length:300},(_,i)=>['/run/private-'+i,h]),b=a.map(([file])=>[file,'b'.repeat(64)]);
+ const before=template270NativeDeclarationProjection(a),after=template270NativeDeclarationProjection(b);
+ const report=JSON.parse(template270NativeStableDifference(template270NativeStable(first),template270NativeStable(second),'observation_changed',
+  {beforeDeclarations:before,afterDeclarations:after}));
+ assert.equal(Buffer.byteLength(JSON.stringify(report))<=16384,true);assert.equal(report.declarations.omittedChanges>172,true);
+ assert.equal(report.declarations.changes.length+report.declarations.omittedChanges,300);
+ assert.equal(JSON.stringify(report).includes('/run/private-'),false);
+ // These arbitrary properties never become the collector's private association.
+ first.diagnostic=before;second.diagnostic=after;
+ assert.throws(()=>assertTemplate270NativeStable(first,second,'observation_changed'),error=>{
+  assert.deepEqual(JSON.parse(template270NativeFailureDiagnostic(error)).declarations,{changed:true,available:false});return true;
+ });
+ const poisoned=structuredClone(before);poisoned.records[0].key='Environment=SECRET_SENTINEL';
+ assert.throws(()=>template270NativeDeclarationDifference(poisoned,after),/diagnostic_shape/u);
+ assert.throws(()=>template270NativeStableDifference(first,second,'SECRET_SENTINEL'),/diagnostic_reason/u);
 });
 test('native read cannot accept caller-supplied lock or facts, and leaves V1 unqualified',()=>{
  assert.equal(TEMPLATE270_PRODUCTION_BINDING,null);
