@@ -95,8 +95,10 @@ test("merchant admin data cache notices storage changes made outside the module"
   }));
 
 test("a response started before logout cannot replace data from the new session", () =>
-  withBrowserStorage(async (sessionStorage) => {
+  withBrowserStorage(async (sessionStorage, localStorage) => {
     const key = makeMerchantAdminDataCacheKey("test-logout", "10000000");
+    localStorage.setItem(key, "old persistent entry");
+    sessionStorage.setItem("unrelated", "keep");
     let finishOldRequest!: (value: string) => void;
     const oldResponse = new Promise<string>(resolve => { finishOldRequest = resolve; });
     const oldRequest = fetchMerchantAdminDataWithCache(key, () => oldResponse, { force: true });
@@ -104,6 +106,8 @@ test("a response started before logout cannot replace data from the new session"
 
     clearAllMerchantAdminDataCaches();
     assert.equal(sessionStorage.getItem(key), null);
+    assert.equal(localStorage.getItem(key), null);
+    assert.equal(sessionStorage.getItem("unrelated"), "keep");
     const recent = fetchMerchantAdminDataWithCache(key, async () => "new", { force: true });
     assert.equal(await recent, "new");
     finishOldRequest("old");

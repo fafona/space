@@ -199,8 +199,11 @@ export function clearAllMerchantAdminDataCaches() {
   adminDataInFlightRequests.clear();
   adminDataParsedEnvelopes.clear();
   if (typeof window === "undefined") return;
+  // An older open page may have written a persistent entry since startup.
+  legacyCacheCleared = false;
+  clearLegacyCache();
   try {
-    removeCacheEntries(getTabStorage(), `${CACHE_PREFIX}:`);
+    removeCacheEntries(window.sessionStorage, `${CACHE_PREFIX}:`);
   } catch {
     // Storage can be blocked even in an authenticated tab.
   }
