@@ -239,6 +239,7 @@ export function FaollaMobileSettingsContent({
   appUpdateState: FaollaAndroidAppUpdateState;
   onViewChange: (view: FaollaMobileSettingsView) => void;
 }) {
+  const displayVersion = appUpdateState.currentVersion || FAOLLA_DISPLAY_VERSION;
   if (view === "settings") {
     return (
       <div className="space-y-4">
@@ -252,8 +253,8 @@ export function FaollaMobileSettingsContent({
           <SettingsRow
             icon={<SettingsIcon type="info" />}
             label="关于 Faolla"
-            summary={`版本 ${FAOLLA_DISPLAY_VERSION}`}
-            trailing={FAOLLA_DISPLAY_VERSION}
+            summary={`版本 ${displayVersion}`}
+            trailing={displayVersion}
             showDot={appUpdateState.updateAvailable}
             onClick={() => onViewChange("settings-about")}
           />
@@ -275,13 +276,13 @@ export function FaollaMobileSettingsContent({
             <img src="/faolla-app-icon-192.png" alt="Faolla" className="h-full w-full object-cover" />
           </div>
           <div className="notranslate mt-4 text-xl font-semibold text-slate-950" translate="no" data-no-translate="1">Faolla</div>
-          <div className="mt-1 text-sm text-slate-500">版本 {FAOLLA_DISPLAY_VERSION}</div>
+          <div className="mt-1 text-sm text-slate-500">版本 {displayVersion}</div>
         </section>
         <SettingsList>
           <SettingsRow
             icon={<SettingsIcon type="refresh" />}
             label="版本更新"
-            summary={appUpdateState.updateAvailable ? "有新版本可热更" : "检查并热更新到最新版本"}
+            summary={appUpdateState.updateAvailable ? "有新版本" : "检查新版本"}
             showDot={appUpdateState.updateAvailable}
             onClick={() => onViewChange("settings-update")}
           />
