@@ -24,7 +24,7 @@ const DeferredSitePageClient = dynamic(() => import("@/app/site/[siteId]/SitePag
   loading: () => <LoadingProgressScreen />,
 });
 
-const ANDROID_APP_DOWNLOAD_HREF = "/downloads/faolla-android.apk";
+const ANDROID_APP_DOWNLOAD_HREF = "/downloads/faolla-android-52.apk";
 
 function readViewportWidth() {
   if (typeof window === "undefined") return 0;
@@ -353,7 +353,7 @@ export default function HomePageClient({
             </div>
             <a
               href={ANDROID_APP_DOWNLOAD_HREF}
-              download="faolla-android.apk"
+              download="faolla-android-52.apk"
               className="inline-flex h-11 items-center justify-center rounded-lg bg-slate-950 px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800 active:scale-[0.99]"
             >
               {appDownloadCopy.button}
