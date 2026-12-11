@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import BlockRenderer from "@/components/blocks/BlockRenderer";
 import { getBackgroundStyle } from "@/components/blocks/backgroundStyle";
 import FaollaPullRefreshIndicator from "@/components/FaollaPullRefreshIndicator";
+import { FaollaCookieConsentNotice } from "@/components/FaollaCookieConsentBanner";
 import FrontendAuthEntry from "@/components/FrontendAuthEntry";
 import { useI18n } from "@/components/I18nProvider";
 import LoadingProgressScreen from "@/components/LoadingProgressScreen";
@@ -325,6 +326,7 @@ export default function HomePageClient({
         refreshing={faollaRefreshing}
       />
       <div style={faollaPullContentStyle}>
+        {hydrated && !suppressStandaloneLaunchRedirect ? <FaollaCookieConsentNotice /> : null}
         <div className={authEntryClassName}>
           <FrontendAuthEntry
             autoOpenWorkspace={!suppressStandaloneLaunchRedirect}

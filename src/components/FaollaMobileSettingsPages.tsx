@@ -1,6 +1,9 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { useI18n } from "@/components/I18nProvider";
+import { cookieConsentCopy } from "@/lib/faollaCookieConsentCopy";
+import { openFaollaCookieSettings } from "@/lib/faollaCookieConsent";
 import {
   FAOLLA_DISPLAY_VERSION,
   type FaollaAndroidAppUpdateState,
@@ -121,6 +124,13 @@ function SettingsList({ children }: { children: ReactNode }) {
       <div className="divide-y divide-slate-100">{children}</div>
     </section>
   );
+}
+
+function CookieSettingsRow() {
+  const { locale } = useI18n();
+  const copy = cookieConsentCopy(locale);
+  return <div translate="no" data-no-translate="1"><SettingsRow icon={<SettingsIcon type="legal" />} label={copy.manage}
+    summary={`${copy.preferences} · ${copy.analytics}`} onClick={openFaollaCookieSettings} /></div>;
 }
 
 function UpdateStatus({ appUpdateState }: { appUpdateState: FaollaAndroidAppUpdateState }) {
@@ -304,6 +314,7 @@ export function FaollaMobileSettingsContent({
   if (view === "settings-legal") {
     return (
       <SettingsList>
+        <CookieSettingsRow />
         {FAOLLA_LEGAL_DOCUMENTS.map((document) => (
           <SettingsRow
             key={document.key}

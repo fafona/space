@@ -11,13 +11,14 @@ import { chromium } from "playwright";
 // production page is used. Next Link is an ordinary anchor in this fixture.
 async function assets() {
   const css = (await postcss([tailwind()]).process(
-    '@import "tailwindcss" source(none); @source "../src/components/FaollaCookieConsentBanner.tsx"; @source "../src/app/legal/cookies/page.tsx";',
+    '@import "tailwindcss" source(none); @source "../src/components/FaollaCookieConsentBanner.tsx"; @source "../src/components/FaollaMobileSettingsPages.tsx"; @source "../src/app/legal/cookies/page.tsx";',
     { from: path.resolve("scripts/cookie-fixture.css") },
   )).css;
   const script = (await build({ stdin: { contents: `
     import React from 'react';import{createRoot}from'react-dom/client';
     import{I18nProvider,useI18n}from'./src/components/I18nProvider';
-    import Banner from'./src/components/FaollaCookieConsentBanner';
+    import Banner,{FaollaCookieConsentNotice}from'./src/components/FaollaCookieConsentBanner';
+    import{FaollaMobileSettingsContent}from'./src/components/FaollaMobileSettingsPages';
     import Details from'./src/app/legal/cookies/page';
     import Traffic,{usePublicTraffic}from'./src/components/PublicTrafficProvider';
     import{writeFaollaCookieConsent}from'./src/lib/faollaCookieConsent';
@@ -33,9 +34,10 @@ async function assets() {
     function BusinessControls(){const[name,setName]=React.useState('Employee two');const[editing,setEditing]=React.useState(false);return <section aria-label='Business controls' style={{minHeight:'100vh',display:'flex',flexDirection:'column',justifyContent:'space-between',padding:24}}>
       <h1>Employee management</h1><div><output aria-label='Employee name'>{name}</output>{editing?<form onSubmit={event=>{event.preventDefault();setName(new FormData(event.currentTarget).get('name'));setEditing(false)}}><input aria-label='New employee name' name='name' defaultValue={name}/><button type='submit'>Save employee name</button></form>:<button onClick={()=>setEditing(true)}>Edit employee two</button>}</div>
     </section>}
+    function Workspace(){return <main style={{display:'grid',gridTemplateColumns:'200px minmax(0,1fr)',gap:24}}><aside data-sidebar style={{position:'fixed',left:0,top:0,width:200}}>Sidebar</aside><section className='merchant-pos-cashier' style={{gridColumn:2,minHeight:'100vh'}}><BusinessControls/><FaollaMobileSettingsContent view='settings-legal' notificationSummary='' notificationContent={null} appUpdateState={{updateAvailable:false}} onViewChange={()=>{}}/></section></main>}
     window.fixture={writeFaollaCookieConsent,persistRecentPwaRoute,trackContactClick,readContactClickStats};
     createRoot(document.getElementById('root')).render(<I18nProvider initialLocale='en-GB'>
-      <Banner/><Traffic siteId='99999999' pageId='home' viewport='mobile'><Controls/><Details/><BusinessControls/></Traffic>
+      <Banner/>{location.pathname==='/workspace'?<Workspace/>:<Traffic siteId='99999999' pageId='home' viewport='mobile'><FaollaCookieConsentNotice/><Controls/><Details/><BusinessControls/></Traffic>}
     </I18nProvider>);`, loader: "tsx", resolveDir: process.cwd() }, bundle: true, platform: "browser", format: "iife", write: false, logLevel: "silent", define: { "process.env": "{}" },
     plugins: [{ name: "link-only", setup(b) {
       b.onResolve({ filter: /^next\/link$/ }, () => ({ path: "link", namespace: "fixture" }));
@@ -79,6 +81,7 @@ test("Cookie choices work on mobile/desktop with no optional collection before c
       await page.goto("https://cookie-settings.invalid/legal/cookies");
       const banner = page.locator("[data-faolla-cookie-banner]");
       await banner.waitFor({ state: "visible" });
+      assert.equal(await banner.getAttribute("translate"), "no");
       // The visitor has made no Cookie choice. Normal page controls, including
       // a bottom-of-viewport edit action, must work without dismissing a banner.
       await page.getByRole("button", { name: "Edit employee two", exact: true }).click({ timeout: 5000 });
@@ -149,5 +152,49 @@ test("Cookie choices work on mobile/desktop with no optional collection before c
       assert.deepEqual(unexpected, []); assert.deepEqual(errors, []);
       await context.close();
     }
+  } finally { await browser.close(); }
+});
+
+test("the global Cookie manager leaves business-shell geometry unchanged and supports explicit settings", { timeout: 30000 }, async () => {
+  const compiled = await assets(), browser = await chromium.launch({ headless: true });
+  try {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "en-GB" });
+    const unexpected = [], errors = [];
+    await context.route("**/*", route => {
+      if (route.request().isNavigationRequest()) return route.fulfill({ contentType: "text/html", body: `<!doctype html><html><head><style>${compiled.css}</style></head><body><div id="root"></div><script>${compiled.script}</script></body></html>` });
+      unexpected.push(new URL(route.request().url()).pathname); return route.abort();
+    });
+    const page = await context.newPage(); page.on("pageerror", error => errors.push(error.message));
+    await page.goto("https://cookie-settings.invalid/workspace");
+    const cashier = page.locator(".merchant-pos-cashier"); await cashier.waitFor();
+    const unchangedGeometry = async () => {
+      const box = await cashier.boundingBox(), sidebar = await page.locator("[data-sidebar]").boundingBox();
+      assert.equal(box?.y, 0); assert.equal(sidebar?.y, 0);
+      assert.equal(box?.x, sidebar.x + sidebar.width + 24);
+      assert.equal(await page.locator("[data-faolla-cookie-banner]").count(), 0);
+    };
+    await unchangedGeometry();
+    await page.getByRole("button", { name: "Edit employee two", exact: true }).click();
+    await page.getByRole("textbox", { name: "New employee name", exact: true }).fill("Employee two in workspace");
+    await page.getByRole("button", { name: "Save employee name", exact: true }).click();
+    assert.equal(await page.getByRole("status", { name: "Employee name", exact: true }).textContent(), "Employee two in workspace");
+    assert.equal(await page.evaluate(() => window.fixture.persistRecentPwaRoute("/me")), false);
+    await page.getByRole("button", { name: /^Cookie settings/ }).click();
+    const dialog = page.getByRole("dialog"); await dialog.waitFor({ state: "visible" });
+    assert.equal(await dialog.getByRole("checkbox").first().isChecked(), false);
+    assert.equal(await dialog.getByRole("checkbox").nth(1).isChecked(), false);
+    assert.equal(await dialog.getAttribute("translate"), "no");
+    await page.keyboard.press("Escape"); await dialog.waitFor({ state: "hidden" });
+    await page.evaluate(() => scrollTo(0, 0)); await unchangedGeometry();
+    // The same public notice component stays absent inside an editor iframe.
+    await page.evaluate(() => { const frame = document.createElement("iframe"); frame.src = "/public-preview"; document.body.append(frame); });
+    const frame = page.frameLocator("iframe");
+    await frame.getByRole("heading", { name: "Cookies and storage", exact: true, level: 1 }).waitFor();
+    assert.equal(await frame.locator("[data-faolla-cookie-banner]").count(), 0);
+    await page.getByRole("button", { name: /^Cookie settings/ }).click();
+    await dialog.getByRole("button", { name: "Reject non-essential", exact: true }).click();
+    await page.evaluate(() => scrollTo(0, 0)); await unchangedGeometry();
+    assert.deepEqual(unexpected, []); assert.deepEqual(errors, []);
+    await context.close();
   } finally { await browser.close(); }
 });
