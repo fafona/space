@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  clearAllMerchantAdminDataCaches,
+  fetchMerchantAdminDataWithCache,
   invalidateMerchantAdminDataCache,
   makeMerchantAdminDataCacheKey,
   readMerchantAdminDataCache,
@@ -36,15 +38,16 @@ class MemoryStorage {
   }
 }
 
-function withBrowserStorage(run: (storage: MemoryStorage) => void) {
+async function withBrowserStorage(run: (sessionStorage: MemoryStorage, localStorage: MemoryStorage) => void | Promise<void>) {
   const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
-  const storage = new MemoryStorage();
+  const sessionStorage = new MemoryStorage();
+  const localStorage = new MemoryStorage();
   Object.defineProperty(globalThis, "window", {
     configurable: true,
-    value: { localStorage: storage },
+    value: { sessionStorage, localStorage },
   });
   try {
-    run(storage);
+    await run(sessionStorage, localStorage);
   } finally {
     if (previousWindow) {
       Object.defineProperty(globalThis, "window", previousWindow);
@@ -54,8 +57,8 @@ function withBrowserStorage(run: (storage: MemoryStorage) => void) {
   }
 }
 
-test("merchant admin data cache reuses writes and exposes freshness metadata", () => {
-  withBrowserStorage(() => {
+test("merchant admin data cache reuses writes and exposes freshness metadata", () =>
+  withBrowserStorage((sessionStorage, localStorage) => {
     const key = makeMerchantAdminDataCacheKey("test", "10000000", Date.now());
     const payload = { memberships: [{ id: "member-1" }] };
     writeMerchantAdminDataCache(key, payload, { version: "v1" });
@@ -65,13 +68,14 @@ test("merchant admin data cache reuses writes and exposes freshness metadata", (
     assert.equal(snapshot?.data, payload);
     assert.equal(snapshot?.fresh, true);
     assert.equal(snapshot?.version, "v1");
+    assert.ok(sessionStorage.getItem(key));
+    assert.equal(localStorage.getItem(key), null);
 
     invalidateMerchantAdminDataCache(key);
     assert.equal(readMerchantAdminDataCache(key), null);
-  });
-});
+  }));
 
-test("merchant admin data cache notices storage changes made outside the module", () => {
+test("merchant admin data cache notices storage changes made outside the module", () =>
   withBrowserStorage((storage) => {
     const key = makeMerchantAdminDataCacheKey("test-external", "10000000", Date.now());
     writeMerchantAdminDataCache(key, { value: 1 });
@@ -88,5 +92,38 @@ test("merchant admin data cache notices storage changes made outside the module"
 
     assert.deepEqual(readMerchantAdminDataCache(key), { value: 2 });
     assert.equal(readMerchantAdminDataCacheSnapshot<{ value: number }>(key)?.version, "v2");
-  });
-});
+  }));
+
+test("a response started before logout cannot replace data from the new session", () =>
+  withBrowserStorage(async (sessionStorage) => {
+    const key = makeMerchantAdminDataCacheKey("test-logout", "10000000");
+    let finishOldRequest!: (value: string) => void;
+    const oldResponse = new Promise<string>(resolve => { finishOldRequest = resolve; });
+    const oldRequest = fetchMerchantAdminDataWithCache(key, () => oldResponse, { force: true });
+    await Promise.resolve();
+
+    clearAllMerchantAdminDataCaches();
+    assert.equal(sessionStorage.getItem(key), null);
+    const recent = fetchMerchantAdminDataWithCache(key, async () => "new", { force: true });
+    assert.equal(await recent, "new");
+    finishOldRequest("old");
+    await oldRequest;
+
+    assert.equal(readMerchantAdminDataCache(key), "new");
+  }));
+
+test("an invalidated request cannot fall back to data it saved before logout", () =>
+  withBrowserStorage(async () => {
+    const key = makeMerchantAdminDataCacheKey("test-stale", "10000000");
+    writeMerchantAdminDataCache(key, "previous session");
+    let failRequest!: (error: Error) => void;
+    const response = new Promise<string>((_, reject) => { failRequest = reject; });
+    const pending = fetchMerchantAdminDataWithCache(key, () => response, { force: true, allowStaleOnError: true });
+    await Promise.resolve();
+
+    clearAllMerchantAdminDataCaches();
+    failRequest(new Error("request failed"));
+
+    await assert.rejects(pending, /request failed/);
+    assert.equal(readMerchantAdminDataCache(key), null);
+  }));

@@ -23,6 +23,8 @@ export type DomTranslationOptions = {
 };
 const inFlightByLocale = new Map<string, Map<string, TranslationRequest>>();
 const dirtyLocales = new Set<string>();
+type PackagedTranslations = Record<string, Record<string, string>>;
+let packagedTranslations: Promise<PackagedTranslations | null> | undefined;
 
 let persistTimer: number | null = null;
 
@@ -256,6 +258,16 @@ function setCachedTranslation(locale: string, source: string, translated: string
   schedulePersist();
 }
 
+function loadPackagedTranslations() {
+  packagedTranslations ??= import("@/lib/domTranslations.generated.json")
+    .then(({ default: translations }) => translations as PackagedTranslations)
+    .catch(() => {
+      packagedTranslations = undefined;
+      return null;
+    });
+  return packagedTranslations;
+}
+
 function parseTranslateResponse(json: unknown) {
   if (!Array.isArray(json) || !Array.isArray(json[0])) return null;
   const segments = json[0] as unknown[];
@@ -430,7 +442,23 @@ export async function ensureDomTranslations(texts: Iterable<string>, locale: str
 
   if (unique.size === 0) return;
 
-  const queue = [...unique];
+  const packaged = await loadPackagedTranslations();
+  if (options.signal?.aborted) return;
+  const queue: string[] = [];
+  const language = toApiTarget(normalized);
+  for (const source of unique) {
+    if (options.signal?.aborted) return;
+    // Keep an existing translation if another batch resolved it while loading.
+    if (getLocaleCache(normalized).has(source)) continue;
+    const row = packaged && Object.prototype.hasOwnProperty.call(packaged, source) ? packaged[source] : undefined;
+    const translation = row?.[normalized] ?? row?.[language];
+    if (!translation) {
+      queue.push(source);
+      continue;
+    }
+    setCachedTranslation(normalized, source, translation);
+    options.onProgress?.();
+  }
   const workerCount = Math.max(1, Math.min(concurrency, queue.length));
 
   await Promise.all(

@@ -35,12 +35,26 @@ async function bounded(work: Promise<unknown>) {
   finally { clearTimeout(timer); }
 }
 
+test("packaged translations work without sending a request", async () => {
+  const requests = transport();
+  const text = "保存超时，请稍后重试";
+  let updates = 0;
+  assert.equal(translateDomText(text, "en-GB"), text);
+
+  await ensureDomTranslations([text], "en-GB", 1, { onProgress: () => updates++ });
+
+  assert.equal(translateDomText(text, "en-GB"), "Save timed out, please try again later");
+  assert.equal(updates, 1);
+  assert.deepEqual(requests, []);
+});
+
 test("completed phrases notify the page without waiting for a slow sibling", async () => {
   const requests = transport(), phrases = ["Una frase rápida para el test", "Una frase lenta para el test"];
   let updates = 0, completed = false;
   const work = ensureDomTranslations(phrases, "en-GB", 2, { onProgress: () => updates++ }).then(() => { completed = true; });
   try {
-    assert.equal(requests.length, 2); requests[0].finish("The fast phrase");
+    await until(() => requests.length === 2);
+    requests[0].finish("The fast phrase");
     await until(() => updates === 1);
     assert.equal(translateDomText(phrases[0], "en-GB"), "The fast phrase");
     assert.equal(isDomTranslationCached(phrases[1], "en-GB"), false); assert.equal(completed, false);
@@ -54,7 +68,8 @@ test("one aborted consumer cannot cancel another consumer sharing the same trans
   const a = ensureDomTranslations([text], "en-GB", 1, { signal: first.signal, onProgress: () => firstUpdates++ });
   const b = ensureDomTranslations([text], "en-GB", 1, { signal: second.signal, onProgress: () => secondUpdates++ });
   try {
-    assert.equal(requests.length, 1); first.abort(); await bounded(a);
+    await until(() => requests.length === 1);
+    first.abort(); await bounded(a);
     assert.equal(requests[0].signal.aborted, false); assert.equal(firstUpdates, 0);
     requests[0].finish("A shared translation"); await b;
     assert.equal(secondUpdates, 1); assert.equal(translateDomText(text, "en-GB"), "A shared translation");
@@ -66,11 +81,13 @@ test("abandoning a locale aborts owned requests, drops queued phrases and allows
   let updates = 0;
   const work = ensureDomTranslations(phrases, "es-ES", 2, { signal: signal.signal, onProgress: () => updates++ });
   try {
-    assert.equal(requests.length, 2); signal.abort(); await bounded(work);
+    await until(() => requests.length === 2);
+    signal.abort(); await bounded(work);
     assert.ok(requests.every(request => request.signal.aborted)); assert.equal(requests.length, 2); assert.equal(updates, 0);
     assert.equal(isDomTranslationCached(phrases[0], "es-ES"), false);
     const retry = ensureDomTranslations([phrases[0]], "es-ES", 1);
-    assert.equal(requests.length, 3); requests[2].finish("Reintento correcto"); await retry;
+    await until(() => requests.length === 3);
+    requests[2].finish("Reintento correcto"); await retry;
     assert.equal(translateDomText(phrases[0], "es-ES"), "Reintento correcto");
   } finally { requests.forEach(request => request.fail()); await work; }
 });
@@ -80,8 +97,10 @@ test("a late response ignoring abort cannot overwrite a new owner or populate th
   let abandonedUpdates = 0;
   const abandoned = ensureDomTranslations([text], "es-ES", 1, { signal: signal.signal, onProgress: () => abandonedUpdates++ });
   try {
+    await until(() => requests.length === 1);
     signal.abort(); await bounded(abandoned);
-    const fresh = ensureDomTranslations([text], "es-ES", 1); assert.equal(requests.length, 2);
+    const fresh = ensureDomTranslations([text], "es-ES", 1);
+    await until(() => requests.length === 2);
     requests[1].finish("Resultado nuevo"); await fresh;
     requests[0].finish("Resultado antiguo"); await nextTurn();
     assert.equal(translateDomText(text, "es-ES"), "Resultado nuevo"); assert.equal(abandonedUpdates, 0);
@@ -92,9 +111,12 @@ test("failures remain retryable, warm caches avoid network, and pre-aborted call
   const requests = transport(), text = "La traducción fallida debe poder recuperarse";
   let updates = 0;
   const failed = ensureDomTranslations([text], "en-GB", 1, { onProgress: () => updates++ });
+  await until(() => requests.length === 1);
   requests[0].fail(); await failed;
   assert.equal(isDomTranslationCached(text, "en-GB"), false); assert.equal(updates, 0);
-  const retry = ensureDomTranslations([text], "en-GB", 1); requests[1].finish("Recovered translation"); await retry;
+  const retry = ensureDomTranslations([text], "en-GB", 1);
+  await until(() => requests.length === 2);
+  requests[1].finish("Recovered translation"); await retry;
   await ensureDomTranslations([text], "en-GB"); assert.equal(requests.length, 2);
   const aborted = new AbortController(); aborted.abort();
   await ensureDomTranslations(["No iniciar ninguna petición nueva"], "en-GB", 1, { signal: aborted.signal });
