@@ -132,6 +132,8 @@ function UpdateStatus({ appUpdateState }: { appUpdateState: FaollaAndroidAppUpda
       ? appUpdateState.error
       : !appUpdateState.updateAvailable
         ? "当前为最新版本"
+        : appUpdateState.updateKind === "store"
+          ? "需要更新 App 才能使用新的网页版"
         : appUpdateState.updateKind === "web"
           ? appUpdateState.downloadStatus === "installing"
             ? "正在热更新"
@@ -150,7 +152,9 @@ function UpdateStatus({ appUpdateState }: { appUpdateState: FaollaAndroidAppUpda
     : !appUpdateState.supported
       ? "仅 Android App 支持"
       : !appUpdateState.updateAvailable
-        ? "当前为最新版本"
+        ? appUpdateState.error ? "更新暂不可用" : "当前为最新版本"
+        : appUpdateState.updateKind === "store"
+          ? "前往 Google Play"
         : appUpdateState.downloadStatus === "downloading"
           ? `下载中 ${progress}%`
           : appUpdateState.downloadStatus === "downloaded"
