@@ -1,10 +1,11 @@
 import { trafficSource, trafficMedium, trafficCampaign, type TrafficMedium } from "@/lib/accountTraffic";
+import { hasFaollaCookieConsent, subscribeFaollaCookieConsent } from "@/lib/faollaCookieConsent";
 type PendingEvent = { id: string; token: string; action: string; source: string; medium: TrafficMedium; campaign?: string };
 const queue: PendingEvent[] = [];
 let timer: ReturnType<typeof setTimeout> | undefined;
 let listening = false;
 export function trafficClientAllowed() {
-  return typeof window !== "undefined" && window.top === window && navigator.doNotTrack !== "1"
+  return typeof window !== "undefined" && hasFaollaCookieConsent("analytics") && window.top === window && navigator.doNotTrack !== "1"
     && !(navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl;
 }
 function flushTraffic() {
@@ -28,6 +29,13 @@ export function enqueueTraffic(token: string, action: string) {
     listening = true;
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushTraffic(); });
     window.addEventListener("pagehide", flushTraffic);
+    subscribeFaollaCookieConsent(() => {
+      if (!trafficClientAllowed()) {
+        queue.length = 0;
+        if (timer) clearTimeout(timer);
+        timer = undefined;
+      }
+    });
   }
   } catch { /* Restricted browser APIs are not a business-operation failure. */ }
 }

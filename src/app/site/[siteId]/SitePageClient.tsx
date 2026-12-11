@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import PublicTrafficProvider from "@/components/PublicTrafficProvider";
+import { FaollaCookieConsentNotice } from "@/components/FaollaCookieConsentBanner";
 import { useParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { readMerchantBookingManageRedirect } from "@/lib/merchantBookingSelfService";
@@ -777,6 +778,7 @@ export function SitePageClient({
         refreshing={faollaRefreshing}
       />
       <div style={faollaPullContentStyle}>
+        {hydrated && !faollaAppShell ? <FaollaCookieConsentNotice /> : null}
         {showPublicWebsiteActions ? (
           <div className={`faolla-site-auth-entry ${authEntryClassName} flex items-start gap-2`}>
             <PublicWebsiteActions siteId={site?.id ?? siteId} siteName={effectiveMerchantName} serviceOrigin={serviceOrigin} />

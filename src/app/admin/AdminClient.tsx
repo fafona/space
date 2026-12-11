@@ -164,6 +164,7 @@ import {
 } from "@/lib/adminAutoReload";
 import {
   buildMerchantAdminDataCacheKey,
+  clearAllMerchantAdminDataCaches,
   fetchMerchantAdminDataWithCache,
   makeMerchantAdminDataCacheKey,
   readMerchantAdminDataCache,
@@ -9709,6 +9710,7 @@ function getPageBackgroundPatch(source: Block | undefined): PageBackgroundPatch 
       await waitForOrderWorkbenchLeaveCommit();
       if (!isSupabaseEnabled) {
         clearStoredBrowserSupabaseSessionTokens();
+        clearAllMerchantAdminDataCaches();
         clearMerchantSignInBridge();
         clearRecentMerchantLaunchState();
         window.location.href = "/login?loggedOut=1";
@@ -9728,6 +9730,7 @@ function getPageBackgroundPatch(source: Block | undefined): PageBackgroundPatch 
         return;
       }
       clearStoredBrowserSupabaseSessionTokens();
+      clearAllMerchantAdminDataCaches();
       clearMerchantSignInBridge();
       clearRecentMerchantLaunchState();
       window.location.href = "/login?loggedOut=1";
@@ -9795,6 +9798,7 @@ function getPageBackgroundPatch(source: Block | undefined): PageBackgroundPatch 
       await supabase.auth.signOut().catch(() => null);
     }
     clearStoredBrowserSupabaseSessionTokens();
+    clearAllMerchantAdminDataCaches();
     clearMerchantSignInBridge();
     clearRecentMerchantLaunchState();
     window.location.href = "/login?loggedOut=1&redirect=/admin";

@@ -121,6 +121,7 @@ function harness(options: { initial?: Block[]; local?: Block[]; hydrated?: boole
   const requireMock = (name: string): unknown => {
     if (name === "react") return react;
     if (name === "react/jsx-runtime") return { jsx, jsxs: jsx, Fragment: "Fragment" };
+    if (name === "@/components/FaollaCookieConsentBanner") return { FaollaCookieConsentNotice: "FaollaCookieConsentNotice" };
     if (componentStubs.has(name)) return { default: componentStubs.get(name) };
     if (name === "next/navigation") return { useParams: () => ({}) };
     if (name === "@/components/blocks/backgroundStyle") return { getBackgroundStyle: (value: unknown) => value };
@@ -202,6 +203,7 @@ test("a top-level public merchant renders published content without the guest-sh
   h.render();
   assert.equal(titleOf(h), "original-desktop-1");
   assert.equal(h.find("PublicWebsiteActions").props.siteId, "99990001");
+  h.find("FaollaCookieConsentNotice");
   h.unmount();
 });
 
@@ -209,6 +211,7 @@ test("actual pull touch frames and unrelated renders reuse full plans and curren
   const source = freezeTree(fixture());
   const before = JSON.stringify(source);
   const h = harness({ initial: source }); h.render();
+  assert.throws(() => h.find("FaollaCookieConsentNotice"), /FaollaCookieConsentNotice is rendered/);
   assert.equal(titleOf(h), "original-mobile-1");
   const rendered = blocksOf(h); const initialCounts = h.counts();
   assert.equal(initialCounts.planReads, 2);

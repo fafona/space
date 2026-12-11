@@ -9,6 +9,10 @@ import {
   shouldAutoWarmPwaRoutes,
 } from "@/lib/pwaRecentRoutes";
 import { RECENT_MERCHANT_LAUNCH_STORAGE_KEY } from "@/lib/merchantLaunchState";
+import {
+  FAOLLA_COOKIE_CONSENT_STORAGE_KEY,
+  FAOLLA_COOKIE_CONSENT_VERSION,
+} from "@/lib/faollaCookieConsent";
 
 class MemoryStorage implements Storage {
   #store = new Map<string, string>();
@@ -76,10 +80,22 @@ function installBrowserHarness(connection?: { saveData?: boolean; effectiveType?
   };
 }
 
+function allowOptionalPreferences(storage: Storage) {
+  storage.setItem(FAOLLA_COOKIE_CONSENT_STORAGE_KEY, JSON.stringify({
+    version: FAOLLA_COOKIE_CONSENT_VERSION,
+    necessary: true,
+    preferences: true,
+    analytics: false,
+    marketing: false,
+    decidedAt: new Date().toISOString(),
+  }));
+}
+
 test("collectPwaWarmRoutes includes current path, recent routes, and the recent merchant workspace", () => {
   const harness = installBrowserHarness();
   try {
     clearRecentPwaRoutes();
+    allowOptionalPreferences(harness.localStorage);
     harness.localStorage.setItem(
       RECENT_MERCHANT_LAUNCH_STORAGE_KEY,
       JSON.stringify({ merchantId: "12345678", updatedAt: Date.now() }),
@@ -112,12 +128,28 @@ test("resolvePreferredPwaLaunchPath prefers the current merchant workspace path"
 test("resolvePreferredPwaLaunchPath supports the personal center as an app launch target", () => {
   const harness = installBrowserHarness();
   try {
+    allowOptionalPreferences(harness.localStorage);
     persistRecentPwaRoute("/me", Date.now() - 1_000);
     assert.equal(resolvePreferredPwaLaunchPath("/portal"), "/me");
     assert.equal(resolvePreferredPwaLaunchPath("/me"), "/me");
 
     const routes = collectPwaWarmRoutes("/card/demo");
     assert.deepEqual(routes, ["/card/demo", "/me", "/"]);
+  } finally {
+    harness.restore();
+  }
+});
+
+test("recent PWA routes are not read or written before functionality consent", () => {
+  const harness = installBrowserHarness();
+  try {
+    assert.equal(persistRecentPwaRoute("/site/abc"), false);
+    assert.equal(harness.localStorage.getItem(PWA_RECENT_ROUTES_STORAGE_KEY), null);
+    harness.localStorage.setItem(
+      PWA_RECENT_ROUTES_STORAGE_KEY,
+      JSON.stringify([{ path: "/site/legacy", kind: "public", updatedAt: Date.now() }]),
+    );
+    assert.deepEqual(collectPwaWarmRoutes("/card/demo"), ["/card/demo", "/"]);
   } finally {
     harness.restore();
   }

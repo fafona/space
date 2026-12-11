@@ -1,3 +1,5 @@
+import { hasFaollaCookieConsent } from "@/lib/faollaCookieConsent";
+
 export const I18N_STORAGE_KEY = "merchant-space:locale:v1";
 export const I18N_GEO_LOCALE_CACHE_KEY = "merchant-space:locale:geo:v1";
 export const I18N_COOKIE_KEY = "merchant-space-locale-v1";
@@ -737,6 +739,7 @@ export function detectPreferredLocale() {
   const cookieStored = readStoredLocaleCookie();
   const storedSource = readLocalePreferenceSourceFromLocalStorage();
   const cookieSource = readLocalePreferenceSourceCookie();
+  const optionalPreferencesAllowed = hasFaollaCookieConsent("preferences");
 
   if (storedSource === "manual" && stored) return stored;
   if (cookieSource === "manual" && cookieStored) return cookieStored;
@@ -746,10 +749,10 @@ export function detectPreferredLocale() {
 
   // Locale values saved before preference sources were introduced are fallback
   // values only. This lets a supported device language take effect on next visit.
-  if (stored) return stored;
-  if (cookieStored) return cookieStored;
+  if (optionalPreferencesAllowed && stored) return stored;
+  if (optionalPreferencesAllowed && cookieStored) return cookieStored;
 
-  const geoCached = readGeoCachedLocale();
+  const geoCached = optionalPreferencesAllowed ? readGeoCachedLocale() : null;
   if (geoCached) return geoCached;
   return DEFAULT_LOCALE;
 }
@@ -761,6 +764,7 @@ export function writeStoredLocale(
   const resolved = resolveSupportedLocale(locale);
   const source = options.source ?? "manual";
   if (typeof window === "undefined") return;
+  if (source === "auto" && !hasFaollaCookieConsent("preferences")) return;
   try {
     window.localStorage.setItem(I18N_STORAGE_KEY, resolved);
     window.localStorage.setItem(I18N_PREFERENCE_SOURCE_STORAGE_KEY, source);
@@ -802,6 +806,7 @@ export function hasManualLocalePreference() {
 
 export async function detectGeoLocale() {
   if (typeof window === "undefined") return null;
+  if (!hasFaollaCookieConsent("preferences")) return null;
 
   const cached = readGeoCachedLocale();
   if (cached) return cached;
@@ -822,7 +827,7 @@ export async function detectGeoLocale() {
     const json = (await response.json()) as { success?: boolean; country_code?: string };
     if (json?.success !== true) return null;
     const resolved = resolveLocaleByCountryCode(json.country_code);
-    if (!resolved) return null;
+    if (!resolved || !hasFaollaCookieConsent("preferences")) return null;
     writeGeoCachedLocale(resolved);
     return resolved;
   } catch {

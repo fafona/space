@@ -185,7 +185,7 @@ test("sampling context does not expose contact-card identifiers or query secrets
   assert.doesNotMatch(JSON.stringify(event), /private-customer|customer@example|secret|account/);
 });
 
-function installBrowser(t: TestContext, options: { cohort?: "0" | "1"; brokenContext?: boolean } = {}) {
+function installBrowser(t: TestContext, options: { cohort?: "0" | "1"; brokenContext?: boolean; analyticsConsent?: boolean } = {}) {
   const originals = ["window", "document"].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
   const values = new Map<string, string>();
   let samplingReads = 0;
@@ -194,6 +194,13 @@ function installBrowser(t: TestContext, options: { cohort?: "0" | "1"; brokenCon
     value: {
       location: { hostname: "launch.faolla.com", origin: "https://launch.faolla.com", pathname: "/admin" },
       innerWidth: 1440,
+      localStorage: {
+        getItem(key: string) {
+          return key === "faolla:cookie-consent:v2" ? JSON.stringify({ version: "2.0", necessary: true,
+            preferences: false, analytics: options.analyticsConsent !== false, marketing: false,
+            decidedAt: new Date().toISOString() }) : null;
+        },
+      },
       sessionStorage: {
         getItem(key: string) {
           samplingReads += 1;
@@ -207,7 +214,7 @@ function installBrowser(t: TestContext, options: { cohort?: "0" | "1"; brokenCon
     configurable: true,
     get() {
       if (options.brokenContext) throw new Error("browser_context_unavailable");
-      return { documentElement: { dataset: { faollaBuild: runtime.build } } };
+      return { cookie: "", documentElement: { dataset: { faollaBuild: runtime.build } } };
     },
   });
   t.after(() => {
@@ -234,6 +241,15 @@ test("fetch instrumentation forwards arguments and returns the original unconsum
   assert.equal(actual, response);
   assert.equal(actual.bodyUsed, false);
   assert.deepEqual(await actual.json(), { ok: true });
+  assert.equal(calls.mock.callCount(), 1);
+});
+
+test("without analytics consent even failed requests do not sample or change business responses", async (t) => {
+  const browser = installBrowser(t, { analyticsConsent: false });
+  const response = new Response("unavailable", { status: 503 });
+  const calls = t.mock.method(globalThis, "fetch", async () => response);
+  assert.equal(await fetchWithAdminPerformance("/api/orders"), response);
+  assert.equal(browser.samplingReads(), 0);
   assert.equal(calls.mock.callCount(), 1);
 });
 

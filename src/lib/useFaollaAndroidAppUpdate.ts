@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useState } from "react";
 
 export const FAOLLA_DISPLAY_VERSION = "1.0";
-export const FAOLLA_ANDROID_BUILD = 33;
+export const FAOLLA_ANDROID_BUILD = 51;
 export const FAOLLA_ANDROID_MANIFEST_URL = "/downloads/faolla-android-version.json";
 export const FAOLLA_ANDROID_APK_URL = "/downloads/faolla-android.apk";
 const FAOLLA_WEB_VERSION_URL = "/api/app-web-version";
+const FAOLLA_GOOGLE_PLAY_URL = "https://play.google.com/store/apps/details?id=com.faolla.app";
 const FAOLLA_NATIVE_WEB_BUILD_STORAGE_KEY = "faolla:native-web-build:v1";
 const FAOLLA_NATIVE_WEB_CACHE_BUILD_STORAGE_KEY = "faolla:native-web-cache-build:v1";
 const FAOLLA_NATIVE_WEB_RELOAD_STORAGE_KEY = "faolla:native-web-build-reload:v1";
@@ -19,6 +20,7 @@ export type FaollaAndroidUpdateDownloadStatus =
   | "failed";
 
 type FaollaNativeUpdateBridge = {
+  getDistribution?: () => string;
   hideLaunchCover?: () => void;
   downloadUpdate?: (url: string) => void;
   installDownloadedUpdate?: () => void;
@@ -36,7 +38,8 @@ type NativeUpdateEventDetail = {
   message?: unknown;
 };
 
-type FaollaUpdateKind = "none" | "web" | "android";
+type FaollaUpdateKind = "none" | "web" | "android" | "store";
+type AndroidUpdateChannel = "direct" | "play" | "unavailable";
 
 type FaollaAndroidAppUpdateData = {
   checking: boolean;
@@ -134,6 +137,42 @@ function readNativeBridge() {
   return (window as FaollaNativeUpdateWindow).FaollaNativeUpdates;
 }
 
+function readAndroidUpdateChannel(nativeBridge: FaollaNativeUpdateBridge | undefined): AndroidUpdateChannel {
+  // Legacy direct builds predate distribution reporting.
+  if (typeof nativeBridge?.getDistribution !== "function") return "direct";
+  try {
+    const channel = nativeBridge.getDistribution();
+    if (channel === "play" || channel === "direct") return channel;
+  } catch {
+    // APK updates require a known direct build.
+  }
+  return "unavailable";
+}
+
+export function selectFaollaAndroidUpdate(input: {
+  supported: boolean;
+  channel: AndroidUpdateChannel;
+  currentBuild: number;
+  currentVersion: string;
+  latestBuild: number;
+  latestVersion: string;
+  minimumNativeBuild: number;
+  nativeBuildRequired: boolean;
+  webUpdateAvailable: boolean;
+}): { kind: FaollaUpdateKind; requiresNativeUpdate: boolean } {
+  const { supported, channel, currentBuild, currentVersion, latestBuild, latestVersion, minimumNativeBuild,
+    nativeBuildRequired, webUpdateAvailable } = input;
+  if (!supported) return { kind: "none", requiresNativeUpdate: false };
+  if (minimumNativeBuild > 0 && currentBuild <= 0) return { kind: "none", requiresNativeUpdate: true };
+  const requiresNativeUpdate = (minimumNativeBuild > 0 && currentBuild < minimumNativeBuild) ||
+    (nativeBuildRequired && (currentBuild > 0 && latestBuild > 0 ? latestBuild > currentBuild : latestVersion !== currentVersion));
+  if (requiresNativeUpdate) {
+    const kind = channel === "direct" ? "android" : channel === "play" ? "store" : "none";
+    return { kind, requiresNativeUpdate: true };
+  }
+  return { kind: webUpdateAvailable ? "web" : "none", requiresNativeUpdate: false };
+}
+
 function hasStagedInstallBridge(nativeBridge: FaollaNativeUpdateBridge | undefined) {
   return (
     typeof nativeBridge?.downloadUpdate === "function" &&
@@ -218,6 +257,7 @@ export function openFaollaAndroidUpdate(apkUrl: string) {
   if (typeof window === "undefined") return;
   const targetUrl = resolveManifestApkUrl(apkUrl);
   const nativeBridge = readNativeBridge();
+  if (readAndroidUpdateChannel(nativeBridge) !== "direct") return;
   if (typeof nativeBridge?.downloadUpdate === "function") {
     nativeBridge.downloadUpdate(targetUrl);
     return;
@@ -297,7 +337,8 @@ export function useFaollaAndroidAppUpdate(options?: FaollaAndroidAppUpdateOption
       let currentVersion = FAOLLA_DISPLAY_VERSION;
       let currentBuild = 0;
       const nativeBridge = readNativeBridge();
-      const stagedInstallSupported = hasStagedInstallBridge(nativeBridge);
+      const channel = readAndroidUpdateChannel(nativeBridge);
+      const stagedInstallSupported = channel === "direct" && hasStagedInstallBridge(nativeBridge);
 
       try {
         const [{ Capacitor }, { App }] = await Promise.all([import("@capacitor/core"), import("@capacitor/app")]);
@@ -311,7 +352,7 @@ export function useFaollaAndroidAppUpdate(options?: FaollaAndroidAppUpdateOption
           }
         }
       } catch {
-        platform = "web";
+        // Keep the detected platform. An unknown build cannot satisfy a known minimum.
       }
 
       try {
@@ -326,24 +367,23 @@ export function useFaollaAndroidAppUpdate(options?: FaollaAndroidAppUpdateOption
         const nativeBuildRequired =
           readBoolean(manifest.nativeBuildRequired) || readBoolean(manifest.requiresNativeInstall);
         const minimumNativeBuild = readInteger(manifest.minimumNativeBuild, 0);
-        const androidUpdateAvailable = Boolean(
-          supported &&
-            ((minimumNativeBuild > 0 && currentBuild > 0 && currentBuild < minimumNativeBuild) ||
-              (nativeBuildRequired &&
-                (currentBuild > 0 && latestBuild > 0 ? latestBuild > currentBuild : latestVersion !== currentVersion))),
-        );
         const latestWebBuildId = await latestWebBuildIdTask;
         const storedWebBuildId = readStoredNativeWebBuildId();
-        if (supported && latestWebBuildId && !storedWebBuildId) {
-          markNativeWebBuildApplied(latestWebBuildId);
-        }
         const webUpdateAvailable = Boolean(
           supported &&
             latestWebBuildId &&
             storedWebBuildId &&
             latestWebBuildId !== storedWebBuildId,
         );
-        if (!androidUpdateAvailable && webUpdateAvailable) {
+        const { kind: updateKind, requiresNativeUpdate } = selectFaollaAndroidUpdate({
+          supported, channel, currentBuild, currentVersion, latestBuild, latestVersion, minimumNativeBuild,
+          nativeBuildRequired, webUpdateAvailable,
+        });
+        if (cancelled) return;
+        if (!requiresNativeUpdate && supported && latestWebBuildId && !storedWebBuildId) {
+          markNativeWebBuildApplied(latestWebBuildId);
+        }
+        if (updateKind === "web") {
           if (!cancelled) {
             setState((current) => ({
               ...current,
@@ -390,8 +430,8 @@ export function useFaollaAndroidAppUpdate(options?: FaollaAndroidAppUpdateOption
           });
           return;
         }
-        const updateKind: FaollaUpdateKind = androidUpdateAvailable ? "android" : webUpdateAvailable ? "web" : "none";
         const updateAvailable = updateKind !== "none";
+        const retainDownload = updateKind === "android";
         if (!cancelled) {
           setState((current) => ({
             ...current,
@@ -406,10 +446,12 @@ export function useFaollaAndroidAppUpdate(options?: FaollaAndroidAppUpdateOption
             latestBuild,
             latestWebBuildId,
             apkUrl,
-            error: "",
-            downloadStatus: updateAvailable ? current.downloadStatus : "idle",
-            downloadProgress: updateAvailable ? current.downloadProgress : 0,
-            downloadMessage: updateAvailable ? current.downloadMessage : "",
+            error: requiresNativeUpdate && !updateAvailable
+              ? currentBuild <= 0 ? "暂时无法确认当前 App 版本。" : "请通过原安装渠道更新 Faolla。"
+              : "",
+            downloadStatus: retainDownload ? current.downloadStatus : "idle",
+            downloadProgress: retainDownload ? current.downloadProgress : 0,
+            downloadMessage: retainDownload ? current.downloadMessage : "",
             stagedInstallSupported,
           }));
         }
@@ -458,8 +500,13 @@ export function useFaollaAndroidAppUpdate(options?: FaollaAndroidAppUpdateOption
       });
       return;
     }
+    if (state.updateKind === "store") {
+      window.location.assign(FAOLLA_GOOGLE_PLAY_URL);
+      return;
+    }
     const targetUrl = resolveManifestApkUrl(state.apkUrl);
     const nativeBridge = readNativeBridge();
+    if (readAndroidUpdateChannel(nativeBridge) !== "direct") return;
     if (typeof nativeBridge?.downloadUpdate === "function") {
       setState((current) => ({
         ...current,
@@ -487,7 +534,7 @@ export function useFaollaAndroidAppUpdate(options?: FaollaAndroidAppUpdateOption
   const installUpdate = useCallback(() => {
     if (state.downloadStatus !== "downloaded") return;
     const nativeBridge = readNativeBridge();
-    if (typeof nativeBridge?.installDownloadedUpdate !== "function") {
+    if (readAndroidUpdateChannel(nativeBridge) !== "direct" || typeof nativeBridge?.installDownloadedUpdate !== "function") {
       return;
     }
     setState((current) => ({

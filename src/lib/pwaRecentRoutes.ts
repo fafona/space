@@ -1,5 +1,6 @@
 import { readRecentMerchantLaunchMerchantId } from "@/lib/merchantLaunchState";
 import { buildMerchantBackendHref } from "@/lib/siteRouting";
+import { hasFaollaCookieConsent } from "@/lib/faollaCookieConsent";
 
 export const PWA_RECENT_ROUTES_STORAGE_KEY = "merchant-space:pwa-recent-routes:v1";
 export const PWA_RECENT_ROUTES_MAX_ENTRIES = 8;
@@ -84,6 +85,7 @@ function normalizeRecord(input: unknown, maxAgeMs: number): PwaRecentRouteRecord
 }
 
 export function readRecentPwaRoutes(maxAgeMs = PWA_RECENT_ROUTES_MAX_AGE_MS) {
+  if (!hasFaollaCookieConsent("preferences")) return [] as PwaRecentRouteRecord[];
   if (!canUseLocalStorage()) return [] as PwaRecentRouteRecord[];
   try {
     const raw = window.localStorage.getItem(PWA_RECENT_ROUTES_STORAGE_KEY) || "";
@@ -112,7 +114,7 @@ export function readRecentPwaRoutes(maxAgeMs = PWA_RECENT_ROUTES_MAX_AGE_MS) {
 
 export function persistRecentPwaRoute(pathname: string, updatedAt = Date.now()) {
   const normalizedPath = normalizePathname(pathname);
-  if (!normalizedPath || !canUseLocalStorage()) return false;
+  if (!normalizedPath || !hasFaollaCookieConsent("preferences") || !canUseLocalStorage()) return false;
   const nextKind = resolveRouteKind(normalizedPath);
   const current = readRecentPwaRoutes();
   const next = [

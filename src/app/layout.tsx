@@ -1,6 +1,7 @@
 import { cookies, headers } from "next/headers";
 import type { Viewport } from "next";
 import Script from "next/script";
+import FaollaCookieConsentBanner from "@/components/FaollaCookieConsentBanner";
 import ClientDomTranslator from "@/components/ClientDomTranslator";
 import CapacitorAppBridge from "@/components/CapacitorAppBridge";
 import GlobalLanguageSwitcher from "@/components/GlobalLanguageSwitcher";
@@ -232,6 +233,28 @@ const FAOLLA_NATIVE_FAST_LAUNCH_SCRIPT = `
     const storageKey = "merchant-space:recent-merchant-launch:v1";
     const recentRoutesKey = "merchant-space:pwa-recent-routes:v1";
     const maxAgeMs = 30 * 24 * 60 * 60 * 1000;
+    const preferenceConsentMaxAgeMs = 180 * 24 * 60 * 60 * 1000;
+    const hasCurrentPreferenceConsent = () => {
+      const current = (value) => {
+        const time = Date.parse(value?.decidedAt || "");
+        return value?.version === "2.0" && value.necessary === true && value.preferences === true &&
+          typeof value.analytics === "boolean" && value.marketing === false &&
+          Number.isFinite(time) && Date.now() >= time && Date.now() - time <= preferenceConsentMaxAgeMs;
+      };
+      let entries = [];
+      try { entries = (document.cookie || "").split(";").map((item) => item.trim()).filter((item) => item.indexOf("faolla_cookie_consent=") === 0); } catch {}
+      if (entries.length) {
+        if (entries.length !== 1) return false;
+        try {
+          const params = new URLSearchParams(decodeURIComponent(entries[0].slice("faolla_cookie_consent=".length)));
+          if (!/^[01]$/.test(params.get("a") || "") || !/^[01]$/.test(params.get("p") || "") || params.get("m") !== "0") return false;
+          const timestamp = Number(params.get("t")) * 1000;
+          return Number.isFinite(timestamp) && current({ version: params.get("v"), necessary: true, preferences: params.get("p") === "1", analytics: params.get("a") === "1", marketing: false, decidedAt: new Date(timestamp).toISOString() });
+        } catch { return false; }
+      }
+      try { return current(JSON.parse(window.localStorage.getItem("faolla:cookie-consent:v2") || "null")); } catch { return false; }
+    };
+    const allowRecentAppPath = hasCurrentPreferenceConsent();
     const readRecentMerchantId = (storage) => {
       if (!storage) return "";
       const raw = storage.getItem(storageKey) || "";
@@ -269,7 +292,7 @@ const FAOLLA_NATIVE_FAST_LAUNCH_SCRIPT = `
     let appPath = "";
     try {
       merchantId = readRecentMerchantId(window.sessionStorage);
-      appPath = readRecentAppPath(window.sessionStorage);
+      appPath = allowRecentAppPath ? readRecentAppPath(window.sessionStorage) : "";
     } catch {
       merchantId = "";
       appPath = "";
@@ -277,7 +300,7 @@ const FAOLLA_NATIVE_FAST_LAUNCH_SCRIPT = `
     if (!merchantId || !appPath) {
       try {
         if (!merchantId) merchantId = readRecentMerchantId(window.localStorage);
-        if (!appPath) appPath = readRecentAppPath(window.localStorage);
+        if (!appPath && allowRecentAppPath) appPath = readRecentAppPath(window.localStorage);
       } catch {
         merchantId = merchantId || "";
         appPath = appPath || "";
@@ -1562,6 +1585,7 @@ export default async function RootLayout({
           <PwaBootstrapLoader />
           <GlobalLanguageSwitcher />
           <MobileSwipeBack />
+          <FaollaCookieConsentBanner />
           {children}
           <GlobalToastViewport />
         </I18nProvider>

@@ -1,3 +1,5 @@
+import { hasFaollaCookieConsent } from "@/lib/faollaCookieConsent";
+
 const PERFORMANCE_SAMPLE_STORAGE_PREFIX = "faolla:performance-sample:v1";
 const WEB_VITAL_SAMPLE_RATE = 0.2;
 const ADMIN_API_SAMPLE_RATE = 0.1;
@@ -218,7 +220,7 @@ export function preparePerformanceAnalyticsEvent(
 
 function queuePerformanceAnalytics(input: PerformanceAnalyticsInput, alwaysReport: boolean, sampleRate: number) {
   try {
-    if (isLocalRuntime()) return;
+    if (isLocalRuntime() || !hasFaollaCookieConsent("analytics")) return;
     // Decide the uniform cohort even for diagnostics so slow/error events can
     // be identified as part of the unbiased sample without sending duplicates.
     const sample = readPerformanceSample(input.kind, sampleRate);

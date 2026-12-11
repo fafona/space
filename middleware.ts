@@ -35,6 +35,7 @@ const RESERVED_PATH_SEGMENTS = new Set([
   "enterprise",
   "icon.svg",
   "industry",
+  "legal",
   "launch",
   "me",
   "login",

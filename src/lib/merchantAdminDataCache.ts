@@ -1,8 +1,9 @@
 "use client";
 
 const CACHE_PREFIX = "faolla:merchant-admin-data-cache:v1";
-const DEFAULT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const DEFAULT_MAX_AGE_MS = 2 * 60 * 60 * 1000;
 const MAX_CACHE_PAYLOAD_CHARS = 1_500_000;
+let legacyCacheCleared = false;
 
 export const MERCHANT_ADMIN_DATA_CACHE_TTL_MS = 2 * 60 * 1000;
 
@@ -20,11 +21,32 @@ export type MerchantAdminDataCacheSnapshot<T> = {
 };
 
 const adminDataInFlightRequests = new Map<string, Promise<unknown>>();
-const adminDataRequestSerials = new Map<string, number>();
 const adminDataParsedEnvelopes = new Map<
   string,
   { raw: string; envelope: CacheEnvelope<unknown> }
 >();
+
+function removeCacheEntries(storage: Storage, prefix: string) {
+  for (let index = storage.length - 1; index >= 0; index -= 1) {
+    const key = storage.key(index);
+    if (key?.startsWith(prefix)) storage.removeItem(key);
+  }
+}
+
+function clearLegacyCache() {
+  if (legacyCacheCleared || typeof window === "undefined") return;
+  try {
+    removeCacheEntries(window.localStorage, `${CACHE_PREFIX}:`);
+    legacyCacheCleared = true;
+  } catch {
+    // Retry if the browser makes storage available later.
+  }
+}
+
+function getTabStorage() {
+  clearLegacyCache();
+  return window.sessionStorage;
+}
 
 function normalizeCachePart(value: string) {
   return String(value ?? "")
@@ -42,8 +64,9 @@ export function makeMerchantAdminDataCacheKey(...parts: Array<string | number | 
 
 function removeMerchantAdminDataCacheEntry(key: string) {
   adminDataParsedEnvelopes.delete(key);
+  if (typeof window === "undefined") return;
   try {
-    window.localStorage.removeItem(key);
+    getTabStorage().removeItem(key);
   } catch {
     // Ignore storage failures.
   }
@@ -52,7 +75,7 @@ function removeMerchantAdminDataCacheEntry(key: string) {
 function readMerchantAdminDataCacheEnvelope<T>(key: string): CacheEnvelope<T> | null {
   if (typeof window === "undefined" || !key) return null;
   try {
-    const raw = window.localStorage.getItem(key);
+    const raw = getTabStorage().getItem(key);
     if (!raw) {
       adminDataParsedEnvelopes.delete(key);
       return null;
@@ -141,7 +164,7 @@ export function writeMerchantAdminDataCache<T>(key: string, data: T, options: { 
       removeMerchantAdminDataCacheEntry(key);
       return;
     }
-    window.localStorage.setItem(key, payload);
+    getTabStorage().setItem(key, payload);
     adminDataParsedEnvelopes.set(key, {
       raw: payload,
       envelope: envelope as CacheEnvelope<unknown>,
@@ -153,34 +176,36 @@ export function writeMerchantAdminDataCache<T>(key: string, data: T, options: { 
 
 export function invalidateMerchantAdminDataCache(key: string) {
   adminDataInFlightRequests.delete(key);
-  adminDataRequestSerials.set(key, (adminDataRequestSerials.get(key) ?? 0) + 1);
-  adminDataParsedEnvelopes.delete(key);
-  if (typeof window === "undefined" || !key) return;
+  removeMerchantAdminDataCacheEntry(key);
+}
+
+export function invalidateMerchantAdminDataCachePrefix(prefix: string) {
+  if (!prefix) return;
+  for (const key of adminDataInFlightRequests.keys()) {
+    if (key.startsWith(prefix)) adminDataInFlightRequests.delete(key);
+  }
+  for (const key of adminDataParsedEnvelopes.keys()) {
+    if (key.startsWith(prefix)) adminDataParsedEnvelopes.delete(key);
+  }
+  if (typeof window === "undefined") return;
   try {
-    window.localStorage.removeItem(key);
+    removeCacheEntries(getTabStorage(), prefix);
   } catch {
     // Ignore storage failures.
   }
 }
 
-export function invalidateMerchantAdminDataCachePrefix(prefix: string) {
-  for (const key of adminDataInFlightRequests.keys()) {
-    if (key.startsWith(prefix)) {
-      adminDataInFlightRequests.delete(key);
-      adminDataRequestSerials.set(key, (adminDataRequestSerials.get(key) ?? 0) + 1);
-    }
-  }
-  for (const key of adminDataParsedEnvelopes.keys()) {
-    if (key.startsWith(prefix)) adminDataParsedEnvelopes.delete(key);
-  }
-  if (typeof window === "undefined" || !prefix) return;
+export function clearAllMerchantAdminDataCaches() {
+  adminDataInFlightRequests.clear();
+  adminDataParsedEnvelopes.clear();
+  if (typeof window === "undefined") return;
+  // An older open page may have written a persistent entry since startup.
+  legacyCacheCleared = false;
+  clearLegacyCache();
   try {
-    for (let index = window.localStorage.length - 1; index >= 0; index -= 1) {
-      const key = window.localStorage.key(index);
-      if (key?.startsWith(prefix)) window.localStorage.removeItem(key);
-    }
+    removeCacheEntries(window.sessionStorage, `${CACHE_PREFIX}:`);
   } catch {
-    // Ignore storage failures.
+    // Storage can be blocked even in an authenticated tab.
   }
 }
 
@@ -203,12 +228,11 @@ export async function fetchMerchantAdminDataWithCache<T>(
     if (cached !== null) return cached;
   }
 
-  const stale = options.allowStaleOnError ? readMerchantAdminDataCache<T>(key, Number.MAX_SAFE_INTEGER) : null;
-  const requestSerial = (adminDataRequestSerials.get(key) ?? 0) + 1;
-  adminDataRequestSerials.set(key, requestSerial);
-  const promise = loader()
+  const stale = options.allowStaleOnError ? readMerchantAdminDataCache<T>(key) : null;
+  // Only the promise currently registered for this key may reuse or save data.
+  const promise = Promise.resolve().then(loader)
     .then((value) => {
-      if (adminDataRequestSerials.get(key) === requestSerial) {
+      if (adminDataInFlightRequests.get(key) === promise) {
         const version =
           typeof options.cacheVersion === "function" ? options.cacheVersion(value) : options.cacheVersion;
         writeMerchantAdminDataCache(key, value, { version });
@@ -216,7 +240,7 @@ export async function fetchMerchantAdminDataWithCache<T>(
       return value;
     })
     .catch((error) => {
-      if (options.allowStaleOnError && stale !== null) return stale;
+      if (adminDataInFlightRequests.get(key) === promise && stale !== null) return stale;
       throw error;
     })
     .finally(() => {
