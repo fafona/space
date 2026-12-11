@@ -7,6 +7,7 @@ import {normalizeResurrectedRetirementProcess} from './release-toolchain-process
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import vm from 'node:vm';
+import {readStorageHistoryObservation} from './release-toolchain-storage-observation.mjs';
 import {ROLLING_BASE_NAMES} from './online-release-rolling-policy.mjs';
 import {ONLINE_RETENTION_POLICY, createOnlineRetentionHistory, assertOnlineRetentionHistory,
   retentionHash} from './online-release-retention-policy.mjs';
@@ -613,7 +614,7 @@ test('absent v2 retains the exact legacy three-state and rolling unresolved guar
 function observedResources(f, readHistory = () => clone(f.history), extra = {}) {
   const source = readFileSync(new URL('./online-release-cache-cleanup.mjs', import.meta.url), 'utf8');
   const match = source.match(/export function observeReleaseResources\(revision\) \{[\s\S]*?\n\}/);
-  const readOnly = source.match(/export function observeReleaseResourcesReadOnly\(revision\) \{[\s\S]*?\n\}/);
+  const readOnly = source.match(/export function observeReleaseResourcesReadOnly\(revision, storageHistoryScope\) \{[\s\S]*?\n\}/);
   assert.ok(match, 'execute the actual complete observation entrypoint, with only host I/O helpers injected');
   assert.ok(readOnly, 'execute the same complete read-only body, not a substitute observer');
   const events = [], root = '/www/wwwroot/merchant-space', online = '/var/lib/faolla-online-release';
@@ -623,6 +624,7 @@ function observedResources(f, readHistory = () => clone(f.history), extra = {}) 
     SHA: /^[a-f0-9]{40}$/, WEB_RELEASE_FILES, WEB_RELEASE_PROXY, WEB_RELEASE_MARKER,
     validateTool: () => events.push('tool'), daemonIdentity: () => ({pid: 90, startTicks: '1'}),
     readOnlineRetentionHistory: () => {events.push('history'); return readHistory();},
+    readStorageHistoryObservation: extra.readStorageHistoryObservation ?? readStorageHistoryObservation,
     normalizeRetirementProcess: normalizeResurrectedRetirementProcess, selectPm2CacheProtection, selectReleaseRetentionProtection, releaseMountReferences,
     same: (a, b, reason) => {if (JSON.stringify(a) !== JSON.stringify(b)) throw Error('release_cache_' + reason);},
     fail: reason => {throw Error('release_cache_' + reason);},
@@ -638,9 +640,37 @@ function observedResources(f, readHistory = () => clone(f.history), extra = {}) 
       readdirSync: () => [...new Set(f.pm2.filter(p => p.cwd.startsWith(root + '.web-releases/')).map(p => p.cwd.split('/').at(-1)))]
         .map(name => ({name, isDirectory: () => true, isSymbolicLink: () => false}))},
   };
-  const observe = vm.runInNewContext(readOnly[0].replace('export ', '') + '\n' + match[0].replace('export ', '') + '\nobserveReleaseResources;', context);
-  return {run: () => JSON.parse(JSON.stringify(observe(targetOf('8')))), events};
+  const observe = vm.runInNewContext(readOnly[0].replace('export ', '') + '\n' + match[0].replace('export ', '')
+    + '\n({normal:observeReleaseResources,readonly:observeReleaseResourcesReadOnly});', context);
+  return {run: () => JSON.parse(JSON.stringify(observe.normal(targetOf('8')))),
+    readOnly: scope => JSON.parse(JSON.stringify(observe.readonly(targetOf('8'), scope))), events};
 }
+
+test('actual observer routes both storage history reads through the issued witness while all live protections still run', () => {
+  const f = v2Fixture(), expected = observedResources(f).run(), token = Object.freeze({}); let verifications = 0;
+  const h = observedResources(f, () => {throw Error('unexpected_full_read');}, {
+    readStorageHistoryObservation: value => {assert.equal(value, token); verifications++; return freeze(clone(f.history));},
+  });
+  assert.deepEqual(h.readOnly(token), expected); assert.equal(verifications, 2);
+  assert.equal(h.events.includes('history'), false);
+  const protectedLive = observedResources(f, undefined, {references: [{pid: 888, references: [releaseOf('b')]}],
+    readStorageHistoryObservation: () => freeze(clone(f.history))}).readOnly(token);
+  assert.ok(protectedLive.protectedDirectories.includes(releaseOf('b')));
+  let reads = 0;
+  assert.throws(() => observedResources(f, undefined, {readStorageHistoryObservation: () => {
+    if (++reads === 2) throw Error('application_history_observation_raw_proofs_changed'); return freeze(clone(f.history));
+  }}).readOnly(token), /raw_proofs_changed/);
+});
+
+test('actual observer never treats null or caller-supplied history/verify as the default full-reader branch', () => {
+  const f = v2Fixture();
+  for (const token of [null, {}, f.history, {history: f.history, verify() {}}]) {
+    const h = observedResources(f); assert.throws(() => h.readOnly(token), /scope_inactive/);
+    assert.equal(h.events.includes('history'), false);
+  }
+  const original = observedResources(f); original.readOnly(undefined);
+  assert.equal(original.events.filter(v => v === 'history').length, 2);
+});
 
 test('actual observation pins both histories and preserves old fields while adding v2 audit fields', () => {
   const f = v2Fixture(), h = observedResources(f), result = h.run();
@@ -712,7 +742,8 @@ test('actual observation refuses partial/head/tail and frozen rolling-root chang
 test('source validation closure includes every newly imported retention module', () => {
   const source = readFileSync(new URL('./online-release-cache-cleanup.mjs', import.meta.url), 'utf8');
   const files = source.match(/const TOOL_FILES = \[([\s\S]*?)\];/)[1];
-  for (const filename of ['online-release-retention.mjs', 'online-release-retention-policy.mjs',
+  for (const filename of ['release-toolchain-storage-observation.mjs', 'application-release-history-observation.mjs',
+    'online-release-retention.mjs', 'online-release-retention-policy.mjs',
     'booking-handoff-retention.mjs', 'booking-handoff-policy.mjs'])
     assert.ok(files.includes(`'${filename}'`));
   assert.match(source, /import \{readOnlineRetentionHistory\} from '\.\/online-release-retention\.mjs'/);
