@@ -1,6 +1,7 @@
 // A single reviewed scheduler migration. It grants no application authority.
 import {isDeepStrictEqual} from 'node:util';
 import {storageDigest,storageUnitFiles,STORAGE_UNITS} from './release-toolchain-storage-policy.mjs';
+import {STORAGE_GENERATION_TIMEOUT_SECONDS as TIMEOUT,storageServiceTimeouts} from './release-toolchain-storage-timeouts.mjs';
 
 export const STORAGE_GENERATION_ROOT='/var/lib/faolla-storage-lifecycle-generations';
 export const STORAGE_GENERATION_DIRECTORY=STORAGE_GENERATION_ROOT+'/000001';
@@ -19,7 +20,7 @@ export function storageGenerationPlan(revision){
  need(generationRevision(revision),'revision');
  const source='/var/lib/faolla-online-code/'+revision,entry=source+'/scripts/release-toolchain-storage-generation.mjs';
  return {revision,source,entry,unit:'faolla-storage-upgrade-'+revision+'.service',
-  properties:['Type=oneshot','Restart=no','KillMode=control-group','TimeoutStartSec=1800','TimeoutStopSec=1800',
+  properties:['Type=oneshot','Restart=no','KillMode=control-group','TimeoutStartSec='+TIMEOUT.upgradeStart,'TimeoutStopSec='+TIMEOUT.upgradeStop,
    'WorkingDirectory='+source,'StandardOutput=journal','StandardError=journal',
    'ExecStopPost=/usr/bin/node '+entry+' recover'],command:['/usr/bin/node',entry,'run']};
 }
@@ -49,7 +50,15 @@ export function assertStorageGenerationIntent(value){
  for(let i=0;i<pins.length;i++){exact(value.protectedPins[i],['file','sha256']);need(value.protectedPins[i].file===pins[i]&&generationHash(value.protectedPins[i].sha256),'protected_pins');}
  return value;
 }
-export function storageGenerationUnits(revision){return storageUnitFiles(storageGenerationPlan(revision).revision);}
+export function storageGenerationUnits(revision){
+ const units=storageUnitFiles(storageGenerationPlan(revision).revision),old='\nTimeoutStartSec=600\n';
+ for(const name of STORAGE_GENERATION_SERVICES){
+  need(units[name].split(old).length===2,'legacy_timeout_template');
+  const budget=storageServiceTimeouts(name,{generation:true});
+  units[name]=units[name].replace(old,'\nTimeoutStartSec='+budget.start+'\nTimeoutStopSec='+budget.stop+'\n');
+ }
+ return units;
+}
 export function storageGenerationTerminal(intent,intentSha256,{restored=false,at}){
  assertStorageGenerationIntent(intent);need(generationHash(intentSha256)&&time(at),'terminal');
  return {kind:restored?'storage-lifecycle-generation-restored':'storage-lifecycle-generation-completed',schemaVersion:1,generation:'000001',
@@ -74,7 +83,7 @@ export function storageGenerationPhase({current,restored}){
 }
 export function assertStorageGenerationStep(name,value,intent,intentSha256){
  const match=/^(pause|replace|replaced|restore|restored-service)-([01])\.json$/u.exec(name);need(match,'step_name');
- const [,action,indexText]=match,index=Number(indexText),unit=STORAGE_GENERATION_SERVICES[index],old=storageUnitFiles(intent.old.revision),next=storageUnitFiles(intent.revision);
+ const [,action,indexText]=match,index=Number(indexText),unit=STORAGE_GENERATION_SERVICES[index],old=storageUnitFiles(intent.old.revision),next=storageGenerationUnits(intent.revision);
  let fields;
  if(action==='pause')fields={timer:STORAGE_GENERATION_TIMERS[index],action:'pause'};
  else if(['replace','restore'].includes(action))fields={unit,action,oldSha256:storageDigest(old[unit]),newSha256:storageDigest(next[unit])};

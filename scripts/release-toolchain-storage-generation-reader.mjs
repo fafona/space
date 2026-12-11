@@ -5,10 +5,11 @@ import {spawnSync} from 'node:child_process';
 import {inspectPinnedExecutionSource,ownedReleasePath,assertReviewFresh,assertUnchangedApplicationSource,parseSourceTree,sourceGit} from './release-toolchain-source.mjs';
 import {STORAGE_ROOT,STORAGE_UNITS,storageUnitFiles,storageDigest} from './release-toolchain-storage-policy.mjs';
 import {WINDOW_STORAGE_SERVICE_PROPERTIES,assertMaintenanceStorageDefinition,maintenanceUnitState,WINDOW_UNIT_PROPERTIES,WINDOW_TIMER_PROPERTIES,maintenanceSystemdJobs} from './application-release-maintenance-window-policy.mjs';
+import {STORAGE_SERVICE_TIMEOUT_PROPERTIES,assertStorageServiceTimeouts} from './release-toolchain-storage-timeouts.mjs';
 import {STORAGE_RECONCILIATION} from './release-toolchain-storage-reconciliation-policy.mjs';
 import {readStorageReconciliationReceipt,verifyStorageReconciliationReceipt,releaseStorageReconciliationReceipt} from './release-toolchain-storage-reconciliation-reader.mjs';
 import {STORAGE_GENERATION_ROOT as ROOT,STORAGE_GENERATION_DIRECTORY as DIRECTORY,STORAGE_GENERATION_BASE as BASE,generationNeed as need,generationEqual as equal,
- assertStorageGenerationIntent,assertStorageGenerationTerminal,assertStorageGenerationPointer,assertStorageGenerationStep,storageGenerationPhase} from './release-toolchain-storage-generation-policy.mjs';
+ assertStorageGenerationIntent,assertStorageGenerationTerminal,assertStorageGenerationPointer,assertStorageGenerationStep,storageGenerationPhase,storageGenerationUnits} from './release-toolchain-storage-generation-policy.mjs';
 
 export const GENERATION_ENV=Object.freeze({PATH:'/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',HOME:'/root',PM2_HOME:'/root/.pm2',LANG:'C.UTF-8',LC_ALL:'C.UTF-8',GIT_OPTIONAL_LOCKS:'0'});
 const generationWitnesses=new WeakMap();
@@ -44,8 +45,8 @@ function durableResolution(record,{restored=false,currentBytes,terminalBytes}){
  for(const name of ['intent.json','reconciliation.json',restored?'restored.json':'completed.json']){
   const file=DIRECTORY+'/'+name,expected=readGenerationBytes(file);durableGenerationFile(file,expected);
  }
- const revision=restored?record.intent.old.revision:record.intent.revision;
- for(const name of STORAGE_UNITS.filter(name=>name.endsWith('.service')))durableGenerationFile('/etc/systemd/system/'+name,Buffer.from(storageUnitFiles(revision)[name]),{privateMode:false});
+ const units=restored?storageUnitFiles(record.intent.old.revision):storageGenerationUnits(record.intent.revision);
+ for(const name of STORAGE_UNITS.filter(name=>name.endsWith('.service')))durableGenerationFile('/etc/systemd/system/'+name,Buffer.from(units[name]),{privateMode:false});
  if(!restored)durableGenerationFile(ROOT+'/current.json',currentBytes);
  for(const directory of ['/etc/systemd/system',DIRECTORY,ROOT,path.dirname(ROOT)])durableGenerationDirectory(directory);
  need(storageDigest(readGenerationBytes(DIRECTORY+'/intent.json'))===record.intentSha256&&
@@ -67,8 +68,17 @@ export function generationProperties(name,keys){
 export const generationUnit=name=>maintenanceUnitState(generationCommand('/usr/bin/systemctl',['show','--all','--no-pager',
  '--property='+(name.endsWith('.timer')?WINDOW_TIMER_PROPERTIES:WINDOW_UNIT_PROPERTIES).join(','),name],{allowMissing:true}),name);
 export const generationJobs=()=>maintenanceSystemdJobs(generationCommand('/usr/bin/systemctl',['list-jobs','--full','--no-legend','--no-pager']));
+export function assertGenerationStorageDefinition(text,{name,revision,generation}){
+ need(typeof text==='string'&&text.length<65536,'loaded_definition');const budget={},definition=[],seen=new Set();
+ for(const line of text.split('\n').filter(Boolean)){
+  const at=line.indexOf('=');need(at>0&&!seen.has(line.slice(0,at)),'loaded_definition');const key=line.slice(0,at);seen.add(key);
+  if(STORAGE_SERVICE_TIMEOUT_PROPERTIES.includes(key))budget[key]=line.slice(at+1);else definition.push(line);
+ }
+ assertMaintenanceStorageDefinition(definition.join('\n')+'\n',{name,revision});
+ assertStorageServiceTimeouts(budget,{name,generation});return true;
+}
 export function observeGenerationUnits(revision,{old,allowMixed=false,requireOld=false}={}){
- const expected=storageUnitFiles(revision),prior=old&&storageUnitFiles(old.revision),units={},identities={};
+ const expected=old?storageGenerationUnits(revision):storageUnitFiles(revision),prior=old&&storageUnitFiles(old.revision),units={},identities={};
  for(const name of STORAGE_UNITS){
   const file='/etc/systemd/system/'+name,bytes=readGenerationBytes(file,{privateMode:false});
   const isOld=prior&&bytes.equals(Buffer.from(prior[name])),isNew=bytes.equals(Buffer.from(expected[name]));
@@ -83,10 +93,11 @@ export function observeGenerationUnits(revision,{old,allowMixed=false,requireOld
    if(old){const expectedMode=isOld?Number(old.identities[name][2])&0o777:0o644;need((fs.lstatSync(file).mode&0o777)===expectedMode,'unit_mode');}
    // Before daemon-reload a known old/new definition may be cached. No other
    // command, environment or drop-in is allowed, even during recovery.
-   const definition=generationCommand('/usr/bin/systemctl',['show','--all','--no-pager','--property='+WINDOW_STORAGE_SERVICE_PROPERTIES.join(','),name]);
-   if(allowMixed){let accepted=false;for(const candidate of [old.revision,revision])try{assertMaintenanceStorageDefinition(definition,{name,revision:candidate});accepted=true;}catch{}
+   // The loaded command AND its deadline come from the same manager reply.
+   const definition=generationCommand('/usr/bin/systemctl',['show','--all','--no-pager','--property='+[...WINDOW_STORAGE_SERVICE_PROPERTIES,...STORAGE_SERVICE_TIMEOUT_PROPERTIES].join(','),name]);
+   if(allowMixed){let accepted=false;for(const candidate of [{revision:old.revision,generation:false},{revision,generation:true}])try{assertGenerationStorageDefinition(definition,{name,...candidate});accepted=true;}catch{}
     need(accepted,'loaded_definition');
-   }else assertMaintenanceStorageDefinition(definition,{name,revision:requireOld?old.revision:revision});
+   }else assertGenerationStorageDefinition(definition,{name,revision:requireOld?old.revision:revision,generation:!!old&&!requireOld});
   }
  }
  return {units,identities};
@@ -176,7 +187,7 @@ export function resolveStorageGeneration(){
   observeGenerationUnits(intent.revision,{old:intent.old});
   durableResolution(record,{currentBytes,terminalBytes:bytes});
   return witness({...record,status:'committed',binding:{revision:intent.revision,inventorySha256:intent.inventorySha256,installationSha256:intent.old.installationSha256,
-   reviewSha256:storageDigest(JSON.stringify(intent.review)),units:Object.fromEntries(Object.entries(storageUnitFiles(intent.revision)).map(([name,value])=>[name,storageDigest(value)])),
+   reviewSha256:storageDigest(JSON.stringify(intent.review)),units:Object.fromEntries(Object.entries(storageGenerationUnits(intent.revision)).map(([name,value])=>[name,storageDigest(value)])),
    generation:'000001',intentSha256,completedSha256:storageDigest(bytes),reconciliationSha256:intent.reconciliationSha256}});
  }
  const terminalBytes=readGenerationBytes(DIRECTORY+'/restored.json');assertStorageGenerationTerminal(JSON.parse(terminalBytes),intent,intentSha256,{restored:true});
