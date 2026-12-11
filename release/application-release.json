@@ -2,7 +2,7 @@
   "schemaVersion": 6,
   "kind": "reviewed-application-code-only-v1",
   "baseline": "80165b14dc495b055293322a74232e05740b1b61",
-  "purpose": "Release the reviewed platform-admin snapshot serialization fix with durable artifact readback and independently verified closure of the historical prebuild failure",
+  "purpose": "Release the reviewed platform-admin snapshot serialization fix with durable artifact readback, storage timer coordination, and independently verified closure of the historical prebuild failure",
   "database": "unchanged",
   "dependencies": "unchanged",
   "environment": "inherit-protected",
@@ -54,7 +54,7 @@
       ],
       "after": [
         "100644",
-        "93b6059f1bc1f9eeede47f33782c5a06d01a57f2"
+        "ff5b9ddd5b485da433380742852b4be7ee6af0af"
       ]
     },
     {
@@ -66,7 +66,7 @@
       ],
       "after": [
         "100644",
-        "872073496f405355da7165a6a097ff3a17c9187f"
+        "ebef7882d35e5647ab0bfd18f8fc8ef4af79c55d"
       ]
     },
     {
@@ -78,7 +78,7 @@
       ],
       "after": [
         "100644",
-        "27f92d1528a3dbc0616a0ba71dbf8e55d5866929"
+        "0d09ad5590983b2f3caf1e2facac2f1fb1559237"
       ]
     },
     {
@@ -220,6 +220,42 @@
       "after": [
         "100644",
         "cc97a678677dda8d9efb27eb518a741d2aaee1e4"
+      ]
+    },
+    {
+      "file": "scripts/application-release-maintenance-window-kernel.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "1f048c311f09d0526cce99e9ff8e47faa28267b2"
+      ]
+    },
+    {
+      "file": "scripts/application-release-maintenance-window-policy.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "afd7efd9c7c068036c2cd55571a07d970dc8743b"
+      ]
+    },
+    {
+      "file": "scripts/application-release-maintenance-window.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "332a73ccacc2024e52c95c0c305577329c2caa5a"
+      ]
+    },
+    {
+      "file": "scripts/application-release-maintenance-window.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "d8f05f643d8e4fd82e8319a129b198959bb36572"
       ]
     },
     {
@@ -399,7 +435,7 @@
       "before": null,
       "after": [
         "100644",
-        "311347d3610b699b4583cfb103e6ab9f08f15f16"
+        "79ec39258746e7c78e137e9d0dcb3d16bd2bda26"
       ]
     },
     {
@@ -408,7 +444,7 @@
       "before": null,
       "after": [
         "100644",
-        "54d8039c426463425dc379cc7a0b7f73c8cffc6c"
+        "dbf9daa45f12595a6fac2c0a5347662da81ccf9b"
       ]
     },
     {
