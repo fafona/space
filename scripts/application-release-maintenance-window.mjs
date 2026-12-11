@@ -14,10 +14,12 @@ import {STORAGE_ROOT,STORAGE_UNITS,storageUnitFiles} from './release-toolchain-s
 import {TEMPLATE270_NATIVE} from './application-release-template270-native-policy.mjs';
 import {WINDOW_TIMERS,WINDOW_SERVICES,WINDOW_UNIT_PROPERTIES,WINDOW_TIMER_PROPERTIES,WINDOW_STORAGE_SERVICE_PROPERTIES,WINDOW_PUBLISHER_WAIT_SECONDS,windowNeed as need,
  maintenanceWindowPlan,maintenanceUnitState,maintenanceSystemdJobs,maintenanceNativeAction,assertMaintenanceStorageDefinition,assertMaintenanceCompletion,
- executeMaintenanceWindow,pauseMaintenanceTimers,restoreMaintenanceWindow} from './application-release-maintenance-window-policy.mjs';
+ executeMaintenanceWindow,pauseMaintenanceTimers,restoreMaintenanceWindow,assertStorageUpgradeWindowQuiescence} from './application-release-maintenance-window-policy.mjs';
 import {withApplicationCliLifetime} from './application-release-cli-lifetime.mjs';
 import {readOnlineRetentionHistory} from './online-release-retention.mjs';
 import {applicationPublicationProof} from './application-release-publication-proof.mjs';
+import {STORAGE_GENERATION_ROOT} from './release-toolchain-storage-generation-policy.mjs';
+import {generationExists,resolveStorageGeneration,releaseStorageGenerationWitness} from './release-toolchain-storage-generation-reader.mjs';
 
 const ROOT='/var/lib/faolla-application-maintenance-windows',RELEASE='/var/lib/faolla-online-release';
 const SOURCE=path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -76,6 +78,7 @@ function invocation(action,target,baseline){
 }
 function localSource(plan){return inspectPinnedExecutionSource({revision:plan.target,directory:plan.source});}
 function storageBinding(){
+ if(generationExists(STORAGE_GENERATION_ROOT)){const generation=resolveStorageGeneration();try{return generation.binding;}finally{releaseStorageGenerationWitness(generation);}}
  const bytes=readBytes(STORAGE_ROOT+'/installed.json'),receipt=JSON.parse(bytes);
  need(receipt.kind==='storage-lifecycle-installed'&&/^[a-f0-9]{40}$/u.test(receipt.revision??'')&&receipt.applicationUnchanged===true&&
   receipt.review?.revision===receipt.revision&&receipt.review.productionEligible===true,'storage_installation');
@@ -185,6 +188,7 @@ async function start(plan){
  const manifest=JSON.parse(readBytes(plan.source+'/'+APPLICATION_RELEASE_MANIFEST,{privateMode:false}));need(manifest.baseline===plan.baseline,'baseline');
  const storage=storageBinding();directory(ROOT);
  return locked(ROOT+'/controller.lock',()=>{
+  equal(storageBinding(),storage,'storage_changed');
   const previous=attempts();need(previous.every(row=>row.restored),'unrestored_window_use_restore');
   for(const name of new Set(previous.map(row=>row.intent.unit)))need(unit(name).settled,'previous_window_still_running');
   need(unit(plan.unit).LoadState==='not-found'&&unit(publisherName(plan.target)).settled&&
@@ -202,6 +206,13 @@ async function start(plan){
   return {kind:'application-maintenance-window-started',target:plan.target,baseline:plan.baseline,unit:plan.unit,attemptId,
    sshDisconnectSafe:true,publicationCompleted:false,monitorWithoutNewSshDuringNative:true};
  });
+}
+// Storage migration shares this exact admission fence; it never pauses or
+// recovers any window. A pending generation then blocks subsequent new starts.
+export function withStorageUpgradeWindowAdmission(work){
+ need(process.platform==='linux'&&process.getuid?.()===0&&typeof work==='function'&&exists(ROOT+'/controller.lock'),'storage_upgrade_admission');
+ ownedReleasePath(ROOT,{directory:true,privateMode:true});
+ return locked(ROOT+'/controller.lock',()=>{assertStorageUpgradeWindowQuiescence(attempts(),unit,jobs);return work();});
 }
 async function run(plan){
  const record=select(plan);need(!record.restored,'already_restored');

@@ -139,22 +139,27 @@ test('daily report cannot call cleanup; runtime cannot stop processes or delete 
   for (const name of ['policy', 'host', 'install']) assert.equal(toolOnlySourcePath('scripts/release-toolchain-storage-' + name + '.mjs'), true);
 });
 
-function actualPoll({entries = [], existing = false, completed = false, failed = false, busy = false, lockFailure = null, executeFailure = null} = {}) {
+function actualPoll({entries = [], existing = false, completed = false, failed = false, busy = false, lockFailure = null, executeFailure = null,
+  reconciliation = null, reconciliationErrorUnderLock = false} = {}) {
   const source = fs.readFileSync(new URL('./release-toolchain-storage-host.mjs', import.meta.url), 'utf8');
   const body = source.match(/export function pollStorage\(revision\) \{[\s\S]*?\n\}/)[0].replace('export ', '');
   const event = storageEvent(eventInput()), current = {event}, root = '/var/lib/faolla-storage-lifecycle';
-  const events = [], location = root + '/events/' + event.key;
+  const events = [], location = root + '/events/' + event.key; let locked = false, reconciliationReadsUnderLock = 0;
   const context = {STORAGE_ROOT: root, APP: '/www/wwwroot/merchant-space', MAINTENANCE: '/var/lib/faolla-maintenance/merchant-space',
-    currentStorageEvent: () => current, need: (v, r) => {if (!v) throw Error('storage_lifecycle_' + r);},
+    withStoragePollGeneration: (_revision, work) => work({reconciliation,lock:callback=>context.withStorageDeploymentLock(callback),verify:()=>context.storagePollReconciliation(),finalVerify:()=>{}}),
+    currentStorageEvent: () => current, storagePollReconciliation: () => {
+      if (locked) {reconciliationReadsUnderLock++; if (reconciliationErrorUnderLock) throw Error('fixed_old_evidence_changed');}
+      return reconciliation;
+    }, need: (v, r) => {if (!v) throw Error('storage_lifecycle_' + r);},
     same: assert.deepEqual, ownedReleasePath: () => {}, JSON,
     fs: {readdirSync: () => entries.map(name => ({name, isDirectory: () => true, isSymbolicLink: () => false})),
       existsSync: file => file.endsWith('/operation.lock') ? busy : file.endsWith('/failed.json') ? failed : file.endsWith('/completed.json') ? completed : existing},
     storageRead: () => JSON.stringify({kind: 'storage-lifecycle-event-completed', event}),
-    withStorageDeploymentLock: fn => {events.push('lock'); if (lockFailure) throw lockFailure; return fn(() => {});},
+    withStorageDeploymentLock: fn => {events.push('lock'); if (lockFailure) throw lockFailure; locked = true; try {return fn(() => {});} finally {locked = false;}},
     executeStorageEvent: (e, operations) => {events.push('execute'); if (executeFailure) throw executeFailure; return operations.status(e.key);},
   };
   const poll = vm.runInNewContext(body + '\npollStorage;', context);
-  return {run: () => poll(target), events, event, location};
+  return {run: () => poll(target), events, event, location, get reconciliationReadsUnderLock() {return reconciliationReadsUnderLock;}};
 }
 test('real poll entrypoint takes unchanged locks before a fresh event; no-op does not inventory processes', () => {
   const fresh = actualPoll(); assert.equal(fresh.run(), 'absent'); assert.deepEqual(fresh.events, ['lock', 'execute']);
@@ -167,6 +172,19 @@ test('real poll blocks ALL prior incomplete events even when publication key cha
     const f = actualPoll(fixture); assert.throws(f.run, /previous_attempt_requires_review/); assert.deepEqual(f.events, []);
   }
   const f = actualPoll({entries: ['invalid']}); assert.throws(f.run, /event_layout/);
+});
+test('real poll admits only the separately bound abandoned key, rechecks it under the flock and never replays it', () => {
+  const old = '1'.repeat(64), reconciliation = {eventKey: old, reconciliationSha256: '2'.repeat(64)};
+  const next = actualPoll({entries: [old], reconciliation});
+  assert.equal(next.run(), 'absent'); assert.deepEqual(next.events, ['lock', 'execute']); assert.equal(next.reconciliationReadsUnderLock, 1);
+  const changed = actualPoll({entries: [old], reconciliation, reconciliationErrorUnderLock: true});
+  assert.throws(changed.run, /fixed_old_evidence_changed/); assert.deepEqual(changed.events, ['lock']);
+  const other = actualPoll({entries: [old, '3'.repeat(64)], reconciliation});
+  assert.throws(other.run, /previous_attempt_requires_review/); assert.deepEqual(other.events, []);
+  const replay = actualPoll({entries: [storageEvent(eventInput()).key], reconciliation: {...reconciliation, eventKey: storageEvent(eventInput()).key}});
+  assert.throws(replay.run, /reconciled_event_no_replay/); assert.deepEqual(replay.events, []);
+  const completed = actualPoll({entries: [old], reconciliation, completed: true});
+  assert.equal(completed.run().status, 'already-completed'); assert.deepEqual(completed.events, ['lock']); assert.equal(completed.reconciliationReadsUnderLock, 1);
 });
 test('routine publication lock and exact acquisition races defer before destructive intent; unknown errors still fail', () => {
   const busy = actualPoll({busy: true}); assert.equal(busy.run().status, 'deferred-publication-busy'); assert.deepEqual(busy.events, []);

@@ -63,6 +63,14 @@ jobs:
             "$GITHUB_WORKSPACE/scripts/application-release-maintenance-window-kernel.mjs"
       - name: Install Disposable Runner Nginx
         run: bash .github/scripts/install-ci-packages.sh nginx
+      - name: Storage Generation Upgrade And Independent Recovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(/usr/bin/node --version)" = v20.20.1
+          sudo -n env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
+            FAOLLA_STORAGE_GENERATION_CI=1 /usr/bin/node \
+            "$GITHUB_WORKSPACE/scripts/release-toolchain-storage-generation-kernel.mjs"
       - name: Build Complete Tool Bundle From Exact Commit
         shell: bash
         run: |
