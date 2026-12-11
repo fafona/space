@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { openFaollaAndroidUpdate } from "./useFaollaAndroidAppUpdate";
+import { openFaollaAndroidUpdate, selectFaollaAndroidUpdate } from "./useFaollaAndroidAppUpdate";
 
 test("APK updates are available only in the direct download channel", () => {
   const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
@@ -29,4 +29,22 @@ test("APK updates are available only in the direct download channel", () => {
     if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
     else Reflect.deleteProperty(globalThis, "window");
   }
+});
+
+test("a required native upgrade takes precedence over available web code in both channels", () => {
+  const required = {
+    supported: true,
+    currentBuild: 52,
+    currentVersion: "1.0.1",
+    latestBuild: 53,
+    latestVersion: "1.0.2",
+    minimumNativeBuild: 53,
+    nativeBuildRequired: false,
+    webUpdateAvailable: true,
+  };
+  assert.deepEqual(selectFaollaAndroidUpdate({ ...required, channel: "play" }), { kind: "store", requiresNativeUpdate: true });
+  assert.deepEqual(selectFaollaAndroidUpdate({ ...required, channel: "direct" }), { kind: "android", requiresNativeUpdate: true });
+  assert.deepEqual(selectFaollaAndroidUpdate({ ...required, channel: "unavailable" }), { kind: "none", requiresNativeUpdate: true });
+  assert.deepEqual(selectFaollaAndroidUpdate({ ...required, channel: "play", currentBuild: 53 }), { kind: "web", requiresNativeUpdate: false });
+  assert.deepEqual(selectFaollaAndroidUpdate({ ...required, channel: "play", minimumNativeBuild: 0, nativeBuildRequired: true }), { kind: "store", requiresNativeUpdate: true });
 });
