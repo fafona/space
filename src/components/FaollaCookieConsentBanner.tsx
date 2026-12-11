@@ -33,7 +33,7 @@ export default function FaollaCookieConsentBanner() {
   }
   const button = "rounded-xl border border-slate-400 bg-white px-4 py-2.5 text-sm font-semibold text-slate-900 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600";
   return <>
-    {consent === null ? <section aria-label={copy.title} data-faolla-cookie-banner className="fixed inset-x-0 bottom-0 z-[2147482000] max-h-[60dvh] overflow-y-auto border-t border-slate-300 bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-slate-900 shadow-xl">
+    {consent === null ? <section aria-label={copy.title} data-faolla-cookie-banner className="border-b border-slate-300 bg-white p-4 text-slate-900">
       <div className="mx-auto flex max-w-6xl flex-col gap-3 lg:flex-row lg:items-center">
         <div className="min-w-0 flex-1"><h2 className="font-semibold">{copy.title}</h2><p className="mt-1 text-sm leading-6">{copy.description} <Link className="underline" href="/legal/cookies">{copy.details}</Link></p></div>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -42,7 +42,7 @@ export default function FaollaCookieConsentBanner() {
           <button type="button" className={button} onClick={() => decide(true, true)}>{copy.accept}</button>
         </div>
       </div>
-    </section> : consent ? <button type="button" onClick={manage} className="fixed bottom-[max(.75rem,env(safe-area-inset-bottom))] left-3 z-[2147482000] max-w-[50vw] rounded-full border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 shadow" aria-haspopup="dialog">{copy.manage}</button> : null}
+    </section> : consent ? <div className="flex justify-end border-b border-slate-200 bg-white px-4 py-2"><button type="button" onClick={manage} className="rounded-full border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600" aria-haspopup="dialog">{copy.manage}</button></div> : null}
     <dialog ref={dialog} aria-labelledby="faolla-cookie-settings-title" className="m-auto max-h-[85dvh] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-2xl bg-white p-5 text-slate-900 shadow-2xl backdrop:bg-slate-950/60" onClick={(event) => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
       <div className="flex items-start justify-between gap-4"><h2 id="faolla-cookie-settings-title" className="text-lg font-bold">{copy.title}</h2><button type="button" className={button} onClick={() => dialog.current?.close()}>{copy.close}</button></div>
       <div className="mt-4 space-y-3">

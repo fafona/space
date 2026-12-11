@@ -30,9 +30,12 @@ async function assets() {
       <button onClick={()=>track('website','home','view')}>Synthetic click</button>
       <button onClick={()=>track('website','late','view')}>Synthetic missing click</button>
     </nav>}
+    function BusinessControls(){const[name,setName]=React.useState('Employee two');const[editing,setEditing]=React.useState(false);return <section aria-label='Business controls' style={{minHeight:'100vh',display:'flex',flexDirection:'column',justifyContent:'space-between',padding:24}}>
+      <h1>Employee management</h1><div><output aria-label='Employee name'>{name}</output>{editing?<form onSubmit={event=>{event.preventDefault();setName(new FormData(event.currentTarget).get('name'));setEditing(false)}}><input aria-label='New employee name' name='name' defaultValue={name}/><button type='submit'>Save employee name</button></form>:<button onClick={()=>setEditing(true)}>Edit employee two</button>}</div>
+    </section>}
     window.fixture={writeFaollaCookieConsent,persistRecentPwaRoute,trackContactClick,readContactClickStats};
     createRoot(document.getElementById('root')).render(<I18nProvider initialLocale='en-GB'>
-      <Traffic siteId='99999999' pageId='home' viewport='mobile'><Controls/><Details/></Traffic><Banner/>
+      <Banner/><Traffic siteId='99999999' pageId='home' viewport='mobile'><Controls/><Details/><BusinessControls/></Traffic>
     </I18nProvider>);`, loader: "tsx", resolveDir: process.cwd() }, bundle: true, platform: "browser", format: "iife", write: false, logLevel: "silent", define: { "process.env": "{}" },
     plugins: [{ name: "link-only", setup(b) {
       b.onResolve({ filter: /^next\/link$/ }, () => ({ path: "link", namespace: "fixture" }));
@@ -76,6 +79,13 @@ test("Cookie choices work on mobile/desktop with no optional collection before c
       await page.goto("https://cookie-settings.invalid/legal/cookies");
       const banner = page.locator("[data-faolla-cookie-banner]");
       await banner.waitFor({ state: "visible" });
+      // The visitor has made no Cookie choice. Normal page controls, including
+      // a bottom-of-viewport edit action, must work without dismissing a banner.
+      await page.getByRole("button", { name: "Edit employee two", exact: true }).click({ timeout: 5000 });
+      await page.getByRole("textbox", { name: "New employee name", exact: true }).fill("Employee two updated");
+      await page.getByRole("button", { name: "Save employee name", exact: true }).click();
+      assert.equal(await page.getByRole("status", { name: "Employee name", exact: true }).textContent(), "Employee two updated");
+      assert.equal(await banner.count(), 1, "editing business data does not dismiss the undecided Cookie banner");
       await page.waitForTimeout(1200);
       assert.equal(contexts.length, 0); assert.equal(collections.length, 0); assert.equal(legacyEvents.length, 0);
       assert.equal(await page.evaluate(() => window.fixture.persistRecentPwaRoute("/me")), false);
@@ -83,6 +93,10 @@ test("Cookie choices work on mobile/desktop with no optional collection before c
       assert.deepEqual(await page.evaluate(() => window.fixture.readContactClickStats()), {});
       await banner.getByRole("button", { name: "Reject non-essential", exact: true }).click();
       await banner.waitFor({ state: "hidden" });
+      await page.getByRole("button", { name: "Edit employee two", exact: true }).click({ timeout: 5000 });
+      await page.getByRole("textbox", { name: "New employee name", exact: true }).fill("Employee two after Cookie choice");
+      await page.getByRole("button", { name: "Save employee name", exact: true }).click();
+      assert.equal(await page.getByRole("status", { name: "Employee name", exact: true }).textContent(), "Employee two after Cookie choice");
       for (const [label, heading] of [["Español", "Cookies y almacenamiento"], ["中文", "Cookie 与存储设置"], ["English", "Cookies and storage"]]) {
         await page.getByRole("button", { name: label, exact: true }).click();
         await page.getByRole("heading", { level: 1, name: heading, exact: true }).waitFor();

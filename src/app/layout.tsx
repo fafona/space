@@ -1585,8 +1585,8 @@ export default async function RootLayout({
           <PwaBootstrapLoader />
           <GlobalLanguageSwitcher />
           <MobileSwipeBack />
-          {children}
           <FaollaCookieConsentBanner />
+          {children}
           <GlobalToastViewport />
         </I18nProvider>
       </body>
