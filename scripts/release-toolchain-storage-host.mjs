@@ -14,6 +14,9 @@ import {readOnlineRetentionHistory} from './online-release-retention.mjs';
 import {retentionHash} from './online-release-retention-policy.mjs';
 import {withStorageDeploymentLock} from './release-toolchain-storage-lock.mjs';
 import {STORAGE_ROOT, storageDigest, storageEvent, storagePressure, planStorageCaches, executeStorageEvent} from './release-toolchain-storage-policy.mjs';
+import {STORAGE_GENERATION_ROOT} from './release-toolchain-storage-generation-policy.mjs';
+import {generationExists,resolveStorageGeneration,verifyStorageGenerationWitness,releaseStorageGenerationWitness} from './release-toolchain-storage-generation-reader.mjs';
+import {STORAGE_RECONCILIATION} from './release-toolchain-storage-reconciliation-policy.mjs';
 
 const APP = '/www/wwwroot/merchant-space', ONLINE = '/var/lib/faolla-online-release';
 const MAINTENANCE = '/var/lib/faolla-maintenance/merchant-space';
@@ -62,18 +65,48 @@ function replaceReport(filename, value) {
   try {fs.fsyncSync(fd);} finally {fs.closeSync(fd);}
 }
 
-export function inspectStorageSource({installed = true} = {}) {
+export function inspectStorageSource({installed = true, deferGenerationToPoll = false} = {}) {
   const directory = path.dirname(path.dirname(fileURLToPath(import.meta.url))), revision = path.basename(directory);
   need(process.platform === 'linux' && process.getuid?.() === 0 && process.execPath === '/usr/bin/node'
     && process.cwd() === directory && directory === '/var/lib/faolla-online-code/' + revision, 'invocation');
   const source = inspectPinnedExecutionSource({revision, directory});
   if (installed) {
+    if (generationExists(STORAGE_GENERATION_ROOT)) {
+      // pollStorage must resolve the full installation inside its deployment
+      // flock before any event can be admitted, even an already-completed one.
+      if (deferGenerationToPoll) return source;
+      const generation = resolveStorageGeneration();
+      try {need(generation.binding.revision === revision && generation.binding.inventorySha256 === source.inventorySha256, 'generation_binding');return source;}
+      finally {releaseStorageGenerationWitness(generation);}
+    }
     const receipt = JSON.parse(storageRead(STORAGE_ROOT + '/installed.json'));
     need(receipt.kind === 'storage-lifecycle-installed' && receipt.revision === revision
       && receipt.inventorySha256 === source.inventorySha256 && receipt.review?.revision === revision
       && receipt.review.productionEligible === true && receipt.applicationUnchanged === true, 'installation_binding');
   }
   return source;
+}
+
+function withStoragePollGeneration(revision,work) {
+  if (!generationExists(STORAGE_GENERATION_ROOT)) return work({reconciliation:null, lock:withStorageDeploymentLock, verify:()=>null,finalVerify:()=>{}});
+  let acquired = false;
+  try {return withStorageDeploymentLock(held => {
+    acquired = true;held();const generation = resolveStorageGeneration();
+    try {
+      need(generation.status === 'committed' && generation.binding.revision === revision, 'generation_binding');
+      const reconciliation = {eventKey:STORAGE_RECONCILIATION.eventKey,reconciliationSha256:generation.intent.reconciliationSha256};
+      return work({reconciliation,lock:callback=>callback(held),verify:()=>{
+        held();verifyStorageGenerationWitness(generation);return reconciliation;
+      },finalVerify:()=>{
+        held();const after=resolveStorageGeneration();
+        try{same(after.binding,generation.binding,'generation_changed');same(after.intentSha256,generation.intentSha256,'generation_changed');}
+        finally{releaseStorageGenerationWitness(after);}
+      }});
+    } finally {releaseStorageGenerationWitness(generation);}
+  });} catch (error) {
+    if (!acquired && error?.message === 'storage_lifecycle_publication_busy') return {status:'deferred-publication-busy',deletionsPerformed:false};
+    throw error;
+  }
 }
 
 export function currentStorageEvent() {
@@ -134,14 +167,21 @@ export function pollStorage(revision) {
     ownedReleasePath(MAINTENANCE + '/operation.lock', {directory: true, privateMode: true});
     return {status: 'deferred-publication-busy', deletionsPerformed: false};
   }
+  return withStoragePollGeneration(revision, ({reconciliation,lock,verify,finalVerify}) => {
   const current = currentStorageEvent(), location = STORAGE_ROOT + '/events/' + current.event.key;
   const assertNoIncomplete = () => {
+    // Re-read the complete generation, fixed old records and actual absent
+    // cache roots, including once under the original deployment flock.
+    const reconciled = verify();
+    same(reconciled, reconciliation, 'reconciliation_changed');
+    if (reconciled) need(current.event.key !== reconciled.eventKey, 'reconciled_event_no_replay');
     const entries = fs.readdirSync(STORAGE_ROOT + '/events', {withFileTypes: true});
     need(entries.length <= 4096, 'event_inventory_limit');
     for (const entry of entries) {
       need(entry.isDirectory() && !entry.isSymbolicLink() && /^[a-f0-9]{64}$/.test(entry.name), 'event_layout');
       const directory = STORAGE_ROOT + '/events/' + entry.name;
       ownedReleasePath(directory, {directory: true, privateMode: true});
+      if (reconciled && entry.name === reconciled.eventKey) continue;
       need(fs.existsSync(directory + '/completed.json') && !fs.existsSync(directory + '/failed.json'), 'previous_attempt_requires_review');
       const receipt = JSON.parse(storageRead(directory + '/completed.json'));
       need(receipt.kind === 'storage-lifecycle-event-completed' && receipt.event?.key === entry.name, 'completion_binding');
@@ -152,17 +192,22 @@ export function pollStorage(revision) {
   assertNoIncomplete();
   // Cheap no-op without a process/filesystem inventory when this certificate was
   // already handled. A changed retention head creates a distinct event as well.
-  if (fs.existsSync(location + '/completed.json')) {
+  if (!reconciliation && fs.existsSync(location + '/completed.json')) {
     const receipt = JSON.parse(storageRead(location + '/completed.json'));
     same(receipt.event, current.event, 'completion_binding');
     return {status: 'already-completed', key: current.event.key};
   }
   let acquired = false;
-  try {return withStorageDeploymentLock(held => {
+  try {return lock(held => {
     acquired = true;
     held();
     assertNoIncomplete();
     same(currentStorageEvent(), current, 'publication_changed');
+    if (fs.existsSync(location + '/completed.json')) {
+      const receipt = JSON.parse(storageRead(location + '/completed.json'));
+      same(receipt.event, current.event, 'completion_binding');
+      return {status: 'already-completed', key: current.event.key};
+    }
     return executeStorageEvent(current.event, {
       status: () => fs.existsSync(location) ? 'attempted' : 'absent',
       plan: () => plan(revision, current),
@@ -186,7 +231,7 @@ export function pollStorage(revision) {
         record: (n, r) => storageWrite(location + '/removed-' + n + '.json', r),
         finish: () => {}, failed: () => {},
       }),
-      verify: p => {held(); same(snapshot(revision, current), p.observation, 'protected_state_changed');},
+      verify: p => {held(); finalVerify(); same(snapshot(revision, current), p.observation, 'protected_state_changed');},
       complete: result => {held(); storageWrite(location + '/completed.json', {kind: 'storage-lifecycle-event-completed',
         event: current.event, at: new Date().toISOString(), result, afterAvailableBytes: availableBytes(),
         removedLogicalBytes: result.reduce((s, r) => s + r.removedBytes, 0), processControlPerformed: false,
@@ -201,6 +246,7 @@ export function pollStorage(revision) {
       return {status: 'deferred-publication-busy', deletionsPerformed: false};
     throw error;
   }
+  });
 }
 
 function availableBytes() {const s = fs.statfsSync('/www'); return s.bavail * s.bsize;}
@@ -265,7 +311,7 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
   try {
     const [action, ...extra] = process.argv.slice(2);
     need(!extra.length && ['inspect', 'poll', 'daily'].includes(action), 'action');
-    const source = inspectStorageSource({installed: action !== 'inspect'});
+    const source = inspectStorageSource({installed: action !== 'inspect', deferGenerationToPoll: action === 'poll'});
     const result = action === 'poll' ? pollStorage(source.revision) : action === 'daily' ? dailyStorage(source.revision) : inspectStorageCandidates(source.revision);
     console.log(json(action === 'daily' ? {kind: result.kind, availableBytes: result.availableBytes, alerts: result.pressure.alerts,
       report: STORAGE_ROOT + '/daily-latest.json'} : result));

@@ -13,6 +13,14 @@ export const WINDOW_RESTORE_SECONDS=TIMEOUT.windowRestore;
 export const WINDOW_PUBLISHER_WAIT_SECONDS=TIMEOUT.windowPublisherWait;
 export const windowNeed=(value,code)=>{if(!value)throw Error('application_window_'+code);};
 const need=windowNeed;
+export function assertStorageUpgradeWindowQuiescence(attempts,observe,readJobs){
+ need(Array.isArray(attempts)&&attempts.every(record=>record.restored),'unrestored_window_use_restore');
+ const names=[...new Set(attempts.flatMap(record=>[record.intent.unit,'faolla-application-publish-'+record.intent.target+'.service']))];
+ const before=names.map(observe),pending=readJobs();
+ need(!pending.some(row=>/^faolla-application-(?:maintenance-window|publish)-/u.test(row.unit)),'previous_window_still_running');
+ const after=names.map(observe);
+ need(before.every(value=>value.settled)&&isDeepStrictEqual(before,after),'previous_window_still_running');return true;
+}
 export function maintenanceWindowPlan(target,baseline){
  need(/^[a-f0-9]{40}$/u.test(target??'')&&/^[a-f0-9]{40}$/u.test(baseline??'')&&target!==baseline,'identity');
  const source='/var/lib/faolla-online-code/'+target,entry=source+'/scripts/application-release-maintenance-window.mjs';
