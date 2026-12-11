@@ -52,7 +52,7 @@ async function waitFor(check,milliseconds=30000){
 }
 function ownedDirectory(directory){const value=fs.lstatSync(directory);need(value.isDirectory()&&!value.isSymbolicLink()&&value.uid===0&&(value.mode&0o022)===0,'fixture_identity');return value;}
 function fixture(root,scenario){
- need(/^\/tmp\/faolla-release-toolchain-lab-maintenance-window-[A-Za-z0-9]+\/private$/u.test(root)&&SCENARIOS.includes(scenario),'fixture_identity');
+ need(/^\/tmp\/faolla-maintenance-window-private-[A-Za-z0-9]+$/u.test(root)&&SCENARIOS.includes(scenario),'fixture_identity');
  const parent=ownedDirectory(root),directory=root+'/'+scenario;ownedDirectory(directory);
  const record=JSON.parse(fs.readFileSync(root+'/fixture.state','utf8'));
  need(record.root===root&&record.dev===parent.dev&&record.ino===parent.ino&&/^[a-f0-9]{24}$/u.test(record.nonce),'fixture_identity');
@@ -248,7 +248,10 @@ export async function acceptMaintenanceWindowKernel(){
  guard();
  const directory=fs.mkdtempSync('/tmp/faolla-release-toolchain-lab-maintenance-window-');fs.chmodSync(directory,0o755);
  fs.mkdirSync(directory+'/reports',{mode:0o755});fs.chmodSync(directory+'/reports',0o755);
- const root=directory+'/private';fs.mkdirSync(root,{mode:0o700});const identity=ownedDirectory(root),nonce=randomBytes(12).toString('hex');
+ // The uploader recursively scans the public lab prefix before filtering JSON.
+ // Keep raw 0700 state outside that tree; only sanitized reports belong inside.
+ const root=fs.mkdtempSync('/tmp/faolla-maintenance-window-private-');fs.chmodSync(root,0o700);
+ const identity=ownedDirectory(root),nonce=randomBytes(12).toString('hex');
  fs.writeFileSync(root+'/fixture.state',JSON.stringify({root,nonce,dev:identity.dev,ino:identity.ino}),{flag:'wx',mode:0o600});
  const source=path.dirname(fileURLToPath(import.meta.url));
  for(const name of MODULES){const bytes=fs.readFileSync(source+'/'+name);fs.writeFileSync(root+'/'+name,bytes,{flag:'wx',mode:0o600});need(hash(fs.readFileSync(root+'/'+name))===hash(bytes),'source_changed');}
