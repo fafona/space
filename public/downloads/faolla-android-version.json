@@ -1,9 +1,11 @@
 {
   "platform": "android",
-  "version": "1.0",
-  "build": 51,
-  "nativeBuildRequired": true,
+  "version": "1.0.1",
+  "build": 52,
+  "nativeBuildRequired": false,
   "minimumNativeBuild": 51,
   "apkUrl": "/downloads/faolla-android.apk",
-  "releasedAt": "2026-05-06T19:05:00Z"
+  "releasedAt": "2026-12-11T12:57:52Z",
+  "sha256": "92a5c99cad0b0a563357c5311cee52328368cfcd589ab5440c7808740b238c0f",
+  "bytes": 5837514
 }
