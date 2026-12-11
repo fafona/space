@@ -206,6 +206,9 @@ jobs:
       - name: Direct Merchant Web Browser Journeys
         run: node --test --test-concurrency=1 scripts/direct-merchant-web-browser-acceptance.mjs scripts/merchant-service-center-browser-acceptance.mjs scripts/locale-switch-browser-acceptance.mjs
 
+      - name: Cookie Choices and Android Update Browser Journeys
+        run: node --test --test-concurrency=1 scripts/faolla-cookie-consent-browser-acceptance.mjs scripts/faolla-android-distribution-browser-acceptance.mjs
+
       - name: Unified User Login Browser Journeys
         run: node --test --test-concurrency=1 scripts/unified-user-login-browser-acceptance.mjs scripts/public-utility-controls-browser-acceptance.mjs
 
