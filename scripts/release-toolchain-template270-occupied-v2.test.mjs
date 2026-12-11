@@ -61,7 +61,13 @@ test('V2 remains a source-only sibling with exact read-only artifact access',()=
   assert.match(blocks[i],new RegExp(`^        id: ${id}$`,'mu'));
  assert.match(blocks[1],/steps\.template270_v2_pack\.outcome == 'success'/u);
  assert.match(blocks[2],/steps\.template270_v2_upload\.outputs\.artifact-id != ''[\s\S]*steps\.template270_v2_upload\.outputs\.artifact-digest != ''/u);
- assert.match(blocks[2],/artifact-ids: \$\{\{ steps\.template270_v2_upload\.outputs\.artifact-id \}\}/u);
+ for(const field of ['GITHUB_TOKEN: ${{ github.token }}','ARTIFACT_KIND: template270-occupied-v2-source',
+  'SAVED_ARTIFACT_ID: ${{ steps.template270_v2_upload.outputs.artifact-id }}',
+  'SAVED_ARTIFACT_DIGEST: ${{ steps.template270_v2_upload.outputs.artifact-digest }}','ARTIFACT_HEAD_SHA: ${{ github.sha }}',
+  'ARTIFACT_SOURCE_PATH: ${{ steps.template270_v2_pack.outputs.source_path }}',
+  'ARTIFACT_DOWNLOAD_DIRECTORY: ${{ steps.template270_v2_pack.outputs.download_directory }}',
+  'run: node scripts/release-toolchain-artifact-download.mjs'])assert.ok(blocks[2].includes(field),field);
+ assert.doesNotMatch(blocks[2],/uses:|artifact-ids:|merge-multiple:|continue-on-error/u);
  for(const output of ['artifact-id','artifact-digest'])
   assert.ok(blocks[3].includes(`steps.template270_v2_upload.outputs.${output}`),output);
  assert.match(blocks[4],/steps\.template270_v2_register\.outcome == 'success'/u);
@@ -69,10 +75,8 @@ test('V2 remains a source-only sibling with exact read-only artifact access',()=
   assert.match(blocks[i],/actions\/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02/u);
   for(const field of ['if-no-files-found: error','overwrite: false','retention-days: 7'])assert.ok(blocks[i].includes(field),field);
  }
- assert.match(blocks[2],/actions\/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093/u);
  assert.doesNotMatch(tail,/permissions:|secrets\.|environment:|\bdeploy\b|attestations:|workflow_dispatch|overwrite: true/u);
- assert.equal([...tail.matchAll(/github-token: \$\{\{ github.token \}\}/gu)].length,1);
- for(const field of ['github-token: ${{ github.token }}','repository: ${{ github.repository }}','run-id: ${{ github.run_id }}'])assert.ok(blocks[2].includes(field));
+ assert.equal([...tail.matchAll(/GITHUB_TOKEN: \$\{\{ github.token \}\}/gu)].length,2);
  assert.doesNotMatch(tail,/steps\.template270_(?:pack|upload)\./u,'V2 may never reuse V1 output');
  assert.match(runner,/makeTemplate270V2LocalSourceBundle/u);
 });

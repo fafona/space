@@ -28,9 +28,17 @@ test('only the existing protected-main push job produces and registers a source-
  assert.match(tail,/name: Read Back Template270 Standalone Source\n        if: >-\n          \$\{\{ success\(\) && steps\.template270_pack\.outcome == 'success' &&\n +steps\.template270_upload\.outputs\.artifact-id != '' && steps\.template270_upload\.outputs\.artifact-digest != '' \}\}/);
  assert.equal([...tail.matchAll(/^          overwrite: false$/gm)].length,2);
  assert.equal([...tail.matchAll(/^          if-no-files-found: error$/gm)].length,2);
- assert.match(tail,/Read Back Template270 Standalone Source[\s\S]+artifact-ids: \$\{\{ steps\.template270_upload\.outputs\.artifact-id \}\}[\s\S]+Register Template270 Standalone Source[\s\S]+artifact-digest/);
+ const readback=tail.split('      - name: Read Back Template270 Standalone Source\n')[1]
+  .split('      - name: Register Template270 Standalone Source\n')[0];
+ for(const field of ['GITHUB_TOKEN: ${{ github.token }}','ARTIFACT_KIND: template270-standalone-source',
+  'SAVED_ARTIFACT_ID: ${{ steps.template270_upload.outputs.artifact-id }}',
+  'SAVED_ARTIFACT_DIGEST: ${{ steps.template270_upload.outputs.artifact-digest }}','ARTIFACT_HEAD_SHA: ${{ github.sha }}',
+  'ARTIFACT_SOURCE_PATH: ${{ steps.template270_pack.outputs.source_path }}',
+  'ARTIFACT_DOWNLOAD_DIRECTORY: ${{ steps.template270_pack.outputs.download_directory }}',
+  'run: node scripts/release-toolchain-artifact-download.mjs'])assert.ok(readback.includes(field),field);
+ assert.doesNotMatch(readback,/uses:|artifact-ids:|merge-multiple:|continue-on-error|template270_v2_/);
  assert.doesNotMatch(tail,/permissions:|secrets\.|environment:|deploy|attestations:|workflow_dispatch|overwrite: true/);
- assert.equal([...tail.matchAll(/github-token: \$\{\{ github.token \}\}/g)].length,1);
+ assert.equal([...tail.matchAll(/GITHUB_TOKEN: \$\{\{ github.token \}\}/g)].length,2);
  assert.match(tail,/ARTIFACT_KIND: template270-standalone-source/);
  assert.match(tail,/run: node scripts\/release-toolchain-artifact-readback\.mjs/);
 });
