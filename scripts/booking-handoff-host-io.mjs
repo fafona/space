@@ -11,6 +11,7 @@ import {assertOnlineRetentionHeldLocks} from './online-release-retention-writer.
 import {assertOnlineToolOwnedPath,verifyOnlineReleaseTool,createOnlineReleaseToolPlan,runOnlineToolGit} from './prepare-online-release-tool.mjs';
 import {BOOKING_HANDOFF_CANDIDATE as CANDIDATE} from './booking-handoff-policy.mjs';
 import {reviewedBookingExecution} from './release-toolchain-authority.mjs';
+import {completeSystemdJobArguments} from './release-toolchain-systemd-job-arguments.mjs';
 
 export const BOOKING_HOST_RELEASE='/var/lib/faolla-online-release';
 export const BOOKING_HOST_CONTAINER='0a7358f7310a33feeb9bfad9142530ff3f44882234ecbc35763135f9c1bfd416';
@@ -20,7 +21,7 @@ export const bookingHostHash=value=>createHash('sha256').update(value).digest('h
 const identity=s=>Object.fromEntries(['dev','ino','uid','mode','nlink','size','mtimeMs','ctimeMs'].map(k=>[k,s[k]]));
 export const bookingHostEnvironment=()=>({PATH:'/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',HOME:'/root',PM2_HOME:'/root/.pm2',LANG:'C.UTF-8',LC_ALL:'C.UTF-8'});
 export function bookingHostRun(bin,args,options={}){
- const result=spawnSync(bin,args,{encoding:'utf8',env:bookingHostEnvironment(),timeout:10000,maxBuffer:32*1024**2,windowsHide:true,...options});
+ const result=spawnSync(bin,completeSystemdJobArguments(bin,args),{encoding:'utf8',env:bookingHostEnvironment(),timeout:10000,maxBuffer:32*1024**2,windowsHide:true,...options});
  bookingHostNeed(result.status===0&&!result.error&&!result.signal,'command_unconfirmed');return result.stdout;
 }
 export function bookingHostRead(file,{privateMode=true,binary=false}={}){

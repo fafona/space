@@ -33,7 +33,7 @@ function commandResult(program,args,timeout=10000){
 }
 function command(program,args,timeout=10000){const result=commandResult(program,args,timeout);need(result.status===0,'command');return result.stdout;}
 const systemctl=args=>command('/usr/bin/systemctl',args);
-const jobs=()=>systemctl(['list-jobs','--no-legend','--no-pager']);
+const jobs=()=>systemctl(['list-jobs','--no-legend','--no-pager','--full']);
 function properties(name,keys){
  const text=systemctl(['show','--all','--no-pager','--property='+keys.join(','),name]),result=Object.create(null);
  for(const line of text.split('\n').filter(Boolean)){

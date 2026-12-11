@@ -78,7 +78,7 @@
       ],
       "after": [
         "100644",
-        "f7f2906d90fa4eb0cc25b555de7794881e993d9f"
+        "f19d89e4f8cffb9c281efb4286d5b182639138d5"
       ]
     },
     {
@@ -228,7 +228,7 @@
       "before": null,
       "after": [
         "100644",
-        "5af918ae2ad38d0092c51d3cabbd2a93dc9a6116"
+        "5ef6d75d2d6fc935a19f10eff2b062c84428a33d"
       ]
     },
     {
@@ -246,7 +246,7 @@
       "before": null,
       "after": [
         "100644",
-        "332a73ccacc2024e52c95c0c305577329c2caa5a"
+        "27228a94dd487ce3b92d0d2b530346495d8dce1f"
       ]
     },
     {
@@ -363,7 +363,7 @@
       "before": null,
       "after": [
         "100644",
-        "38662dd65dc79d237127929a039fbe8fc2e56719"
+        "fdeebdd062aa47bba3537aa62f608087ee236a0d"
       ]
     },
     {
@@ -484,6 +484,18 @@
       ]
     },
     {
+      "file": "scripts/booking-handoff-host-io.mjs",
+      "role": "release-tool",
+      "before": [
+        "100644",
+        "586d078c98d013184ac5b8212fc72f598b1c46c0"
+      ],
+      "after": [
+        "100644",
+        "73ff7f1cd541a3bb82ad28fa4b1fd8b0fb788d29"
+      ]
+    },
+    {
       "file": "scripts/booking-handoff-pending.mjs",
       "role": "release-tool",
       "before": [
@@ -594,7 +606,7 @@
       ],
       "after": [
         "100644",
-        "1c7f1b10bee133cc937c239ed5f5e360dfd15eec"
+        "c26ade95b92b96fd24c98568fb11039244232b56"
       ]
     },
     {
@@ -931,6 +943,24 @@
       "after": [
         "100644",
         "cbb1dde97e7552e4eb7ad75b414e836475cd04c2"
+      ]
+    },
+    {
+      "file": "scripts/release-toolchain-systemd-job-arguments.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "c5b148aedf88582fe0b3ed84fa86458b057fc648"
+      ]
+    },
+    {
+      "file": "scripts/release-toolchain-systemd-job-arguments.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "c8bd254051b841dbbe21b0ec14f833dddfb0b95a"
       ]
     },
     {

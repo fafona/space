@@ -13,11 +13,12 @@ import {assertTemplate270PublisherJob,TEMPLATE270_PUBLISHER_PROPERTIES,TEMPLATE2
  TEMPLATE270_UNIT_DECLARATION_PROPERTIES,template270UnitInventory} from './application-release-template270-native-job.mjs';
 import {assertNoTemplate270Reference} from './application-release-template270-native-proc.mjs';
 import {TEMPLATE270_NATIVE as P} from './application-release-template270-native-policy.mjs';
+import {completeSystemdJobArguments} from './release-toolchain-systemd-job-arguments.mjs';
 
 const ROOT='/var/lib/faolla-online-code';
 const MODULES=['application-release-template270-native-job-kernel.mjs','application-release-template270-native-job.mjs',
  'application-release-template270-native-policy.mjs','ordinary-unpublished-template-closure-policy.mjs','application-release-template270-native-process.mjs',
- 'application-release-template270-native-proc.mjs'];
+ 'application-release-template270-native-proc.mjs','release-toolchain-systemd-job-arguments.mjs'];
 const MARKERS=['ready','go-positive','positive-observation.json','positive.json','go-negative','accepted.json','recovered','failed.json'];
 const COMMAND_FIELDS=['path','argv[]','ignore_errors','start_time','stop_time','pid','code','status'];
 const EMPTY_ARRAY_FIELDS=['EnvironmentFiles','ExecStartPre','ExecStartPost','ExecStop','ExecReload'];
@@ -94,7 +95,7 @@ function guard(){
  assert.equal(fs.readFileSync('/proc/1/comm','utf8').trim(),'systemd');
 }
 function command(program,args,timeout=10000,killSignal='SIGTERM'){
- const result=spawnSync(program,args,{encoding:'utf8',timeout,killSignal,maxBuffer:256*1024,env:{PATH:'/usr/bin:/bin',LANG:'C',LC_ALL:'C'}});
+ const result=spawnSync(program,completeSystemdJobArguments(program,args),{encoding:'utf8',timeout,killSignal,maxBuffer:256*1024,env:{PATH:'/usr/bin:/bin',LANG:'C',LC_ALL:'C'}});
  assert.equal(result.error,undefined,'fixture command did not complete');
  assert.equal(result.status,0,'fixture command failed: '+program+' '+args[0]);
  return result.stdout;
@@ -207,8 +208,10 @@ export async function runTemplate270PublisherJobChild(){
    callerCgroup:fs.readFileSync('/proc/'+caller.pid+'/cgroup','utf8'),parentCgroup:fs.readFileSync('/proc/'+parent.pid+'/cgroup','utf8')};
   writeMarker(source,'positive-observation.json',JSON.stringify(template270PublisherJobDiagnostic(observation)));
   // The positive case receives the COMPLETE real list, just like production.
+  assert.deepEqual(completeSystemdJobArguments('/usr/bin/systemctl',['list-jobs','--no-legend','--no-pager']),
+   ['list-jobs','--no-legend','--no-pager','--full']);
   assert.equal(assertTemplate270PublisherJob(observation).unit,unit);
-  writeMarker(source,'positive.json',JSON.stringify({fullJobTableAccepted:true,realAncestry:true,realCgroup:true}));
+  writeMarker(source,'positive.json',JSON.stringify({fullJobTableAccepted:true,explicitFullJobNames:true,realAncestry:true,realCgroup:true}));
   await waitFor(source,'go-negative');
   const blocked='faolla-template270-native-blocked-'+target+'.service',full=jobs();
   const waiting=full.trim().split('\n').map(line=>line.trim().split(/\s+/u)).find(row=>row[1]===blocked);
@@ -221,7 +224,7 @@ export async function runTemplate270PublisherJobChild(){
   assert.equal(show(unit),observation.unitText);
   assert.equal(fs.readFileSync('/proc/'+caller.pid+'/cgroup','utf8'),observation.callerCgroup);
   assert.equal(fs.readFileSync('/proc/'+parent.pid+'/cgroup','utf8'),observation.parentCgroup);
-  writeMarker(source,'accepted.json',JSON.stringify({fullJobTableAccepted:true,externalWaitingJobRejected:true,realAncestry:true,realCgroup:true}));
+  writeMarker(source,'accepted.json',JSON.stringify({fullJobTableAccepted:true,explicitFullJobNames:true,externalWaitingJobRejected:true,realAncestry:true,realCgroup:true}));
  }catch(error){failMarker(source,error);throw error;}
 }
 function privateDirectory(location){
@@ -295,7 +298,7 @@ export async function acceptTemplate270NativePublisherJob(){
    '--property=TimeoutStartSec=30','--property=TimeoutStopSec=5','--property=WorkingDirectory='+source,'/usr/bin/true']);
   writeMarker(source,'go-negative');await waitFor(source,'accepted.json');await waitFor(source,'recovered');
   const report=JSON.parse(fs.readFileSync(source+'/accepted.json','utf8'));
-  assert.deepEqual(report,{fullJobTableAccepted:true,externalWaitingJobRejected:true,realAncestry:true,realCgroup:true});complete=true;
+  assert.deepEqual(report,{fullJobTableAccepted:true,explicitFullJobNames:true,externalWaitingJobRejected:true,realAncestry:true,realCgroup:true});complete=true;
   preserveDiagnostic(source,evidence,null);
   return {kind:'template270-native-running-publisher-job-kernel-accepted',...report,unitInventory,publicationAuthority:false};
  }catch(error){

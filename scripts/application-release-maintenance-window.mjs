@@ -66,7 +66,7 @@ function properties(name,keys){
 }
 function unit(name){const keys=name.endsWith('.timer')?WINDOW_TIMER_PROPERTIES:WINDOW_UNIT_PROPERTIES;
  return maintenanceUnitState(command('/usr/bin/systemctl',['show','--all','--no-pager','--property='+keys.join(','),name],{allowMissing:true}),name);}
-const jobs=()=>maintenanceSystemdJobs(command('/usr/bin/systemctl',['list-jobs','--no-legend','--no-pager']));
+const jobs=()=>maintenanceSystemdJobs(command('/usr/bin/systemctl',['list-jobs','--no-legend','--no-pager','--full']));
 function invocation(action,target,baseline){
  const plan=maintenanceWindowPlan(target,baseline);
  need(process.platform==='linux'&&process.getuid?.()===0&&process.execPath==='/usr/bin/node'&&process.argv.length===5&&
