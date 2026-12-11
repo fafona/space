@@ -9,17 +9,21 @@ import {spawn,spawnSync} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
 import {performance} from 'node:perf_hooks';
 import {captureProcessFact} from './application-release-template270-native-process.mjs';
-import {assertTemplate270PublisherJob,TEMPLATE270_PUBLISHER_PROPERTIES} from './application-release-template270-native-job.mjs';
+import {assertTemplate270PublisherJob,TEMPLATE270_PUBLISHER_PROPERTIES,TEMPLATE270_UNIT_INVENTORY_ARGS,
+ TEMPLATE270_UNIT_DECLARATION_PROPERTIES,template270UnitInventory} from './application-release-template270-native-job.mjs';
+import {assertNoTemplate270Reference} from './application-release-template270-native-proc.mjs';
+import {TEMPLATE270_NATIVE as P} from './application-release-template270-native-policy.mjs';
 
 const ROOT='/var/lib/faolla-online-code';
 const MODULES=['application-release-template270-native-job-kernel.mjs','application-release-template270-native-job.mjs',
- 'application-release-template270-native-policy.mjs','ordinary-unpublished-template-closure-policy.mjs','application-release-template270-native-process.mjs'];
+ 'application-release-template270-native-policy.mjs','ordinary-unpublished-template-closure-policy.mjs','application-release-template270-native-process.mjs',
+ 'application-release-template270-native-proc.mjs'];
 const MARKERS=['ready','go-positive','positive-observation.json','positive.json','go-negative','accepted.json','recovered','failed.json'];
 const COMMAND_FIELDS=['path','argv[]','ignore_errors','start_time','stop_time','pid','code','status'];
 const EMPTY_ARRAY_FIELDS=['EnvironmentFiles','ExecStartPre','ExecStartPost','ExecStop','ExecReload'];
 const FAILURE_REASONS=['systemd_cgroup','queued_systemd_job','publisher_job_context','publisher_process','publisher_ancestry',
  'publisher_caller_command','publisher_parent_command','publisher_unit','publisher_unit_fields','publisher_unit_command','publisher_command_fields','publisher_cgroup',
- 'ci_idle_timeout','ci_idle_read_failed','ci_idle_observation']
+ 'ci_idle_timeout','ci_idle_read_failed','ci_idle_observation','ci_unit_inventory_shape','unit_inventory','candidate_reference_present']
  .map(reason=>'template270_native_'+reason);
 const enumeration=(value,allowed)=>allowed.includes(value)?value:'unexpected';
 function fields(text,separator,allowed){
@@ -98,6 +102,31 @@ function command(program,args,timeout=10000,killSignal='SIGTERM'){
 const systemctl=args=>command('/usr/bin/systemctl',args);
 const jobs=()=>systemctl(['list-jobs','--no-legend','--no-pager']);
 const show=unit=>systemctl(['show',unit,'--no-pager','--all','--property='+TEMPLATE270_PUBLISHER_PROPERTIES.join(',')]);
+const MULTILINE_DESCRIPTION='Faolla isolated publisher\ncontinuation(with-parentheses)\nthird description line';
+export function template270UnitInventoryDiagnostic({inventory,unit,declaration,listing}){
+ const legacy=listing.split('\n').filter(line=>line.trim()).map(line=>line.trim().split(/\s+/u)[0]);
+ return {kind:'template270-native-unit-inventory-diagnostic-v1',publicationAuthority:false,unitCount:inventory.units.length,
+  checks:{ownedIdObserved:inventory.units.includes(unit),showDescriptionUnprintable:declaration.split('\n').includes('Description=[unprintable]'),
+   multilineDescriptionObserved:MULTILINE_DESCRIPTION.split('\n').every(part=>listing.includes(part)),legacyOwnedIdObserved:legacy.includes(unit),
+   legacyContinuationRejected:legacy.length>1&&legacy.some(name=>!/^[A-Za-z0-9@_.:\\-]+$/u.test(name))},descriptionScanned:false,descriptionReferenceRejected:false};
+}
+function acceptUnitInventory(unit,evidence){
+ const inventory=template270UnitInventory(systemctl(TEMPLATE270_UNIT_INVENTORY_ARGS));
+ const declaration=systemctl(['show',unit,'--property='+TEMPLATE270_UNIT_DECLARATION_PROPERTIES.join(',')]);
+ const listing=systemctl(['list-units',unit,'--all','--plain','--no-legend','--no-pager','--type=service,timer,path,socket']);
+ const report=template270UnitInventoryDiagnostic({inventory,unit,declaration,listing});
+ try{
+  assertNoTemplate270Reference(declaration);assertNoTemplate270Reference(listing);report.descriptionScanned=true;
+  assert.ok(Object.values(report.checks).every(Boolean),'template270_native_ci_unit_inventory_shape');
+  for(const reference of [P.directory,P.target])assert.throws(()=>assertNoTemplate270Reference(listing.replace('third description line','third description line\n'+reference)),
+   {message:'template270_native_candidate_reference_present'});
+  report.descriptionReferenceRejected=true;
+  report.kind='template270-native-unit-inventory-accepted';return report;
+ }catch(error){report.failure=template270PublisherJobFailure(error);throw error;}
+ finally{
+  const file=evidence+'/reports/unit-inventory.json';fs.writeFileSync(file,JSON.stringify(report)+'\n',{flag:'wx',mode:0o644});fs.chmodSync(file,0o644);
+ }
+}
 export const TEMPLATE270_CI_IDLE_TIMEOUT_MS=300000;
 function idleQueueShape(text){
  const rows=text.trim().split('\n').filter(Boolean);
@@ -255,11 +284,12 @@ export async function acceptTemplate270NativePublisherJob(){
   fs.writeFileSync(source+'/scripts/application-release-publish.mjs',"import {runTemplate270PublisherJobParent} from './application-release-template270-native-job-kernel.mjs';\nawait runTemplate270PublisherJobParent();\n",{flag:'wx',mode:0o600});
   fs.writeFileSync(source+'/scripts/online-traffic-release.mjs',"import {runTemplate270PublisherJobChild} from './application-release-template270-native-job-kernel.mjs';\nawait runTemplate270PublisherJobChild();\n",{flag:'wx',mode:0o600});
   const entry=source+'/scripts/application-release-publish.mjs';launched=true;
-  command('/usr/bin/systemd-run',['--no-block','--collect','--unit='+unit,'--property=Type=oneshot','--property=Restart=no',
+  command('/usr/bin/systemd-run',['--no-block','--collect','--unit='+unit,'--description='+MULTILINE_DESCRIPTION,'--property=Type=oneshot','--property=Restart=no',
    '--property=TimeoutStartSec=60','--property=TimeoutStopSec=5','--property=KillMode=control-group','--property=WorkingDirectory='+source,
    '--property=Environment=GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted FAOLLA_TEMPLATE270_NATIVE_CI=1',
    '--property=ExecStopPost=/usr/bin/node '+entry+' recover '+target+' '+baseline,'/usr/bin/node',entry,'run',target,baseline]);
-  await waitFor(source,'ready');writeMarker(source,'go-positive');await waitFor(source,'positive.json');
+  await waitFor(source,'ready');const unitInventory=acceptUnitInventory(unit,evidence);
+  writeMarker(source,'go-positive');await waitFor(source,'positive.json');
   blockedLaunched=true;
   command('/usr/bin/systemd-run',['--no-block','--collect','--unit='+blocked,'--property=Type=oneshot','--property=After='+unit,
    '--property=TimeoutStartSec=30','--property=TimeoutStopSec=5','--property=WorkingDirectory='+source,'/usr/bin/true']);
@@ -267,7 +297,7 @@ export async function acceptTemplate270NativePublisherJob(){
   const report=JSON.parse(fs.readFileSync(source+'/accepted.json','utf8'));
   assert.deepEqual(report,{fullJobTableAccepted:true,externalWaitingJobRejected:true,realAncestry:true,realCgroup:true});complete=true;
   preserveDiagnostic(source,evidence,null);
-  return {kind:'template270-native-running-publisher-job-kernel-accepted',...report,publicationAuthority:false};
+  return {kind:'template270-native-running-publisher-job-kernel-accepted',...report,unitInventory,publicationAuthority:false};
  }catch(error){
   preserveDiagnostic(source,evidence,error);throw new Error('template270_native_kernel_fixture_rejected');
  }finally{

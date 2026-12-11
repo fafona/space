@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {template270PublisherJobDiagnostic,template270PublisherJobFailure,waitForTemplate270CiIdle,TEMPLATE270_CI_IDLE_TIMEOUT_MS} from './application-release-template270-native-job-kernel.mjs';
+import {template270PublisherJobDiagnostic,template270PublisherJobFailure,template270UnitInventoryDiagnostic,
+ waitForTemplate270CiIdle,TEMPLATE270_CI_IDLE_TIMEOUT_MS} from './application-release-template270-native-job-kernel.mjs';
 
 const target='a'.repeat(40),baseline='b'.repeat(40),source='/var/lib/faolla-online-code/'+target;
 const unit='faolla-application-publish-'+target+'.service',entry=source+'/scripts/application-release-publish.mjs';
@@ -35,6 +36,24 @@ test('kernel failure diagnostic preserves fixed native reason and discards asser
  const error=new assert.AssertionError({actual:{environment:'private'},expected:{environment:'other'}});
  const failure=template270PublisherJobFailure(error);
  assert.equal(failure.errorCode,'ERR_ASSERTION');assert.equal(failure.reason,'fixture_rejected');assert.equal(JSON.stringify(failure).includes('private'),false);
+ assert.equal(template270PublisherJobFailure(new assert.AssertionError({message:'template270_native_ci_unit_inventory_shape'})).reason,'template270_native_ci_unit_inventory_shape');
+});
+test('unit inventory diagnostic distinguishes show suppression from the complete multiline listing',()=>{
+ const listing=unit+' loaded activating start Faolla isolated publisher\n continuation(with-parentheses)\n third description line\n';
+ const input={inventory:{units:[unit]},unit,declaration:'Id='+unit+'\nDescription=[unprintable]\n',listing};
+ const report=template270UnitInventoryDiagnostic(input);
+ assert.equal(report.unitCount,1);assert.equal(report.publicationAuthority,false);assert.equal(report.descriptionScanned,false);assert.equal(report.descriptionReferenceRejected,false);
+ assert.deepEqual(report.checks,{ownedIdObserved:true,showDescriptionUnprintable:true,multilineDescriptionObserved:true,
+  legacyOwnedIdObserved:true,legacyContinuationRejected:true});
+ const missing=template270UnitInventoryDiagnostic({...input,listing:unit+' loaded activating start description\n'});
+ assert.equal(missing.checks.multilineDescriptionObserved,false);assert.equal(missing.checks.legacyContinuationRejected,false);
+ const raw=template270UnitInventoryDiagnostic({...input,declaration:'Description=Faolla isolated publisher\ncontinuation(with-parentheses)\nthird description line\n'});
+ assert.equal(raw.checks.showDescriptionUnprintable,false);
+ const secret='SENTINEL_private_inventory_value_24680',unknown=template270UnitInventoryDiagnostic({inventory:{units:[secret]},unit,
+  declaration:'Description='+secret+'\nEnvironment='+secret+'\n',listing:secret+' loaded active running '+secret+'\n'});
+ assert.equal(unknown.checks.ownedIdObserved,false);assert.equal(unknown.checks.legacyOwnedIdObserved,false);
+ assert.equal(JSON.stringify({report,missing,raw,unknown}).includes(secret),false);
+ for(const value of [source,target,baseline,unit])assert.equal(JSON.stringify(report).includes(value),false);
 });
 const bootJobs='166 dev-disk-cloud-azure_resource\\x2dpart1.device start running\n165 systemd-fsck@dev-disk-cloud-azure_resource\\x2dpart1.service start waiting\n';
 test('CI readiness waits beyond the former 15s window for the complete real table to clear',async()=>{
