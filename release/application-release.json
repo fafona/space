@@ -54,7 +54,7 @@
       ],
       "after": [
         "100644",
-        "ff5b9ddd5b485da433380742852b4be7ee6af0af"
+        "c3d9ac32c66d06de48d501e7617d9bb68085c0c5"
       ]
     },
     {
@@ -78,7 +78,7 @@
       ],
       "after": [
         "100644",
-        "0d09ad5590983b2f3caf1e2facac2f1fb1559237"
+        "f7f2906d90fa4eb0cc25b555de7794881e993d9f"
       ]
     },
     {
@@ -820,6 +820,24 @@
       ]
     },
     {
+      "file": "scripts/release-toolchain-artifact-download.mjs",
+      "role": "release-tool",
+      "before": null,
+      "after": [
+        "100644",
+        "da74c0b5fbec70660470f12ecf6d881ba19ff0e6"
+      ]
+    },
+    {
+      "file": "scripts/release-toolchain-artifact-download.test.mjs",
+      "role": "verification",
+      "before": null,
+      "after": [
+        "100644",
+        "622a1db361fc881b0c8a9a5292eb95cf95a4dbc1"
+      ]
+    },
+    {
       "file": "scripts/release-toolchain-artifact-readback.mjs",
       "role": "release-tool",
       "before": null,
@@ -966,7 +984,7 @@
       "before": null,
       "after": [
         "100644",
-        "f73bca855524996d9aeb5eb48bb9bf7dc19ba781"
+        "f6985998e182b452928a69af6b173dc038c2f0ea"
       ]
     },
     {
@@ -975,7 +993,7 @@
       "before": null,
       "after": [
         "100644",
-        "d933e0cc9613c8d96963b02b4337a712da6597cd"
+        "5d89a0dc24377b64f1bd542c7e20ec5dc18c8559"
       ]
     },
     {
