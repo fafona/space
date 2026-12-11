@@ -163,7 +163,8 @@ export function selectFaollaAndroidUpdate(input: {
   const { supported, channel, currentBuild, currentVersion, latestBuild, latestVersion, minimumNativeBuild,
     nativeBuildRequired, webUpdateAvailable } = input;
   if (!supported) return { kind: "none", requiresNativeUpdate: false };
-  const requiresNativeUpdate = (minimumNativeBuild > 0 && currentBuild > 0 && currentBuild < minimumNativeBuild) ||
+  if (minimumNativeBuild > 0 && currentBuild <= 0) return { kind: "none", requiresNativeUpdate: true };
+  const requiresNativeUpdate = (minimumNativeBuild > 0 && currentBuild < minimumNativeBuild) ||
     (nativeBuildRequired && (currentBuild > 0 && latestBuild > 0 ? latestBuild > currentBuild : latestVersion !== currentVersion));
   if (requiresNativeUpdate) {
     const kind = channel === "direct" ? "android" : channel === "play" ? "store" : "none";
@@ -351,7 +352,7 @@ export function useFaollaAndroidAppUpdate(options?: FaollaAndroidAppUpdateOption
           }
         }
       } catch {
-        platform = "web";
+        // Keep the detected platform. An unknown build cannot satisfy a known minimum.
       }
 
       try {
@@ -445,7 +446,9 @@ export function useFaollaAndroidAppUpdate(options?: FaollaAndroidAppUpdateOption
             latestBuild,
             latestWebBuildId,
             apkUrl,
-            error: requiresNativeUpdate && !updateAvailable ? "请通过原安装渠道更新 Faolla。" : "",
+            error: requiresNativeUpdate && !updateAvailable
+              ? currentBuild <= 0 ? "暂时无法确认当前 App 版本。" : "请通过原安装渠道更新 Faolla。"
+              : "",
             downloadStatus: retainDownload ? current.downloadStatus : "idle",
             downloadProgress: retainDownload ? current.downloadProgress : 0,
             downloadMessage: retainDownload ? current.downloadMessage : "",

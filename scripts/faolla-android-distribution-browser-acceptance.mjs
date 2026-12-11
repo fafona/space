@@ -22,7 +22,7 @@ const bundle = await build({
   plugins: [{ name: "synthetic-native-device", setup(builder) {
     builder.onResolve({ filter: /^@capacitor\/(app|core)$/ }, ({ path }) => ({ path, namespace: "synthetic" }));
     builder.onLoad({ filter: /.*/, namespace: "synthetic" }, ({ path }) => ({ contents: path.endsWith("/app")
-      ? 'export const App = { getInfo: async () => ({ build: "52", version: "1.0.1" }) };'
+      ? 'export const App = { getInfo: async () => ({ build: window.fixtureBuild, version: "1.0.1" }) };'
       : 'export const Capacitor = { isNativePlatform: () => true, getPlatform: () => "android" };' }));
   } }],
 });
@@ -30,20 +30,21 @@ const bundle = await build({
 test("the update page routes required native upgrades correctly before applying newer web code", async () => {
   const browser = await chromium.launch({ headless: true });
   try {
-    for (const [channel, minimumNativeBuild] of [["play", 53], ["direct", 53], ["play", 52]]) {
+    for (const [channel, minimumNativeBuild, build] of [["play", 53, "52"], ["direct", 53, "52"], ["play", 52, "52"], ["play", 53, ""]]) {
       const context = await browser.newContext({ serviceWorkers: "block", isMobile: true, hasTouch: true });
       try {
         const page = await context.newPage();
-        await context.addInitScript(({ channel, origin }) => {
+        await context.addInitScript(({ channel, origin, build }) => {
           if (location.origin !== origin) return;
           if (!localStorage.getItem("faolla:native-web-build:v1")) localStorage.setItem("faolla:native-web-build:v1", "previous-web-build");
           window.downloads = [];
+          window.fixtureBuild = build;
           window.FaollaNativeUpdates = {
             getDistribution: () => channel,
             downloadUpdate: (url) => window.downloads.push(url),
             installDownloadedUpdate: () => window.downloads.push("installer"),
           };
-        }, { channel, origin });
+        }, { channel, origin, build });
         await context.route("**/*", (route) => {
           const url = new URL(route.request().url());
           if (url.hostname === "play.google.com") return route.fulfill({ contentType: "text/plain", body: "Synthetic Play listing" });
@@ -57,6 +58,11 @@ test("the update page routes required native upgrades correctly before applying 
           return route.fulfill({ contentType: "text/html", body: '<!doctype html><meta charset="utf-8"><div id="root"></div><script src="/fixture.js"></script>' });
         });
         await page.goto(origin);
+        if (!build) {
+          await page.getByText("暂时无法确认当前 App 版本。").waitFor();
+          assert.equal(await page.evaluate(() => localStorage.getItem("faolla:native-web-build:v1")), "previous-web-build");
+          continue;
+        }
         if (minimumNativeBuild === 52) {
           await page.waitForURL(url => url.searchParams.has("__faollaWebBuild"));
           assert.equal(await page.evaluate(() => localStorage.getItem("faolla:native-web-build:v1")), "next-web-build");
