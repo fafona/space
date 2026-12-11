@@ -7,7 +7,7 @@ import {createHash,randomBytes} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
 import {WINDOW_TIMERS,WINDOW_UNIT_PROPERTIES,WINDOW_TIMER_PROPERTIES,maintenanceWindowPlan,maintenanceUnitState,maintenanceSystemdJobs,
- executeMaintenanceWindow,restoreMaintenanceWindow} from './application-release-maintenance-window-policy.mjs';
+ executeMaintenanceWindow,pauseMaintenanceTimers,restoreMaintenanceWindow} from './application-release-maintenance-window-policy.mjs';
 
 const PREFIX='application_window_ci_',hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const ENV={PATH:'/usr/bin:/bin',LANG:'C',LC_ALL:'C',GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',FAOLLA_MAINTENANCE_WINDOW_CI:'1'};
@@ -15,7 +15,7 @@ const MODULES=['application-release-maintenance-window-kernel.mjs','application-
 const SCENARIOS=['normal','killed','partial'],ROLES=['daily','post','barrier','publisher','publisher-recovery','run','restore'];
 const MARKERS=['storage-start','storage-release','storage-done','paused','native','preflight','publisher-start','publisher-release',
  'barrier-start','barrier-release','barrier-done','publisher-queued','publisher-main-done','publisher-recovery-start','publisher-recovery-release',
- 'publisher-recovery-done','restore-wait','restored','completion','partial-paused','partial-refused','failed'];
+ 'publisher-recovery-done','restore-wait','restored','completion','partial-paused','partial-refused','pause-daily','pause-post','failed'];
 const REASONS=['guard','command','unit_shape','timeout','child_failed','fixture_identity','marker','idle','timer_state','storage_state',
  'publisher_state','outer_state','job_table','drift_missing','restore_early','source_changed','cleanup_identity','scenario','partial_pause'];
 const need=(value,code)=>{if(!value)throw Error(PREFIX+code);};
@@ -63,7 +63,10 @@ function fixture(root,scenario){
 }
 function marker(f,name,value={}){
  need(MARKERS.includes(name),'marker');const file=f.directory+'/'+name+'.state';
- fs.writeFileSync(file,JSON.stringify(value)+'\n',{flag:'wx',mode:0o600});
+ const fd=fs.openSync(file,fs.constants.O_WRONLY|fs.constants.O_CREAT|fs.constants.O_EXCL|fs.constants.O_NOFOLLOW,0o600);
+ try{fs.writeFileSync(fd,JSON.stringify(value)+'\n');fs.fsyncSync(fd);}finally{fs.closeSync(fd);}
+ const directory=fs.openSync(f.directory,fs.constants.O_RDONLY|fs.constants.O_DIRECTORY|fs.constants.O_NOFOLLOW);
+ try{fs.fsyncSync(directory);}finally{fs.closeSync(directory);}
 }
 const has=(f,name)=>fs.existsSync(f.directory+'/'+name+'.state');
 function signalMarker(f,name){if(!has(f,name))marker(f,name);}
@@ -78,24 +81,25 @@ const birth=pid=>processWitness(pid).birth;
 function timerStates(f,active){for(const name of f.timers){const value=state(name);
  need(value.LoadState==='loaded'&&(active?value.ActiveState==='active'&&['waiting','running'].includes(value.SubState):value.settled&&value.ActiveState==='inactive'),'timer_state');}}
 async function publisherSettled(f){return waitFor(()=>!maintenanceSystemdJobs(jobs()).some(job=>job.unit===f.units.publisher)&&state(f.units.publisher).settled,45000);}
+const pauseName=name=>WINDOW_TIMERS.indexOf(name)===0?'pause-daily':'pause-post';
 async function restore(f){
- if(has(f,'restored')){timerStates(f,true);return;}
+ if(has(f,'restored')){fixtureBinding(f);timerStates(f,true);return;}
  signalMarker(f,'restore-wait');
- await restoreMaintenanceWindow({validate:()=>fixture(f.root,f.scenario),waitPublisher:()=>publisherSettled(f),
-  wasActive:name=>WINDOW_TIMERS.includes(name),startTimer:name=>systemctl(['start',f.timers[WINDOW_TIMERS.indexOf(name)]]),
+ await restoreMaintenanceWindow({validate:()=>{fixture(f.root,f.scenario);fixtureBinding(f);},waitPublisher:()=>publisherSettled(f),
+  wasActive:name=>WINDOW_TIMERS.includes(name)&&has(f,pauseName(name)),beforeTimerStart:()=>fixtureBinding(f),
+  startTimer:name=>systemctl(['start',f.timers[WINDOW_TIMERS.indexOf(name)]]),
   verify:()=>timerStates(f,true),complete:()=>marker(f,'restored',{publisherSettled:state(f.units.publisher).settled})});
 }
 async function run(f){
  return executeMaintenanceWindow({
   validate:async()=>{await waitFor(()=>{const value=state(f.units.outer);return value.ActiveState==='active'&&value.SubState==='running'&&value.mainPid===process.pid&&value.controlPid===0;});},
-  pause:()=>{
-   for(const [index,name]of f.timers.entries()){
-    systemctl(['stop',name]);
-    if(f.scenario==='partial'&&index===0){need(state(name).settled&&state(f.timers[1]).ActiveState==='active','timer_state');
+  pause:()=>pauseMaintenanceTimers({validateOriginal:()=>timerStates(f,true),wasActive:()=>true,
+   beforeTimerStop:name=>{fixtureBinding(f);need(state(f.timers[WINDOW_TIMERS.indexOf(name)]).ActiveState==='active','timer_state');},
+   recordPause:name=>marker(f,pauseName(name)),stopTimer:name=>{
+    need(has(f,pauseName(name)),'scenario');const index=WINDOW_TIMERS.indexOf(name);systemctl(['stop',f.timers[index]]);
+    if(f.scenario==='partial'&&index===0){need(state(f.timers[index]).settled&&state(f.timers[1]).ActiveState==='active','timer_state');
      marker(f,'partial-paused',{firstStopped:true,secondStillActive:true});throw Error(PREFIX+'partial_pause');}
-   }
-   timerStates(f,false);marker(f,'paused');
-  },
+   },verify:()=>{timerStates(f,false);marker(f,'paused');}}),
   drain:()=>waitFor(()=>[f.units.daily,f.units.post].every(name=>state(name).settled)&&jobs().trim()===''),
   nativeAction:()=> 'close',
   native:action=>{need(action==='close'&&jobs().trim()==='','job_table');timerStates(f,false);marker(f,'native',{completeJobTableEmpty:true});},
@@ -159,6 +163,23 @@ function ownedUnit(f,name,files){
  const value=properties(name,['Id','LoadState','FragmentPath']);need(value.LoadState==='loaded'&&value.FragmentPath===file,'cleanup_identity');
  if(name.endsWith('.service'))need(properties(name,['Id','WorkingDirectory']).WorkingDirectory===f.directory,'cleanup_identity');
 }
+function fixtureBinding(f){
+ const records=JSON.parse(fs.readFileSync(f.directory+'/unit-identities.state','utf8')),expected=definitions(f),files=new Map();
+ need(Object.keys(records).length===Object.keys(expected).length&&Object.keys(expected).every(name=>Object.hasOwn(records,name)),'fixture_identity');
+ for(const [name,bytes]of Object.entries(expected)){
+  need(records[name].sha256===hash(bytes),'fixture_identity');files.set('/run/systemd/system/'+name,records[name]);
+ }
+ for(const name of Object.keys(expected)){
+  ownedUnit(f,name,files);
+  if(name.endsWith('.timer'))need(properties(name,['Id','Unit']).Unit===name.replace(/\.timer$/u,'.service'),'fixture_identity');
+  else{
+   const role=Object.entries(f.units).find(([,unit])=>unit===name)?.[0],value=properties(name,['Id','Type','ExecStart']);
+   const command='/usr/bin/node '+f.script+' child '+(role==='outer'?'run':role)+' '+f.root+' '+f.scenario;
+   need(value.Type===(role==='outer'?'simple':'oneshot')&&value.ExecStart.startsWith('{ path=/usr/bin/node ; argv[]='+command+' ; ignore_errors=no ; ')&&
+    value.ExecStart.endsWith(' }')&&!/[{}\r\n]/u.test(value.ExecStart.slice(2,-2)),'fixture_identity');
+  }
+ }
+}
 function stopOwned(f,name,files){ownedUnit(f,name,files);systemctl(['stop',name]);}
 function declaration(name){return systemctl(['show',name,'--property=Id,ExecStart,ActiveState,SubState']);}
 async function scenario(root,name,files,report){
@@ -170,6 +191,7 @@ async function scenario(root,name,files,report){
   const missing=state(unit);need(missing.LoadState==='not-found'&&missing.settled,'fixture_identity');
   const file='/run/systemd/system/'+unit;fs.writeFileSync(file,bytes,{flag:'wx',mode:0o644});files.set(file,readIdentity(file));
  }
+ fs.writeFileSync(f.directory+'/unit-identities.state',JSON.stringify(Object.fromEntries(Object.keys(definitionsByName).map(unit=>[unit,files.get('/run/systemd/system/'+unit)]))),{flag:'wx',mode:0o600});
  report.actualMissingUnitShapeAccepted=true;
  systemctl(['daemon-reload']);
  const before=declaration(f.units.post);systemctl(['start',...f.timers]);await awaitMarker(f,'storage-start');
