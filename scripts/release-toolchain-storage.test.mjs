@@ -146,6 +146,7 @@ function actualPoll({entries = [], existing = false, completed = false, failed =
   const event = storageEvent(eventInput()), current = {event}, root = '/var/lib/faolla-storage-lifecycle';
   const events = [], location = root + '/events/' + event.key; let locked = false, reconciliationReadsUnderLock = 0;
   const context = {STORAGE_ROOT: root, APP: '/www/wwwroot/merchant-space', MAINTENANCE: '/var/lib/faolla-maintenance/merchant-space',
+    withStorageHistoryObservation: callback => callback(Object.freeze({})),
     withStoragePollGeneration: (_revision, work) => work({reconciliation,lock:callback=>context.withStorageDeploymentLock(callback),verify:()=>context.storagePollReconciliation(),finalVerify:()=>{}}),
     currentStorageEvent: () => current, storagePollReconciliation: () => {
       if (locked) {reconciliationReadsUnderLock++; if (reconciliationErrorUnderLock) throw Error('fixed_old_evidence_changed');}

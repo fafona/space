@@ -11,6 +11,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {collectRemoteReleaseReview,assertReviewFresh,inspectPinnedExecutionSource,ownedReleasePath} from './release-toolchain-source.mjs';
 import {applicationReleaseHash,APPLICATION_RELEASE_MANIFEST} from './application-release-policy.mjs';
 import {STORAGE_ROOT,STORAGE_UNITS,storageUnitFiles} from './release-toolchain-storage-policy.mjs';
+import {STORAGE_GENERATION_TIMEOUT_SECONDS as STORAGE_TIMEOUT} from './release-toolchain-storage-timeouts.mjs';
 import {TEMPLATE270_NATIVE} from './application-release-template270-native-policy.mjs';
 import {WINDOW_TIMERS,WINDOW_SERVICES,WINDOW_UNIT_PROPERTIES,WINDOW_TIMER_PROPERTIES,WINDOW_STORAGE_SERVICE_PROPERTIES,WINDOW_PUBLISHER_WAIT_SECONDS,windowNeed as need,
  maintenanceWindowPlan,maintenanceUnitState,maintenanceSystemdJobs,maintenanceNativeAction,assertMaintenanceStorageDefinition,assertMaintenanceCompletion,
@@ -228,7 +229,7 @@ async function run(plan){
    seal(record.directory,'paused.json',{kind:'application-maintenance-window-paused',timers:WINDOW_TIMERS,at:new Date().toISOString()});},
   drain:()=>waitFor(()=>{verifyTimerStates(record,false);const states=WINDOW_SERVICES.map(unit);
    return states.every(state=>state.LoadState==='loaded'&&state.settled)&&jobs().length===0?states:null;
-  },900000,'storage_not_drained'),
+  },STORAGE_TIMEOUT.drain*1000,'storage_not_drained'),
   nativeAction:()=>maintenanceNativeAction({terminal:exists(TEMPLATE270_NATIVE.terminal),prepared:exists(TEMPLATE270_NATIVE.terminal+'.preparing')}),
   native:action=>originalCommand(plan,record,'native-'+action,'application-release-template270-native.mjs',[action]),
   preflight:()=>originalCommand(plan,record,'history-preflight','application-release-history-preflight.mjs',[plan.target,plan.baseline]),

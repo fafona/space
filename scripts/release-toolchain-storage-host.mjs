@@ -17,6 +17,7 @@ import {STORAGE_ROOT, storageDigest, storageEvent, storagePressure, planStorageC
 import {STORAGE_GENERATION_ROOT} from './release-toolchain-storage-generation-policy.mjs';
 import {generationExists,resolveStorageGeneration,verifyStorageGenerationWitness,releaseStorageGenerationWitness} from './release-toolchain-storage-generation-reader.mjs';
 import {STORAGE_RECONCILIATION} from './release-toolchain-storage-reconciliation-policy.mjs';
+import {withStorageHistoryObservation,readStorageHistoryObservation,finishStorageHistoryObservation,measureStoragePhase} from './release-toolchain-storage-observation.mjs';
 
 const APP = '/www/wwwroot/merchant-space', ONLINE = '/var/lib/faolla-online-release';
 const MAINTENANCE = '/var/lib/faolla-maintenance/merchant-space';
@@ -119,16 +120,17 @@ export function currentStorageEvent() {
   return {event, active, pins: {activeSha256: storageDigest(activeBytes), completedSha256: storageDigest(completedBytes),
     headSha256: storageDigest(headBytes)}};
 }
-function assertEventCertificate(current) {
-  const history = readOnlineRetentionHistory();
+function assertEventCertificate(current, historyScope) {
+  const history = measureStoragePhase('event-certificate', () => historyScope === undefined
+    ? readOnlineRetentionHistory() : readStorageHistoryObservation(historyScope));
   need(history.headSha256 === current.event.retentionHead
     && history.entries.filter(e => retentionHash(e) === current.event.certificateSha256).length === 1, 'publication_certificate');
   return history;
 }
-function snapshot(revision, current) {
+function snapshot(revision, current, historyScope) {
   same(currentStorageEvent(), current, 'publication_changed');
-  assertEventCertificate(current);
-  const observation = observeReleaseResourcesReadOnly(revision);
+  assertEventCertificate(current, historyScope);
+  const observation = measureStoragePhase('resource-snapshot', () => observeReleaseResourcesReadOnly(revision, historyScope));
   need(observation.activeSha256 === current.pins.activeSha256 && observation.retentionHead === current.event.retentionHead, 'observation_binding');
   same(currentStorageEvent(), current, 'publication_changed');
   return observation;
@@ -140,16 +142,18 @@ function referenceGuard(directory, observation) {
   assertNoRetiredArtifactReferences(directory, {main, backup, consumers: [...new Set(observation.pm2
     .filter(p => p.status === 'online').map(p => p.cwd))]});
 }
-function plan(revision, current) {
-  const observation = snapshot(revision, current), caches = [], excluded = [];
+function plan(revision, current, historyScope) {
+  const observation = snapshot(revision, current, historyScope), caches = [], excluded = [];
   for (const row of planStorageCaches(observation)) {
     if (!fs.existsSync(row.cachePath)) {excluded.push({directory: row.releaseDirectory, reason: 'no-webpack-cache'}); continue;}
-    referenceGuard(row.releaseDirectory, observation);
-    const cache = captureWebpackCache(row.cachePath);
-    if (cache.totalBytes) caches.push(cache);
+    const cache = measureStoragePhase('cache-capture', () => captureWebpackCache(row.cachePath));
+    if (cache.totalBytes) {
+      measureStoragePhase('cache-reference-guard', () => referenceGuard(row.releaseDirectory, observation));
+      caches.push(cache);
+    }
     else excluded.push({directory: row.releaseDirectory, reason: 'empty-webpack-cache'});
   }
-  same(snapshot(revision, current), observation, 'observation_changed');
+  same(snapshot(revision, current, historyScope), observation, 'observation_changed');
   return {version: 1, toolRevision: revision, event: current.event, observation, caches, excluded};
 }
 export function inspectStorageCandidates(revision) {
@@ -208,14 +212,16 @@ export function pollStorage(revision) {
       same(receipt.event, current.event, 'completion_binding');
       return {status: 'already-completed', key: current.event.key};
     }
-    return executeStorageEvent(current.event, {
+    // The genuine deployment flock is already held. The opaque scope cannot be
+    // supplied by the CLI, retained across callbacks, or used after completion.
+    return withStorageHistoryObservation(historyScope => executeStorageEvent(current.event, {
       status: () => fs.existsSync(location) ? 'attempted' : 'absent',
-      plan: () => plan(revision, current),
-      preflight: p => {
+      plan: () => measureStoragePhase('plan', () => plan(revision, current, historyScope)),
+      preflight: p => measureStoragePhase('preflight', () => {
         held();
-        same(snapshot(revision, current), p.observation, 'observation_changed');
-        for (const c of p.caches) referenceGuard(c.releaseDirectory, p.observation);
-      },
+        same(snapshot(revision, current, historyScope), p.observation, 'observation_changed');
+        for (const c of p.caches) measureStoragePhase('cache-reference-guard', () => referenceGuard(c.releaseDirectory, p.observation));
+      }),
       prepare: p => {
         held();
         need(!fs.existsSync(location), 'event_already_exists');
@@ -225,20 +231,30 @@ export function pollStorage(revision) {
           beforeAvailableBytes: availableBytes(), automaticRetryAllowed: false});
       },
       apply: p => executeCacheCleanup(p, {
-        observe: () => {held(); return snapshot(revision, current);}, capture: captureWebpackCache,
-        apply: c => {held(); referenceGuard(c.releaseDirectory, p.observation); return applyWebpackCacheCleanup(c);},
+        observe: () => {held(); return snapshot(revision, current, historyScope);},
+        capture: cachePath => measureStoragePhase('cache-capture', () => captureWebpackCache(cachePath)),
+        apply: c => {held(); measureStoragePhase('cache-reference-guard', () => referenceGuard(c.releaseDirectory, p.observation));
+          return measureStoragePhase('cache-apply', () => applyWebpackCacheCleanup(c));},
         begin: () => storageWrite(location + '/cleanup-started.json', {at: new Date().toISOString()}),
         record: (n, r) => storageWrite(location + '/removed-' + n + '.json', r),
         finish: () => {}, failed: () => {},
       }),
-      verify: p => {held(); finalVerify(); same(snapshot(revision, current), p.observation, 'protected_state_changed');},
-      complete: result => {held(); storageWrite(location + '/completed.json', {kind: 'storage-lifecycle-event-completed',
+      verify: p => {
+        held(); measureStoragePhase('generation-final-verify', finalVerify);
+        finishStorageHistoryObservation(historyScope);
+        // After the complete closing semantic read, re-sample every dynamic
+        // fact with the unchanged full reader (no closed history token).
+        measureStoragePhase('final-observation', () => same(snapshot(revision, current), p.observation, 'protected_state_changed'));
+      },
+      complete: result => measureStoragePhase('complete-receipt', () => {
+        held(); same(currentStorageEvent(), current, 'publication_changed');
+        storageWrite(location + '/completed.json', {kind: 'storage-lifecycle-event-completed',
         event: current.event, at: new Date().toISOString(), result, afterAvailableBytes: availableBytes(),
         removedLogicalBytes: result.reduce((s, r) => s + r.removedBytes, 0), processControlPerformed: false,
-        businessDataWritten: false, savedConfigurationWritten: false});},
+        businessDataWritten: false, savedConfigurationWritten: false});}),
       fail: () => storageWrite(location + '/failed.json', {kind: 'storage-lifecycle-review-required',
         event: current.event, automaticRetryAllowed: false, at: new Date().toISOString()}),
-    });
+    }));
   });} catch (error) {
     // Lock acquisition may lose a race after the read-only check above. Only
     // these exact pre-intent acquisition failures may defer automatically.
@@ -311,8 +327,9 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
   try {
     const [action, ...extra] = process.argv.slice(2);
     need(!extra.length && ['inspect', 'poll', 'daily'].includes(action), 'action');
-    const source = inspectStorageSource({installed: action !== 'inspect', deferGenerationToPoll: action === 'poll'});
-    const result = action === 'poll' ? pollStorage(source.revision) : action === 'daily' ? dailyStorage(source.revision) : inspectStorageCandidates(source.revision);
+    const source = measureStoragePhase('source-inspection', () => inspectStorageSource({installed: action !== 'inspect', deferGenerationToPoll: action === 'poll'}));
+    const result = measureStoragePhase(action, () => action === 'poll' ? pollStorage(source.revision)
+      : action === 'daily' ? dailyStorage(source.revision) : inspectStorageCandidates(source.revision));
     console.log(json(action === 'daily' ? {kind: result.kind, availableBytes: result.availableBytes, alerts: result.pressure.alerts,
       report: STORAGE_ROOT + '/daily-latest.json'} : result));
     if (action === 'daily' && result.pressure.alerts.some(a => a.severity === 'critical')) process.exitCode = 1;

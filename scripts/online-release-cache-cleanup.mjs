@@ -6,6 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {isDeepStrictEqual, inspect} from 'node:util';
 import {planReleaseCacheCleanup, captureWebpackCache, applyWebpackCacheCleanup} from './online-release-cache-policy.mjs';
 import {readOnlineRetentionHistory} from './online-release-retention.mjs';
+import {readStorageHistoryObservation} from './release-toolchain-storage-observation.mjs';
 import {ONLINE_RETENTION_POLICY, inspectOnlineRetentionWindow} from './online-release-retention-policy.mjs';
 import {assertExistingPm2Directory} from './online-release-retirement.mjs';
 import {normalizeResurrectedRetirementProcess as normalizeRetirementProcess} from './release-toolchain-process-observation.mjs';
@@ -26,7 +27,8 @@ const TOOL_FILES = ['online-release-cache-cleanup.mjs', 'online-release-cache-po
   'online-release-rolling.mjs', 'online-release-rolling-policy.mjs', 'online-release-retirement.mjs',
   'online-release-retirement-policy.mjs', 'web-presentation-release-policy.mjs',
   'contact-card-release-policy.mjs', 'prepare-online-release-tool.mjs',
-  'release-toolchain-process-observation.mjs', 'release-toolchain-host-reboot-contract.mjs'];
+  'release-toolchain-process-observation.mjs', 'release-toolchain-host-reboot-contract.mjs',
+  'release-toolchain-storage-observation.mjs', 'application-release-history-observation.mjs'];
 const digest = value => createHash('sha256').update(value).digest('hex');
 const fail = code => {throw Error(`release_cache_${code}`);};
 const json = value => JSON.stringify(value, null, 2) + '\n';
@@ -320,12 +322,16 @@ export function observeReleaseResources(revision) {
 // still requires exact current-main validation. Independent installed storage
 // maintenance verifies its own immutable source and installation receipt before
 // using these facts, so a later application release cannot silently disable it.
-export function observeReleaseResourcesReadOnly(revision) {
+export function observeReleaseResourcesReadOnly(revision, storageHistoryScope) {
   if (!SHA.test(revision ?? '')) fail('invalid_revision');
   const daemon = daemonIdentity(); // Refuse absent daemon before pm2 can auto-start it.
   const pm2 = JSON.parse(run('pm2', ['jlist'])).map(normalizeRetirementProcess).sort((a, b) => a.pmId - b.pmId);
   same(daemonIdentity(), daemon, 'daemon_changed');
-  const retention = readOnlineRetentionHistory(), history = retention.rollingHistory;
+  // Only an invocation-local, privately issued storage witness can replace a
+  // complete disk read. All other callers retain the original reader, twice.
+  const readHistory = () => storageHistoryScope === undefined ? readOnlineRetentionHistory()
+    : readStorageHistoryObservation(storageHistoryScope);
+  const retention = readHistory(), history = retention.rollingHistory;
   const maintenanceText = readOwned(`${MAINTENANCE}/state.json`, true);
   if (JSON.parse(maintenanceText).phase !== 'ended') fail('maintenance_not_ended');
   const activeText = readOwned(`${ONLINE}/active.json`, true), active = JSON.parse(activeText);
@@ -365,7 +371,7 @@ export function observeReleaseResourcesReadOnly(revision) {
     });
   }).sort();
   const proxyHashes = Object.fromEntries(WEB_RELEASE_FILES.map(name => [name, digest(readOwned(`${WEB_RELEASE_PROXY}/${name}`))]));
-  same(readOnlineRetentionHistory(), retention, 'retention_history_changed');
+  same(readHistory(), retention, 'retention_history_changed');
   return {version: 1, toolRevision: revision, bootId: fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim(),
     hostSha256: digest(fs.readFileSync('/etc/machine-id')), releaseDirectories,
     protectedDirectories: [...protectedDirectories].sort(), certifiedStoppedDirectories: pm2Protection.certifiedStoppedDirectories,

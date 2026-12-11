@@ -7,11 +7,12 @@ import {randomUUID} from 'node:crypto';
 import {collectRemoteReleaseReview,assertReviewFresh,inspectPinnedExecutionSource,assertUnchangedApplicationSource,parseSourceTree,sourceGit,ownedReleasePath} from './release-toolchain-source.mjs';
 import {withStorageDeploymentLock} from './release-toolchain-storage-lock.mjs';
 import {STORAGE_UNITS,storageUnitFiles,storageDigest} from './release-toolchain-storage-policy.mjs';
+import {STORAGE_GENERATION_TIMEOUT_SECONDS as TIMEOUT} from './release-toolchain-storage-timeouts.mjs';
 import {STORAGE_RECONCILIATION,createStorageReconciliationRecord} from './release-toolchain-storage-reconciliation-policy.mjs';
 import {observeStorageReconciliationEvidence} from './release-toolchain-storage-reconciliation-reader.mjs';
 import {STORAGE_GENERATION_ROOT as ROOT,STORAGE_GENERATION_DIRECTORY as DIRECTORY,STORAGE_GENERATION_PREPARING as PREPARING,STORAGE_GENERATION_BASE as BASE,
  STORAGE_GENERATION_SERVICES as SERVICES,STORAGE_GENERATION_TIMERS as TIMERS,generationNeed as need,generationEqual as equal,
- storageGenerationPlan,storageGenerationTerminal,storageGenerationPointer,assertStorageGenerationTerminal,assertStorageGenerationIntent,
+ storageGenerationPlan,storageGenerationUnits,storageGenerationTerminal,storageGenerationPointer,assertStorageGenerationTerminal,assertStorageGenerationIntent,
  executeStorageGenerationUpgrade,executeStorageGenerationRecovery} from './release-toolchain-storage-generation-policy.mjs';
 import {GENERATION_ENV,generationExists as exists,generationIdentity as identity,readGenerationBytes as bytes,readGenerationJson as read,
  generationCommand as command,generationProperties as properties,generationUnit as unit,generationJobs as jobs,
@@ -83,7 +84,7 @@ function pause(record,held,{recovery=false}={}){
  }
 }
 function drain(record,held){
- const end=performance.now()+900000;let last=null;
+ const end=performance.now()+TIMEOUT.drain*1000;let last=null;
  while(performance.now()<end){
   held();for(const timer of record.intent.timers)timerState(timer,false);
   const states=SERVICES.map(unit),pending=jobs().filter(row=>STORAGE_UNITS.includes(row.unit));
@@ -95,7 +96,7 @@ function drain(record,held){
  need(false,'services_not_drained');
 }
 function replaceUnit(record,index,held,{restore=false}={}){
- held();const name=SERVICES[index],file='/etc/systemd/system/'+name,newBytes=Buffer.from(storageUnitFiles(record.intent.revision)[name]),
+ held();const name=SERVICES[index],file='/etc/systemd/system/'+name,newBytes=Buffer.from(storageGenerationUnits(record.intent.revision)[name]),
   oldBytes=bytes(DIRECTORY+'/old-service-'+index+'.service'),desired=restore?oldBytes:newBytes;
  observeGenerationUnits(record.intent.revision,{old:record.intent.old,allowMixed:true});
  const before=bytes(file,{privateMode:false}),beforeIdentity=identity(fs.lstatSync(file,{bigint:true}));

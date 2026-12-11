@@ -7,10 +7,11 @@ import {createHash,randomBytes} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
 import {executeStorageGenerationUpgrade,executeStorageGenerationRecovery} from './release-toolchain-storage-generation-policy.mjs';
+import {storageServiceTimeouts,assertStorageServiceTimeouts,STORAGE_SERVICE_TIMEOUT_PROPERTIES} from './release-toolchain-storage-timeouts.mjs';
 
 const PREFIX='storage_generation_ci_',hash=value=>createHash('sha256').update(value).digest('hex');
 const ENV={PATH:'/usr/bin:/bin',LANG:'C',LC_ALL:'C',GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',FAOLLA_STORAGE_GENERATION_CI:'1'};
-const MODULES=['release-toolchain-storage-generation-kernel.mjs','release-toolchain-storage-generation-policy.mjs','release-toolchain-storage-policy.mjs','online-release-cache-policy.mjs'];
+const MODULES=['release-toolchain-storage-generation-kernel.mjs','release-toolchain-storage-generation-policy.mjs','release-toolchain-storage-timeouts.mjs','release-toolchain-storage-policy.mjs','online-release-cache-policy.mjs'];
 const SCENARIOS=['normal','failed','killed'],ROLES=['daily','post','run','recover'];
 const MARKERS=['storage-start','storage-release','storage-done','paused','first-swapped','continue','completed','committed','restored','failure','old-poll','new-poll'];
 const CODES=['guard','command','shape','timeout','identity','marker','jobs','timer','service','partial','unexpected','restore','cleanup'];
@@ -99,7 +100,8 @@ function recordOperation(f,value){
 }
 function serviceText(f,role,generation){
  const recover='/usr/bin/node '+f.script+' child recover '+f.root+' '+f.scenario;
- return '[Unit]\nDescription=Faolla isolated storage generation\n[Service]\nType=oneshot\nRestart=no\nKillMode=control-group\nTimeoutStartSec=90\nTimeoutStopSec=60\nWorkingDirectory='+f.dir+'\n'+
+ const budget=role==='upgrade'?{start:90,stop:60}:storageServiceTimeouts(role==='daily'?'faolla-storage-daily.service':'faolla-storage-post-release.service',{generation:generation==='new'});
+ return '[Unit]\nDescription=Faolla isolated storage generation\n[Service]\nType=oneshot\nRestart=no\nKillMode=control-group\nTimeoutStartSec='+budget.start+'\nTimeoutStopSec='+budget.stop+'\nWorkingDirectory='+f.dir+'\n'+
   Object.entries(ENV).map(([key,value])=>'Environment='+key+'='+value).join('\n')+'\nExecStart=/usr/bin/node '+f.script+' child '+(role==='upgrade'?'run':role)+' '+f.root+' '+f.scenario+(role==='upgrade'?'':' '+generation)+'\n'+(role==='upgrade'?'ExecStopPost='+recover+'\n':'');
 }
 function definitions(f,generation){
@@ -120,9 +122,11 @@ function verify(f,generation){
   const {file}=owned(f,name);need(hash(fs.readFileSync(file))===hash(text),'service');
   if(name.endsWith('.timer'))need(properties(name,['Id','Unit']).Unit===name.replace(/\.timer$/u,'.service'),'timer');
   else{
-   const role=Object.entries(f.units).find(([,unit])=>unit===name)[0],props=properties(name,['Id','Type','ExecStart']);
+   const role=Object.entries(f.units).find(([,unit])=>unit===name)[0],props=properties(name,['Id','Type','ExecStart',...STORAGE_SERVICE_TIMEOUT_PROPERTIES]);
    const expected='/usr/bin/node '+f.script+' child '+(role==='upgrade'?'run':role)+' '+f.root+' '+f.scenario+(role==='upgrade'?'':' '+generation);
    need(props.Type==='oneshot'&&props.ExecStart.startsWith('{ path=/usr/bin/node ; argv[]='+expected+' ; ignore_errors=no ; ')&&props.ExecStart.endsWith(' }')&&!/[{}\r\n]/u.test(props.ExecStart.slice(2,-2)),'service');
+   if(role!=='upgrade')assertStorageServiceTimeouts(Object.fromEntries(STORAGE_SERVICE_TIMEOUT_PROPERTIES.map(key=>[key,props[key]])),
+    {name:role==='daily'?'faolla-storage-daily.service':'faolla-storage-post-release.service',generation:generation==='new'});
   }
  }
 }
@@ -197,7 +201,7 @@ async function scenario(root,name,files,report){
  need(f.timers.every((timer,index)=>properties(timer,['Id','UnitFileState']).UnitFileState===enablement[index]),'timer');
  report.engineCompleted=name==='normal';report.oldServicesRestored=name!=='normal';report.expectedRefusal=name!=='normal';report.originalTimersRestored=true;
  report.realRestoredSchedulerExecuted=true;report.timerEnablementUnchanged=true;report.recoveryRepeatPerformedNoMutation=true;report.retainedOriginalUnchanged=true;
- report.operationsSha256=before;report.completeJobTableQuiet=true;
+ report.operationsSha256=before;report.completeJobTableQuiet=true;report.loadedStorageBudgetsMatched=true;
 }
 export async function acceptStorageGenerationKernel(){
  guard();

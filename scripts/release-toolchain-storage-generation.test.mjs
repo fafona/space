@@ -4,13 +4,15 @@ import {readFileSync} from 'node:fs';
 import * as fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import vm from 'node:vm';
 import {storageUnitFiles,storageDigest,STORAGE_UNITS} from './release-toolchain-storage-policy.mjs';
-import {STORAGE_GENERATION_BASE,STORAGE_GENERATION_TIMERS,storageGenerationPlan,assertStorageGenerationIntent,
+import {STORAGE_GENERATION_BASE,STORAGE_GENERATION_TIMERS,storageGenerationPlan,storageGenerationUnits,assertStorageGenerationIntent,
  storageGenerationTerminal,assertStorageGenerationTerminal,storageGenerationPointer,assertStorageGenerationPointer,
  assertStorageGenerationStep,storageGenerationPhase,executeStorageGenerationUpgrade,executeStorageGenerationRecovery} from './release-toolchain-storage-generation-policy.mjs';
-import {durableGenerationFile,durableGenerationDirectory} from './release-toolchain-storage-generation-reader.mjs';
+import {durableGenerationFile,durableGenerationDirectory,assertGenerationStorageDefinition} from './release-toolchain-storage-generation-reader.mjs';
 import {verifyStorageGenerationWitness,releaseStorageGenerationWitness} from './release-toolchain-storage-generation-reader.mjs';
-import {assertStorageUpgradeWindowQuiescence} from './application-release-maintenance-window-policy.mjs';
+import {assertStorageUpgradeWindowQuiescence,WINDOW_STORAGE_SERVICE_PROPERTIES} from './application-release-maintenance-window-policy.mjs';
+import {STORAGE_SERVICE_TIMEOUT_PROPERTIES} from './release-toolchain-storage-timeouts.mjs';
 
 const revision='a'.repeat(40),oldRevision='b'.repeat(40),hash='c'.repeat(64),at='2026-12-11T00:00:00.000Z';
 function intent(){
@@ -61,11 +63,74 @@ test('caller JSON and clones cannot reuse a generation source attestation',()=>{
 });
 test('step records bind each action to the original intent and exact old/new service bytes',()=>{
  const value=intent(),name=STORAGE_UNITS[0],step={kind:'storage-lifecycle-generation-step',intentSha256:hash,unit:name,action:'replace',
-  oldSha256:storageDigest(storageUnitFiles(oldRevision)[name]),newSha256:storageDigest(storageUnitFiles(revision)[name])};
+  oldSha256:storageDigest(storageUnitFiles(oldRevision)[name]),newSha256:storageDigest(storageGenerationUnits(revision)[name])};
  assert.equal(assertStorageGenerationStep('replace-0.json',step,value,hash),step);
  for(const patch of [{unit:STORAGE_UNITS[2]},{action:'restore'},{intentSha256:'d'.repeat(64)},{extra:true},{newSha256:hash}])
   assert.throws(()=>assertStorageGenerationStep('replace-0.json',{...step,...patch},value,hash));
  for(const name of ['replace-2.json','unknown.json','../replace-0.json'])assert.throws(()=>assertStorageGenerationStep(name,step,value,hash));
+});
+
+function loadedStorageDefinition(name,sourceRevision,{generation=false,start,stop='1min 30s'}={}){
+ const source='/var/lib/faolla-online-code/'+sourceRevision,action=name==='faolla-storage-daily.service'?'daily':'poll';
+ return Object.entries({Id:name,Type:'oneshot',WorkingDirectory:source,RootDirectory:'',User:'root',Group:'',
+  Environment:'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin PM2_HOME=/root/.pm2',
+  ExecStart:'{ path=/usr/bin/node ; argv[]=/usr/bin/node '+source+'/scripts/release-toolchain-storage-host.mjs '+action+
+   ' ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=exited ; status=1 }',
+  TimeoutStartUSec:start??(generation?action==='daily'?'30min':'1h':'10min'),TimeoutStopUSec:stop})
+  .map(([key,value])=>key+'='+value).join('\n')+'\n';
+}
+
+test('one loaded reply binds exact command generation to its timeout, preserving failed and omitted-empty metadata',()=>{
+ for(const name of STORAGE_UNITS.filter(n=>n.endsWith('.service'))){
+  const old=loadedStorageDefinition(name,oldRevision),next=loadedStorageDefinition(name,revision,{generation:true});
+  assert.equal(assertGenerationStorageDefinition(old,{name,revision:oldRevision,generation:false}),true);
+  assert.equal(assertGenerationStorageDefinition(next,{name,revision,generation:true}),true);
+  assert.throws(()=>assertGenerationStorageDefinition(next,{name,revision:oldRevision,generation:false}));
+  assert.throws(()=>assertGenerationStorageDefinition(loadedStorageDefinition(name,revision),{name,revision,generation:true}),/loaded_timeout/);
+  for(const changed of [next.replace(/TimeoutStopUSec=[^\n]*\n/u,''),next+'TimeoutStartUSec=1h\n',next+'Unknown=true\n',
+   next.replace('TimeoutStopUSec=1min 30s','TimeoutStopUSec=infinity'),next.replace('ignore_errors=no','ignore_errors=yes'),
+   next.replace('Group=\n','Group=root\n'),next+'ExecStartPre={ injected }\n'])
+   assert.throws(()=>assertGenerationStorageDefinition(changed,{name,revision,generation:true}));
+ }
+});
+
+function unitObservation({disk='new',loaded='new',wrongBudget=false}={}){
+ const calls=[],oldUnits=storageUnitFiles(oldRevision),nextUnits=storageGenerationUnits(revision),old=intent().old;
+ const chosen=disk==='new'?nextUnits:oldUnits;
+ const context={Buffer,STORAGE_UNITS,storageUnitFiles,storageGenerationUnits,WINDOW_STORAGE_SERVICE_PROPERTIES,STORAGE_SERVICE_TIMEOUT_PROPERTIES,
+  assertGenerationStorageDefinition,storageDigest,
+  need:(v,code)=>{if(!v)throw Error('storage_generation_'+code);},
+  equal:(a,b,code)=>assert.deepEqual(a,b,code),generationIdentity:st=>st.identity,
+  readGenerationBytes:file=>Buffer.from(chosen[path.basename(file)]),
+  fs:{lstatSync:file=>({mode:0o100644,identity:old.identities[path.basename(file)]})},
+  generationProperties:(name,keys)=>Object.fromEntries(keys.map(key=>[key,{Id:name,LoadState:'loaded',
+   FragmentPath:'/etc/systemd/system/'+name,DropInPaths:'',UnitFileState:name.endsWith('.timer')?'enabled':'static',
+   Unit:name.replace(/\.timer$/u,'.service')}[key]])),
+  generationCommand:(command,args)=>{
+   assert.equal(command,'/usr/bin/systemctl');assert.ok(args[3].includes('ExecStart')&&args[3].includes('TimeoutStartUSec')&&args[3].includes('TimeoutStopUSec'));
+   const name=args[4];calls.push(name);
+   return loadedStorageDefinition(name,loaded==='new'?revision:oldRevision,{generation:loaded==='new',...(wrongBudget?{start:'10min'}:{})});
+  },
+ };
+ const code=readFileSync(new URL('./release-toolchain-storage-generation-reader.mjs',import.meta.url),'utf8')
+  .match(/export function observeGenerationUnits\([\s\S]*?\n\}/u)[0].replace('export ','');
+ const observe=vm.runInNewContext(code+'\nobserveGenerationUnits;',context);
+ return {run:options=>observe(options?.legacy?oldRevision:revision,options?.legacy?undefined:{old,...options}),calls,oldUnits,nextUnits};
+}
+
+test('actual generation observer selects new bytes while legacy and restored select only original bytes/budgets',()=>{
+ const committed=unitObservation();assert.deepEqual(Object.values(committed.run().units),Object.values(committed.nextUnits).map(storageDigest));
+ assert.equal(committed.calls.length,2,'one combined manager reply per service');
+ const legacy=unitObservation({disk:'old',loaded:'old'});assert.deepEqual(Object.values(legacy.run({legacy:true}).units),Object.values(legacy.oldUnits).map(storageDigest));
+ assert.doesNotThrow(()=>unitObservation({disk:'old',loaded:'old'}).run({requireOld:true}));
+ assert.throws(()=>unitObservation({disk:'new',loaded:'new'}).run({requireOld:true}),/unit_bytes/);
+ assert.throws(()=>unitObservation({disk:'new',loaded:'new',wrongBudget:true}).run(),/loaded_timeout/);
+});
+
+test('mixed recovery permits only exact old or exact new loaded pairs and never new command with legacy timeout',()=>{
+ assert.doesNotThrow(()=>unitObservation({disk:'new',loaded:'old'}).run({allowMixed:true}));
+ assert.doesNotThrow(()=>unitObservation({disk:'old',loaded:'new'}).run({allowMixed:true}));
+ assert.throws(()=>unitObservation({disk:'new',loaded:'new',wrongBudget:true}).run({allowMixed:true}),/loaded_definition/);
 });
 function operations({fail}={}){
  const h={events:[],units:['old','old'],timers:true,completed:false,current:false,restored:false};

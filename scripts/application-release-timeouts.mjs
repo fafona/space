@@ -8,7 +8,7 @@ export const APPLICATION_RELEASE_TIMEOUT_SECONDS=Object.freeze({
  publisherStart:10800,
  publisherStop:3600,
  windowPublisherWait:18600,
- windowRuntime:23400,
+ windowRuntime:25800,
  windowRestore:19800,
 });
 
@@ -20,6 +20,6 @@ export const APPLICATION_RELEASE_TIMEOUT_ALLOWANCES=Object.freeze({
  recoverySourceAndAudit:900,
  publisherStopPhases:2, // Main TERM wait, then the separate ExecStopPost budget.
  publisherObservation:600,
- windowPreparation:3600, // Includes drain, optional native closure and preflight.
+ windowPreparation:5400, // Includes generation storage drain, native closure and preflight.
  windowRestoration:900,
 });
