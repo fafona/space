@@ -55,7 +55,7 @@ import java.io.OutputStream;
 import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
-    private static final int CURRENT_NATIVE_BUILD = 51;
+    private static final int CURRENT_NATIVE_BUILD = BuildConfig.VERSION_CODE;
     private static final int LAUNCH_BACKGROUND_COLOR = Color.rgb(8, 17, 33);
     private static final String RUNTIME_PREFS_NAME = "faolla_native_runtime";
     private static final String KEY_NATIVE_CACHE_BUILD = "native_cache_build";
@@ -358,6 +358,11 @@ public class MainActivity extends BridgeActivity {
 
         this.bridge.getWebView().addJavascriptInterface(new FaollaUpdateBridge(), "FaollaNativeUpdates");
         this.bridge.getWebView().setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> {
+            if (BuildConfig.PLAY_DISTRIBUTION && url != null &&
+                (APK_MIME_TYPE.equalsIgnoreCase(mimeType) ||
+                    URLUtil.guessFileName(url, contentDisposition, mimeType).toLowerCase(java.util.Locale.ROOT).endsWith(".apk"))) {
+                return;
+            }
             long downloadId = enqueueUpdateDownload(url, userAgent, contentDisposition, mimeType, true);
             if (downloadId < 0) {
                 openUrlInCurrentApp(url);
@@ -642,6 +647,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     private boolean openApkInstaller(Uri apkUri) {
+        if (BuildConfig.PLAY_DISTRIBUTION) return false;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getPackageManager().canRequestPackageInstalls()) {
             Intent settingsIntent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES);
             settingsIntent.setData(Uri.parse("package:" + getPackageName()));
@@ -1300,6 +1306,11 @@ public class MainActivity extends BridgeActivity {
 
     private class FaollaUpdateBridge {
         @JavascriptInterface
+        public String getDistribution() {
+            return BuildConfig.PLAY_DISTRIBUTION ? "play" : "direct";
+        }
+
+        @JavascriptInterface
         public void hideLaunchCover() {
             runOnUiThread(() -> MainActivity.this.hideLaunchCover());
         }
@@ -1343,6 +1354,7 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface
         public void downloadUpdate(String url) {
+            if (BuildConfig.PLAY_DISTRIBUTION) return;
             runOnUiThread(() -> {
                 long downloadId = enqueueUpdateDownload(
                     url,
@@ -1362,6 +1374,7 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface
         public void installDownloadedUpdate() {
+            if (BuildConfig.PLAY_DISTRIBUTION) return;
             runOnUiThread(() -> {
                 if (pendingUpdateApkUri == null) {
                     dispatchUpdateEvent("failed", 0, "安装包不存在，请重新下载。");
@@ -1378,6 +1391,7 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface
         public void downloadAndInstall(String url) {
+            if (BuildConfig.PLAY_DISTRIBUTION) return;
             runOnUiThread(() -> {
                 long downloadId = enqueueUpdateDownload(
                     url,
