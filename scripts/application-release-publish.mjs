@@ -14,6 +14,7 @@ import {readOnlineRetentionHistory} from './online-release-retention.mjs';
 import {bookingHostRead,bookingHostWriteOnce,bookingHostSync,bookingHostEnvironment} from './booking-handoff-host-io.mjs';
 import {captureProcessFact} from './check-production-runtime-supervision.mjs';
 import {withApplicationCliLifetime} from './application-release-cli-lifetime.mjs';
+import {APPLICATION_RELEASE_TIMEOUT_SECONDS as TIMEOUT} from './application-release-timeouts.mjs';
 const ROOT='/var/lib/faolla-application-publications',RELEASE='/var/lib/faolla-online-release';
 const need=(value,reason)=>{if(!value)throw Error('application_publication_'+reason);};
 const digest=value=>createHash('sha256').update(value).digest('hex');
@@ -23,7 +24,7 @@ export function applicationPublicationServicePlan(target,baseline){
  need(/^[a-f0-9]{40}$/.test(target??'')&&/^[a-f0-9]{40}$/.test(baseline??'')&&target!==baseline,'identity');
  const source='/var/lib/faolla-online-code/'+target,entry=source+'/scripts/application-release-publish.mjs';
  return {unit:'faolla-application-publish-'+target,source,entry,
-  properties:['Type=oneshot','Restart=no','TimeoutStartSec=2700','TimeoutStopSec=1500','KillMode=control-group',
+  properties:['Type=oneshot','Restart=no','TimeoutStartSec='+TIMEOUT.publisherStart,'TimeoutStopSec='+TIMEOUT.publisherStop,'KillMode=control-group',
    'WorkingDirectory='+source,'StandardOutput=journal','StandardError=journal',
    'ExecStopPost=/usr/bin/node '+entry+' recover '+target+' '+baseline],
   command:['/usr/bin/node',entry,'run',target,baseline]};
@@ -102,10 +103,11 @@ export async function assertExistingOrdinaryApplicationCompletion(completed,{tar
  need(persisted===undefined?current===undefined:current!==undefined&&persisted.rollbackPort===current.rollbackPort,'completion_changed');
  need(await verifyRetention(completed)===true,'completion_changed');
 }
-function completionInCurrentRetention(completed){
+function completionInCurrentRetention(completed,current){
  const {introduced,manifestSha256,completionCertificates}=applicationPublicationProof(readOnlineRetentionHistory(),completed.target);
  return introduced.rollback.target===completed.baseline&&manifestSha256===completed.proof.manifestSha256&&
-  completionCertificates.includes(completed.proof.certificateSha256);
+  completionCertificates.includes(completed.proof.certificateSha256)&&
+  (current===undefined||completionCertificates.includes(current.applicationCompletion?.certificateSha256));
 }
 export function assertOrdinaryApplicationRecoveryTarget(result,{target,baseline}){
  need(typeof result?.actualTarget==='string'&&[target,baseline].includes(result.actualTarget),'independent_recovery_unconfirmed');
@@ -179,26 +181,82 @@ export async function executeOrdinaryApplicationPublication(operations){
  }
 }
 
+// The protected caller supplies the original audit result and fixed journal
+// operations. This orchestration seam grants no filesystem or release authority.
+export async function completeRecoveredOrdinaryApplicationPublication({target,baseline,result,preserveRecovery,
+ readState,readActive,operationExists,readCompleted,verifyRetention,withControllerLock,writeCompletion}){
+ applicationPublicationServicePlan(target,baseline);
+ assertOrdinaryApplicationRecoveryTarget(result,{target,baseline});
+ need(result.target===target,'recovery_identity');
+ // Preserve the original recovery before attempting any completion receipt,
+ // including when it verified a rollback or the parent still owns its lock.
+ if(preserveRecovery)await preserveRecovery(result);
+ if(result.actualTarget!==target)return {completed:false,reason:'baseline'};
+ const proof=result.proof,record=ordinaryApplicationCompletionRecord({target,baseline,proof,recovered:true});
+ need(Number.isSafeInteger(proof.workerPid)&&proof.workerPid>0&&proof.savedProcessConfigurationVerified===true&&
+  proof.rollbackRetained===true&&proof.otherProcessesUnchanged===true&&proof.businessDataWrittenByAudit===false&&proof.mailEnabled===false,'completion_proof_identity');
+ const current=()=>{
+  need(!operationExists(),'completion_operation_pending');
+  const value=readState(),active=readActive();
+  need(value?.target===target&&value.baseline===baseline&&value.status==='active'&&
+   value.applicationManifestSha256===proof.manifestSha256&&value.applicationCompletion?.status==='completed'&&
+   value.applicationCompletion.workerPid===proof.workerPid&&receiptHash(value.applicationCompletion.certificateSha256)&&
+   typeof value.name==='string'&&value.name.length>0&&typeof value.directory==='string'&&value.directory.length>0&&Number.isSafeInteger(value.port)&&value.port>0&&
+   ['target','name','directory','port'].every(key=>value[key]===active?.[key]),'completion_changed');
+  return value;
+ };
+ const identity=value=>JSON.stringify([value.target,value.baseline,value.status,value.name,value.directory,value.port,
+  value.applicationManifestSha256,value.applicationCompletion]);
+ const verifyExisting=async(completed,before)=>{
+  await assertExistingOrdinaryApplicationCompletion(completed,{target,baseline,proof},value=>verifyRetention(value,before));
+  need(identity(current())===identity(before),'completion_changed');
+ };
+ const before=current(),existing=readCompleted();
+ // An existing receipt must still be verified when a parent owns the lock.
+ if(existing!==undefined){await verifyExisting(existing,before);return {completed:true};}
+ const completed=await withControllerLock(async()=>{
+  const before=current(),existing=readCompleted();
+  if(existing!==undefined)await verifyExisting(existing,before);
+  else{
+   need(await verifyRetention(record,before)===true,'completion_changed');
+   need(identity(current())===identity(before),'completion_changed');
+   await writeCompletion(record);
+  }
+  return true;
+ });
+ need(completed===true||completed===null,'completion_lock_unconfirmed');
+ return completed===true?{completed:true}:{completed:false,reason:'controller-held'};
+}
+
+function completeRecoveryReceipt(plan,root,target,baseline,result,{recordRecovery=false}={}){
+ journalIdentity(root,target,baseline,plan.inventorySha256,plan,'recover');
+ return completeRecoveredOrdinaryApplicationPublication({target,baseline,result,
+  preserveRecovery:recordRecovery?value=>writeOrdinaryApplicationRecoveryRecord({root,target,baseline,
+   inventorySha256:plan.inventorySha256,result:value,authority:plan}):undefined,
+  readState:()=>state(target),readActive:()=>JSON.parse(bookingHostRead(RELEASE+'/active.json')),
+  operationExists:()=>fs.existsSync('/var/lib/faolla-maintenance/merchant-space/operation.lock'),
+  readCompleted:()=>fs.existsSync(root+'/completed.json')?readOrdinaryApplicationPublicationRecord(root,'completed.json',plan).value:undefined,
+  verifyRetention:completionInCurrentRetention,
+  withControllerLock:work=>jobLock(root,work,{optional:true}),
+  writeCompletion:()=>completeRecord(root,{target,baseline,proof:result.proof,recovered:true}),
+ });
+}
+
 export async function recoverOrdinaryApplicationPublication(target,baseline){
  const plan=invocation('recover',target,baseline),current=state(target),root=directory(target);
  const operation='/var/lib/faolla-maintenance/merchant-space/operation.lock';
  if(!fs.existsSync(operation)&&current?.applicationCompletion?.status==='completed'&&current.status==='active'){
   const proof=await observeApplicationRelease(target);
-  const verifyExisting=()=>assertExistingOrdinaryApplicationCompletion(readOrdinaryApplicationPublicationRecord(root,'completed.json',plan).value,
-   {target,baseline,proof},completionInCurrentRetention);
-  if(fs.existsSync(root+'/completed.json'))await verifyExisting();
-  else await jobLock(root,async()=>{
-   if(fs.existsSync(root+'/completed.json'))await verifyExisting();
-   else completeRecord(root,{target,baseline,proof,recovered:true});
-  },{optional:true});
-  return{kind:'ordinary-application-complete-no-replay',target,actualTarget:target,proof};
+  const result={kind:'ordinary-application-complete-no-replay',target,actualTarget:target,proof};
+  await completeRecoveryReceipt(plan,root,target,baseline,result);
+  return result;
  }
  const {recoverApplicationPublicationUnderLock}=await import('./online-traffic-release.mjs');
  const proof=fs.existsSync(operation)
   ?await withApplicationOrphanRecoveryLocks({target},lock=>recoverApplicationPublicationUnderLock(lock))
   :await withApplicationPublicationLocks({target,action:'recover'},lock=>recoverApplicationPublicationUnderLock(lock));
  const result=proof.result??proof;
- writeOrdinaryApplicationRecoveryRecord({root,target,baseline,inventorySha256:plan.inventorySha256,result,authority:plan});
+ await completeRecoveryReceipt(plan,root,target,baseline,result,{recordRecovery:true});
  return result;
 }
 
@@ -241,17 +299,17 @@ export async function runOrdinaryApplicationPublication(target,baseline){
   review:async()=>{const review=await collectRemoteReleaseReview(target);assertReviewFresh(review,target);return review;},
   afterAdmission:({directory})=>{
    const log=directory+'/host-boot.log',fd=fs.openSync(log,fs.constants.O_WRONLY|fs.constants.O_CREAT|fs.constants.O_EXCL|fs.constants.O_NOFOLLOW,0o600);
-   try{const result=spawnSync('/usr/bin/node',[plan.source+'/scripts/application-release-host-reboot.mjs','reconcile'],{cwd:plan.source,env:bookingHostEnvironment(),stdio:['ignore',fd,fd],timeout:900000});need(result.status===0&&!result.signal&&!result.error,'host_boot_recovery_unconfirmed');}finally{fs.fsyncSync(fd);fs.closeSync(fd);}
+   try{const result=spawnSync('/usr/bin/node',[plan.source+'/scripts/application-release-host-reboot.mjs','reconcile'],{cwd:plan.source,env:bookingHostEnvironment(),stdio:['ignore',fd,fd],timeout:TIMEOUT.hostBoot*1000});need(result.status===0&&!result.signal&&!result.error,'host_boot_recovery_unconfirmed');}finally{fs.fsyncSync(fd);fs.closeSync(fd);}
   },
-  stage:(args,{directory})=>child(plan.source,args,directory+'/stage.log',1500000),
-  activate:(args,{directory})=>child(plan.source,args,directory+'/activate.log',600000),
+  stage:(args,{directory})=>child(plan.source,args,directory+'/stage.log',TIMEOUT.stage*1000),
+  activate:(args,{directory})=>child(plan.source,args,directory+'/activate.log',TIMEOUT.activate*1000),
   audit:()=>observeApplicationRelease(target),
   verifyExistingCompletion:completionInCurrentRetention,
   recover:async({directory})=>{
    // A fresh node has the immutable recovery invocation, independent of this
    // controller's event loop, argv and failed child's operation token.
    const log=directory+'/controller-recovery.log',fd=fs.openSync(log,fs.constants.O_WRONLY|fs.constants.O_CREAT|fs.constants.O_EXCL|fs.constants.O_NOFOLLOW,0o600);
-   try{const result=spawnSync('/usr/bin/node',[plan.entry,'recover',target,baseline],{cwd:plan.source,env:bookingHostEnvironment(),stdio:['ignore',fd,fd],timeout:1500000});need(result.status===0&&!result.signal&&!result.error,'independent_recovery_unconfirmed');}
+   try{const result=spawnSync('/usr/bin/node',[plan.entry,'recover',target,baseline],{cwd:plan.source,env:bookingHostEnvironment(),stdio:['ignore',fd,fd],timeout:TIMEOUT.recovery*1000});need(result.status===0&&!result.signal&&!result.error,'independent_recovery_unconfirmed');}
    finally{fs.fsyncSync(fd);fs.closeSync(fd);}
    const current=JSON.parse(bookingHostRead(RELEASE+'/active.json'));return{actualTarget:current.target};
   },

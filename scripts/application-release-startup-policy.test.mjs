@@ -47,11 +47,11 @@ test('maintenance head binding changes exactly one field and cannot authorize fo
 });
 
 test('ordinary controller and navigation have exact pins; startup, authority and lock mechanics stay at the accepted source',()=>{
- // The reviewed child supervision now bounds failed identity capture and
- // timer errors. Keep the current full-file pin and independently preserve
- // the original admission, startup and lock boundaries; historical source
- // admission pins are not changed by this future-controller correction.
- const pins={'application-release-publish.mjs':'87df60c37704efacb917a47fce447bcd5130c38b474c7ea3cfb35e9231ddb28e',
+ // The reviewed controller aligns bounded phase/service deadlines and seals
+ // verified independent recovery. Keep the current full-file/service pins
+ // while independently preserving startup and lock boundaries; historical
+ // source admission pins are unchanged by this future-controller correction.
+ const pins={'application-release-publish.mjs':'262c458dd5422cda29aa47bbf41753f016a3373da9f2204bca25fab358f7e94f',
   'application-release-navigation-policy.mjs':'3d39c96c07b177d05be0e3d43c34e9917c92280efb50cef549d92b1aeb45cc9e',
   'application-release-navigation-source.mjs':'be856391389cb1d3e35a3e55f9610f3edfe42d148eb5b04e77b935d976692b4f',
   'application-release-navigation-continuation.mjs':'466070f3ac4b036f7bbb4692fec21d00bb8c26eb5141246a7be80669ab6542ac'};
@@ -62,10 +62,10 @@ test('ordinary controller and navigation have exact pins; startup, authority and
  const evidence=controller.indexOf('const receiptHash=');
  const startup=controller.indexOf('export async function startOrdinaryApplicationPublication(');
  assert.ok(evidence>0&&startup>evidence);
- assert.equal(createHash('sha256').update(controller.slice(0,evidence)).digest('hex'),'a02a8a4ea7120d8ae5f849585fb3e9a79ad315acf310513fff57652135d810be');
+ assert.equal(createHash('sha256').update(controller.slice(0,evidence)).digest('hex'),'ab69cda63c1563b1d0703ca7522c49259aa46b477ad7bbbd6b19d606abf3d96a');
  assert.equal(createHash('sha256').update(controller.slice(startup)).digest('hex'),'de75379a93af90f99c220adeefa3b5aaa014c10547d874147a9401e142660817');
  for(const [first,last,hash]of [
-  ['export function applicationPublicationServicePlan','function invocation(','f87343aaf8602418955f37ad45094ac6f743f841415448715533116c2b45ac82'],
+  ['export function applicationPublicationServicePlan','function invocation(','972744d9e456921d0dbed9e74be13b6c5591c13fc67599a46ffa6c29af215ead'],
   ['function jobLock(','async function child(','797ca451fb13df10a4b8edb36898475884f88935e815f2c54f423034f6f192af'],
  ]){
   const start=controller.indexOf(first),end=controller.indexOf(last,start);
