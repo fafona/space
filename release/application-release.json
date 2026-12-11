@@ -2,7 +2,7 @@
   "schemaVersion": 5,
   "kind": "reviewed-application-code-only-v1",
   "baseline": "f4b25a08f86ebde3091e98929ef444bc3ba8c9c9",
-  "purpose": "Provide the reviewed optional Android 52 DIRECT package at the existing download URLs while retaining minimum native build 51.",
+  "purpose": "Provide the reviewed optional Android 52 DIRECT package at a version-specific download URL and retain the legacy fallback and minimum native build 51.",
   "database": "unchanged",
   "dependencies": "unchanged",
   "environment": "inherit-protected",
@@ -15,7 +15,16 @@
       "before": null,
       "after": [
         "100644",
-        "06632f53f5f93169e048f5ee6d4394f12a492b3d"
+        "03eb02ae044c109f8e9cec283dd66fc6e34bce2d"
+      ]
+    },
+    {
+      "file": "public/downloads/faolla-android-52.apk",
+      "role": "application",
+      "before": null,
+      "after": [
+        "100644",
+        "f4d7460da672c6a90351f145a7192703cf71ab8d"
       ]
     },
     {
@@ -27,7 +36,7 @@
       ],
       "after": [
         "100644",
-        "afe0e2b43231e1a3282c55538d583abb3dd3979b"
+        "daf890e6e55a4b30d8a7cea88fba8c327417e3c9"
       ]
     },
     {
@@ -48,7 +57,19 @@
       "before": null,
       "after": [
         "100644",
-        "7dcfa3e24c255461deadcd7bd01ddc4c78f0bfd0"
+        "9ec9f248dd20428ce71a229661064fb6b550bf8b"
+      ]
+    },
+    {
+      "file": "src/app/HomePageClient.tsx",
+      "role": "application",
+      "before": [
+        "100644",
+        "53d83b3e6e151a738c1d7da440473cde6f3cd9d1"
+      ],
+      "after": [
+        "100644",
+        "a53070e094227f7db2c8c9f216345867fdc655ed"
       ]
     }
   ],
